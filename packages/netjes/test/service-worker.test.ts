@@ -347,6 +347,27 @@ describe('storing pages', () => {
     expect(storedIn('/first')).toHaveLength(1);
   });
 
+  it('stores no marked page that answered anything but a 200', async () => {
+    servePage('/first');
+    const statuses = [201, 203, 404, 500];
+    for (const status of statuses) {
+      network.route(`/status-${status}`, (request) => {
+        const json = request.headers.get('X-Netjes-Data') === '1';
+        const headers = { 'Content-Type': json ? 'application/json' : 'text/html', 'X-Netjes-Offline': '1', 'X-Netjes-Offline-Scope': 'anon' };
+        return new Response(json ? '{"kind":"page"}' : html(`status ${status}`), { status, headers });
+      });
+    }
+    const worker = await start();
+    await open(worker, '/first');
+    expect(storedIn('/first')).toHaveLength(1);
+    for (const status of statuses) {
+      await open(worker, `/status-${status}`);
+      await data(worker, `/status-${status}`);
+    }
+    for (const status of statuses) expect(storedIn(`/status-${status}`), String(status)).toEqual([]);
+    expect(pageCaches()).toHaveLength(1);
+  });
+
   it('stores a streamed payload once its last line arrived', async () => {
     servePage('/first');
     let push!: (line: string) => void;
