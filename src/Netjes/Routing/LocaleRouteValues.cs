@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Mime;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,6 +83,20 @@ internal sealed class LocaleRouteValues(PageRoute page, NetjesLocalizationOption
 
             yield return new LocaleRouteEntry(prefixed, page.Pattern, culture, new LocaleGroup(page.Pattern, groupPath, unprefixed));
         }
+    }
+
+    /// <summary>Models a document request for sitemap and export planning, which have no page request to reuse.</summary>
+    public static HttpContext CreateDocumentProbe(IServiceProvider services, Uri? address)
+    {
+        var probe = new DefaultHttpContext { RequestServices = services };
+        probe.Request.Headers.Accept = MediaTypeNames.Text.Html;
+        if (address is not null)
+        {
+            probe.Request.Scheme = address.Scheme;
+            probe.Request.Host = new HostString(address.Authority);
+        }
+
+        return probe;
     }
 
     /// <summary>Keep locale URLs that route to their page, using the bare path where locale routing allows it.</summary>

@@ -136,7 +136,7 @@ public class SitemapTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public async Task Sitemap_OmitsAUrlThatRoutesToAnotherPage(bool prefix, bool alternates)
+    public async Task Sitemap_OmitsAUrlThatRoutesToAnotherPageForHtmlRequests(bool prefix, bool alternates)
     {
         await using var app = await TestApp.StartAsync(
             ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
@@ -148,7 +148,7 @@ public class SitemapTests
                     o.PrefixDefaultLocale = prefix;
                     o.Alternates = alternates;
                 });
-                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports")(s);
+                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports", documentsOnly: true)(s);
             },
             configureApp: a => a.UseNetjesLocalization(),
             map: a => a.MapSitemap(new Uri("https://site.example")));

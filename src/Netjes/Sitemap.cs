@@ -240,11 +240,7 @@ public static class SitemapEndpointRouteBuilderExtensions
         if (localization is not null)
         {
             // The snapshot is shared by every request and lists URLs on siteUrl.
-            var probe = new DefaultHttpContext
-            {
-                RequestServices = services,
-                Request = { Scheme = siteUrl.Scheme, Host = new HostString(siteUrl.Authority) },
-            };
+            var probe = LocaleRouteValues.CreateDocumentProbe(services, siteUrl);
             entries = await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: false);
         }
 
