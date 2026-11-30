@@ -315,6 +315,7 @@ export const COMMANDS = {
         const setup = await packageSetup(target, requested, io.env.npm_config_user_agent);
         manager = setup.manager;
         const workspace = setup.appDir === undefined ? undefined : {
+          root: setup.workspaceRoot,
           appDir: setup.appDir,
           dockerBuild: `docker build -f ${shellPath(`${setup.appDir}/Dockerfile`)} .`,
         };

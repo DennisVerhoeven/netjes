@@ -301,7 +301,7 @@ describe('netjes new with pnpm', () => {
     const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
     expect(dockerfile).toContain('COPY . .');
     expect(dockerfile).toContain('ARG APP_DIR="apps/my-shop"');
-    expect(dockerfile).toContain('pnpm install --frozen-lockfile --filter "./${APP_DIR}..."');
+    expect(dockerfile).toContain('pnpm install --frozen-lockfile --filter "{./${APP_DIR}}..."');
     expect(dockerfile).not.toContain('__APP_DIR__');
     const ignore = await readFile(path.join(app, 'Dockerfile.dockerignore'), 'utf8');
     expect(ignore).toContain('**/node_modules');
@@ -311,6 +311,31 @@ describe('netjes new with pnpm', () => {
     const readme = await readFile(path.join(app, 'README.md'), 'utf8');
     expect(readme).toContain('`docker build -f apps/my-shop/Dockerfile .` from the workspace root');
     expect(readme).toContain('Compose files are omitted');
+  });
+
+  it('carries the root Docker ignore rules into the workspace app in order', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*']\n`);
+    await writeFile(path.join(temp, 'root-only.txt'), 'This fixture should stay outside the build context.');
+    await writeFile(path.join(temp, '.dockerignore'), '\uFEFFroot-only.txt\r\nfixtures/**\r\n!fixtures/keep.txt');
+    const { io } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop', '--skip-install'], io)).toBe(0);
+
+    const ignore = await readFile(path.join(temp, 'apps', 'my-shop', 'Dockerfile.dockerignore'), 'utf8');
+    expect(ignore).toContain('**/node_modules\n');
+    expect(ignore.trimEnd().split('\n').slice(-3)).toEqual(['root-only.txt', 'fixtures/**', '!fixtures/keep.txt']);
+  });
+
+  it('limits bin, obj and dist exclusions to the workspace app', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*', 'packages/*']\n`);
+    const { io } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop', '--skip-install'], io)).toBe(0);
+
+    const ignore = await readFile(path.join(temp, 'apps', 'my-shop', 'Dockerfile.dockerignore'), 'utf8');
+    expect(ignore.split('\n').filter((rule) => /\/(bin|obj|dist)$/.test(rule))).toEqual([
+      'apps/my-shop/bin', 'apps/my-shop/obj', 'apps/my-shop/dist',
+    ]);
   });
 
   it.each(['apps/archived', 'demos/my-shop'])('warns when the workspace packages globs omit %s', async (dir) => {

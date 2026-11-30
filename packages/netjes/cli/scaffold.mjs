@@ -168,7 +168,7 @@ export async function packageSetup(target, requested, userAgent) {
     if (statSync(manifest, { throwIfNoEntry: false })?.isFile()) {
       const appDir = toPosix(dir, target);
       if (/[\r\n]/.test(appDir)) throw new Error('workspace app folders cannot contain line breaks in the Docker build context');
-      return { manager: /** @type {const} */ ('pnpm'), appDir, matched: await workspaceIncludes(manifest, appDir) };
+      return { manager: /** @type {const} */ ('pnpm'), workspaceRoot: dir, appDir, matched: await workspaceIncludes(manifest, appDir) };
     }
     if (statSync(path.join(dir, 'pnpm-lock.yaml'), { throwIfNoEntry: false })?.isFile()) manager = 'pnpm';
     if (path.dirname(dir) === dir) return { manager };
@@ -202,7 +202,7 @@ async function workspaceIncludes(manifest, appDir) {
  * Copies the template into `target`, filling in the names and how Netjes is referenced: the local checkout
  * (ProjectReference + a `file:` dependency) or the published packages.
  * @param {string} target
- * @param {{ name?: string; packages?: boolean; manager?: 'npm' | 'pnpm'; workspace?: { appDir: string; dockerBuild: string } }} options
+ * @param {{ name?: string; packages?: boolean; manager?: 'npm' | 'pnpm'; workspace?: { root: string; appDir: string; dockerBuild: string } }} options
  */
 export async function scaffold(target, options = {}) {
   const found = await namesFor(target, options.name);
@@ -223,6 +223,10 @@ export async function scaffold(target, options = {}) {
   const pnpm = options.manager === 'pnpm';
   const workspace = options.workspace;
   const dockerfile = workspace ? 'Dockerfile.workspace' : pnpm ? 'Dockerfile.pnpm' : 'Dockerfile';
+  const rootIgnore = workspace ? await readFile(path.join(workspace.root, '.dockerignore'), 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  }) : '';
 
   /** @param {string} text */
   const fill = (text) =>
@@ -248,6 +252,11 @@ export async function scaffold(target, options = {}) {
         if (workspace && name === 'Dockerfile.dockerignore') {
           const dir = workspace.appDir.replace(/[\\*?\[]/g, '\\$&');
           content = content.replaceAll('__APP_DIR__', () => dir);
+          // Docker uses this file in place of the root ignore file. Keep the root rules and their order.
+          if (rootIgnore) {
+            content += `\n${rootIgnore.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n')}`;
+            if (!content.endsWith('\n')) content += '\n';
+          }
         }
         if (pnpm && top && entry === 'README.md') {
           content = content.replaceAll('npm run dev', 'pnpm dev').replaceAll('npm run ', 'pnpm run ')

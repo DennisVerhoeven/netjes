@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf 
 FROM ${RUNTIME_IMAGE} AS production
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=tini /usr/bin/tini-static /usr/bin/tini
-# Where ASP.NET Core keeps its Data Protection keys; docker-compose.prod.yml mounts a volume here.
+# Mount a persistent volume here to keep ASP.NET Core Data Protection keys across container replacements.
 RUN mkdir -p /home/app/.aspnet/DataProtection-Keys && chown -R app:app /home/app/.aspnet
 WORKDIR /app
 COPY --from=build /app ./

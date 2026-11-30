@@ -1,8 +1,8 @@
 **/node_modules
 **/.pnpm-store
-**/bin
-**/obj
-**/dist
+__APP_DIR__/bin
+__APP_DIR__/obj
+__APP_DIR__/dist
 **/.vite
 **/test-results
 **/playwright-report
