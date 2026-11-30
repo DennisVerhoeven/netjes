@@ -10,6 +10,19 @@ This guide is for app developers who want a few pages to open without a network:
 
 Opting a page in never changes its `Cache-Control`. Netjes's own pages go out `no-store, private`, so browsers and proxies keep nothing; a page the app gives its own policy (a `CachePage` page, say) keeps that policy, and what browsers and proxies keep of it follows the app's rules, scope header included ([What it leaves to you](#what-it-leaves-to-you)). The worker's cache is its own and ignores that header.
 
+## Putting it in an app
+
+The [Blog example](../../examples/Blog/README.md) is an installed app with offline pages; its files show each step:
+
+1. **Opt pages in** in C#: `.AvailableOffline()` on the home page's loader and on the docs' (`Features/Posts/PostPages.cs`, `Features/Docs/DocsPages.cs`), and on the fallback page (`app.MapPageLoader("/offline", ...)`, in `Program.cs`), which the worker keeps when it installs.
+2. **Write the worker** in `sw.ts`, as in the next section, and build it with `netjes({ serviceWorker: 'sw.ts' })` in `vite.config.ts`. The Blog reads its base path from `self.registration.scope`, so the one build works at the site's root and under a `PathBase`. Its tsconfig for the worker (`tsconfig.sw.json`) has the WebWorker library and no DOM one.
+3. **Register it** from the root layout once the page is interactive: `registerServiceWorker()` in an effect (`components/OfflineWorker.tsx`). It registers `/sw.js` at the base path's scope, and does nothing in development.
+4. **Let it run under the policy.** The Blog's Content-Security-Policy is `script-src 'nonce-{nonce}' 'strict-dynamic'`, and a worker follows `script-src` when no `worker-src` is there, where `'strict-dynamic'` leaves `'self'` without effect: add `worker-src 'self'` (`Program.cs`). While a page is `AvailableOffline()`, Netjes warns at startup when the policy would refuse the worker ([Security](security.md)).
+5. **Offer the visitor a way out**: a button that calls `await clearOffline()` (`components/ClearSavedPages.tsx`). An app with a sign-in signs the visitor out first.
+6. **Say what failed.** A client navigation that gets no answer while the browser is online keeps the page, and `useNavigation().error` says so (`components/NavigationNotice.tsx`, [ADR 0071](../decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md)); a browser that is offline loads the URL as a document, which the worker answers with the stored copy or the fallback page.
+
+The worker takes over open pages at once in the Blog (`skipWaiting()` in `install`, `clients.claim()` in `activate`), so a first visit's pages are kept too. Its end-to-end spec (`e2e/offline.spec.ts`) runs against the production server: a client navigation and a hard reload to a stored page offline, both with data that is as old as the copy is, the fallback page, `clearOffline()`, a server that is gone while the browser is online (a proxy the spec closes), and the Cache API behaviour the design relies on.
+
 ## The worker
 
 ```ts
