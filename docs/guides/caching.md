@@ -14,6 +14,14 @@ Some responses always get `no-store` in place of the page's own header: draft pa
 
 Static files are ASP.NET Core's: in production, the content-hashed files Vite writes under `/assets` are sent with `Cache-Control: public, max-age=31536000, immutable`, and the other files in `public/` with no `Cache-Control`.
 
+## No-store and a service worker's cache
+
+`no-store` speaks to HTTP caches: the browser's own cache and the proxies and CDNs in between. A service worker's cache (the Cache API) ignores it, and keeps one entry per URL whatever `Vary` says. So a page marked [`AvailableOffline()`](../reference/csharp-api.md#availableoffline) keeps its `Cache-Control` (`no-store, private` by default), and HTTP caches still do not keep it, while the app's service worker may: the server tells the worker what it may store and whose it is, and the worker keeps documents and payloads apart itself.
+
+- **What may be stored.** A 200 page response of such an endpoint, read with `GET` or `HEAD`, document or client payload, carries `X-Netjes-Offline: 1`. A draft, the page a failed form post renders, a page action's response, the client-rendered fallback, an error or not-found page and a redirect do not.
+- **Complete payloads.** Such a page ignores `X-Netjes-Segments` and sends every layout's props, so a stored payload works after any page, not only after one that holds the same layouts. Under `CachePage` it is stored once, whatever layouts the client says it holds.
+- **Whose it is.** While any endpoint is `AvailableOffline()`, every page response carries `X-Netjes-Offline-Scope`: `anon` for a visitor who is not signed in, a value of the user's own (a hash, never the identifier) for one who is, and `unknown` when the server cannot tell the user apart, which also leaves out `X-Netjes-Offline`. The worker drops every stored page when the scope changes, so after a sign-out or an account switch a stored page never shows to the next visitor. The scope is set as the response starts, so a page from the output cache carries the current visitor's, not the one it was rendered for.
+
 ## Output-cached pages
 
 `CachePage` caches a page on ASP.NET Core output caching, like incremental static regeneration in Next.js: the page is rendered at most once per `duration` and served from the cache in between.

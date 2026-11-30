@@ -10,7 +10,7 @@ The extension methods belong to these static classes, which app code never names
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
 | `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes` |
-| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys` |
+| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
 | `NetjesLocalizationApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjesLocalization`, `MapLocaleRedirect` |
@@ -496,6 +496,21 @@ public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params st
 
 Names the query keys an output-cached page reads, so that other query strings add no entries. A request is cached as usual, keyed on its query string as sent, when it has no query string or when every segment of its query string has a name in `keys`, decoded as `Request.Query` decodes it and compared without regard to case. Any other request, with another key, an empty segment (`?`, `?page=2&`) or a segment without a name (`?=1`), is rendered for itself: it is neither served from the output cache nor stored in it, the page rendered for it goes out `Cache-Control: no-store, private` unless the page sets its own (or a visitor's first page sets the antiforgery cookie, under output caching other than `CachePage`, and gets ASP.NET Core's `no-cache, no-store`), and its payload keeps the URL as sent. A loader's redirect is not stored either, and carries no `Cache-Control`, as on any page. With no keys, every query string is treated so. It applies to a page under any output caching and to an endpoint `CachePage` is put on, in either order of the calls. It does not turn caching on, and on an endpoint the page rules do not apply to, it does nothing and does not throw, since a route group can mix pages and APIs: use `SetVaryByQuery` there. Of two calls on one endpoint, the last decides. On a layout loader it applies to each page below the layout, unless a later call replaces it there: the page's own, or, for a page without a loader, one on `MapPages()`. A `null` array throws `ArgumentNullException`, and a `null` or empty key `ArgumentException`. See [query strings a page does not read](../guides/caching.md#query-strings-a-page-does-not-read).
 
+### AvailableOffline
+
+```csharp
+public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder)
+    where TBuilder : IEndpointConventionBuilder
+```
+
+Lets a service worker keep the page for offline use (`netjes/service-worker`). On `MapPageLoader`, on `MapPages()` (every file page), on a route group, on a page package's mount (`MapPagePackage(...)`) and on an endpoint that returns `Page.Render`; each endpoint it is put on carries an [`OfflinePageMetadata`](#endpoint-metadata). What the server then does ([ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)):
+
+- A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker may store it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](../guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
+- Its payloads are always complete: it ignores `X-Netjes-Segments`, so every layout's props are in it and a stored payload works after any page. With `CachePage`, one payload entry is kept whatever that header says.
+- While any endpoint carries it, every page response carries `X-Netjes-Offline-Scope`, whose visitor the worker keeps stored pages for ([`NetjesHeaders`](#netjesheaders)). A visitor whose scope is `unknown` gets no `X-Netjes-Offline`.
+- `Cache-Control` is unchanged: HTTP caches still must not keep the page ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
+- The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](../guides/security.md#what-netjes-checks)).
+
 ### IPageCache
 
 ```csharp
@@ -627,6 +642,8 @@ public static class NetjesHeaders
     public const string Antiforgery = "X-Netjes-Antiforgery";
     public const string Cookies = "X-Netjes-Cookies";
     public const string Redirected = "X-Netjes-Redirected";
+    public const string Offline = "X-Netjes-Offline";
+    public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
 ```
 
@@ -640,6 +657,8 @@ The headers between the client router and the server, for tests and proxies.
 | `Antiforgery` | `invalid` on the 400 a client's action call gets when its antiforgery token was refused. |
 | `Cookies` | `changed` on the response to a client's action call or form post that set or deleted a cookie other than the antiforgery cookie. |
 | `Redirected` | `1`, with `Data`, on the client router's request for the URL a redirect sent it to. Where no page answers that URL, the server answers `{ "kind": "document" }` without running the endpoint, and the router loads the URL as a document ([When the router hands over to the browser](../guides/routing.md#when-the-router-hands-over-to-the-browser)). |
+| `Offline` | `1` on a page response a service worker may store: a 200 document or payload, read with `GET` or `HEAD`, of an endpoint marked [`AvailableOffline()`](#availableoffline), and not a draft, a client-rendered fallback, an error or not-found page, a redirect, or the response to a visitor whose scope is `unknown`. |
+| `OfflineScope` | On every page response (documents, payloads, redirects, not-found and error pages, the not-found fallback's and a server action's answers) while any endpoint is marked `AvailableOffline()`, and on none otherwise: `anon` for a visitor who is not signed in; for one who is, 22 characters (base64url of a SHA-256 hash of the application's name and the user's identifier, `ClaimTypes.NameIdentifier`, else `sub`), the same on every request and every instance, which never shows the identifier; `unknown` when the authenticated identities carry no identifier (a name alone is not unique) or disagree on it. Set as the response starts, from the request's user as authentication and authorization left it, so a page from the output cache carries the current visitor's. Not on static files or other endpoints' answers. |
 
 ## Images
 
@@ -731,12 +750,15 @@ public sealed class CachedPageMetadata
     public TimeSpan Duration { get; }
     public IReadOnlyList<string> Tags { get; }
 }
+
+public sealed class OfflinePageMetadata;
 ```
 
 What app code and tests read from the endpoints to find the app's pages and their loaders, as `netjes routes` does, and the settings `CachePage` was given. The report's output caching (`cached` in `--json`) does not come from `CachedPageMetadata`: it is true under any output-cache policy on the endpoint, while `CachedPageMetadata` is there only under `CachePage` ([the route table](../guides/routing.md#the-route-table)). Netjes puts both on the endpoints, and their constructors are internal.
 
 - `PageRouteMetadata` is on every endpoint that serves a page: the `GET` and `HEAD` endpoint of a page file or of `MapPageLoader`, and the `POST` endpoint of `MapPageAction`. `Pattern` is the page's URL as its file names it (`/blog/[slug]`), and for a page package's page its URL where the package is mounted (`/help/articles/[slug]`), as `netjes routes` lists it; it leaves out the prefix of a route group the endpoint is mapped in, which the endpoint's own route pattern includes. `IsLoader` is true on the endpoint `MapPageLoader` maps, and false on a page file's own endpoint (a page without a loader) and on a page action's. No other endpoint carries it: not the not-found fallback, a server action, a minimal API that returns `Page.Render`, or the endpoints Netjes maps, such as `/_netjes/image`, and `/sitemap.xml` from `MapSitemap`.
 - `CachedPageMetadata` is on every endpoint `CachePage` is put on (a page loader, each file page under `MapPages().CachePage(...)`, a minimal API that returns `Page.Render`, the endpoints of a route group), with the `duration` and the `tags` it was given, in the order given. An endpoint output-cached without `CachePage` (`CacheOutput`, `[OutputCache]`, a base policy) carries none. A `CacheOutput(...)` after `CachePage` on the same endpoint replaces the policy `CachePage` set, and the metadata still holds what `CachePage` was given ([caching](../guides/caching.md#under-any-output-caching)).
+- `OfflinePageMetadata` is on every endpoint [`AvailableOffline()`](#availableoffline) is put on, the endpoints of a route group, a mount or `MapPages()` included. It has no members.
 
 Read them from `Endpoint.Metadata` once the app has started, in a test through the [factory](../guides/testing.md#the-app-over-http) and in the app through an injected `EndpointDataSource`:
 
