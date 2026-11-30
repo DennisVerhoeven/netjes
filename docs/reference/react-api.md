@@ -836,7 +836,7 @@ Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offlin
 - `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root, and resolves with the generation it stored them under. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored or, after its first response, the visitor changed or the pages were cleared.
 - `clear()` deletes every stored page, not the fallback, and resolves with the new generation, a number no writer used before.
 
-`OfflineState` is the worker's state entry, `{ scope: string | null; generation: number; caches: string[] }`, kept as JSON in the cache `<prefix>:state` under `__netjes-offline-state` resolved against the registration's scope. Code in the page that clears the stored pages takes the Web Lock named like that cache, writes a new generation and deletes the caches `caches` lists; [Clearing from the page](../guides/offline.md#clearing-from-the-page) has the steps.
+`OfflineState` is the worker's state entry, `{ scope: string | null; generation: number; caches: string[]; changedAt: number; dropping: boolean }`, kept as JSON in the cache `<prefix>:state` under `__netjes-offline-state` resolved against the registration's scope. Code in the page that clears the stored pages takes the Web Lock named like that cache, writes a new generation marked as dropping, deletes the caches `caches` lists and writes that it is done; [Clearing from the page](../guides/offline.md#clearing-from-the-page) has the steps.
 
 ## `netjes/vite`
 
