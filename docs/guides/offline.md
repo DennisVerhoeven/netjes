@@ -38,7 +38,7 @@ The options:
 | `fallback` | none | A page to show for a page load that has no stored copy while the network is down, written from the app's root like a link (`/offline`). |
 | `networkTimeout` | `3000` | Milliseconds to wait for the network before the stored copy is shown, when there is one. `0` waits as long as the network takes. |
 | `basePath` | `''` | The app's base path, as `netjes({ basePath })` sets it. The worker takes only requests below it, and puts it in front of the paths you give it. |
-| `cacheName` | `netjes-offline:` and the registration's scope | The prefix of the worker's cache names. |
+| `cacheName` | `netjes-offline:` and the registration's scope | The prefix of the worker's cache names. The state entry lists the caches that hold pages, so the page can clear them whatever the prefix ([Clearing from the page](#clearing-from-the-page)). |
 
 The worker does not call `skipWaiting()` or `clients.claim()`: add them to your own handlers if a new worker should take over open pages at once.
 
@@ -63,7 +63,7 @@ Only a network that fails counts: a server that answers, with a 500 or a gateway
 
 Built assets are answered from the worker's cache first and the network second.
 
-When the browser's storage fails (a full disk, storage the browser turned off), the worker passes the network's answer on and stores nothing. A visitor it sees in such an answer, or whose scope it could not write, is recorded as soon as storage works again, and until then the worker shows no stored page. An answer whose request began before a change the worker recorded meanwhile is too late to count. When the worker started while storage failed and so never knew the state, it drops every stored page instead. A worker that stops before storage works again forgets what it saw: on a device people share, clear the stored pages before signing out (below).
+When the browser's storage fails (a full disk, storage the browser turned off), the worker passes the network's answer on and stores nothing. It remembers every visitor it sees in such answers, or could not record, and until storage works again it shows no stored page. Then it records them: an answer whose request began before a change the worker recorded meanwhile is too late to count; one other visitor becomes the scope; two or more, such as a sign-out and a late answer for the visitor before it, leave no scope, so every stored page goes. An answer whose request began while the worker had never read the state (it started while storage failed) cannot be placed: for another visitor the worker deletes every stored page and leaves the state as it is. When deleting the pages fails, the worker writes nothing and tries again on its next request. A worker that stops before storage works again forgets what it saw: on a device people share, clear the stored pages before signing out (below).
 
 ## What it stores
 
@@ -81,8 +81,8 @@ Stored pages can hold personal data, so they belong to the visitor they were sto
 - **The scope.** The worker keeps the current scope and a generation in `<prefix>:state`, a cache like the others, so a restarted worker still knows them. Each stored copy keeps the scope it was stored under, and is shown only under that scope.
 - **A new scope drops everything.** When a page response carries a scope other than the current one (a sign-in, a sign-out, another account, or `unknown`), the worker writes a new generation, records the new scope, and deletes every stored document and payload before it does anything else. The fallback page and the assets stay.
 - **A late answer is not stored.** Every request the worker handles remembers the generation it began in. An answer that arrives after the generation moved, because a response with another scope came first or the pages were cleared, goes to the page but is never stored and never changes the scope. A page of account A that was still on its way when the visitor signed out cannot bring A's pages back.
-- **Several workers and the page.** The worker changes the state and the stored pages under a Web Lock named like the state cache (`<prefix>:state`), which code in the page that changes the state takes too, so a clear and a change of scope never cross. Every change writes a generation no one wrote before (a random number, not a count), and the worker reads the state again before each write, so a clear by the page that did not take the lock holds as well.
-- **Only with Web Locks.** The Cache API cannot read and write in one step, so without the lock another writer could clear between a read and a write. In a browser without Web Locks (every current browser has them in a worker) the worker therefore stores no pages: it answers from the network and shows the fallback page, `keep()` fails, and only `clear()` writes the state.
+- **Several workers and the page.** The worker changes the state and the stored pages under a Web Lock named like the state cache (`<prefix>:state`), and code in the page that changes them must take the same lock ([Clearing from the page](#clearing-from-the-page)), so a clear and a store or a change of scope never cross. Every change writes a generation no one wrote before (a random number, not a count). A clear that skips the lock can lose to a store already under way.
+- **Only with Web Locks.** The Cache API cannot read and write in one step, so without the lock another writer could clear between a read and a write. In a browser without Web Locks (every current browser has them in a worker) the worker therefore stores and serves no pages: it answers from the network and shows the fallback page (which it still stores when it installs), `keep()` fails, `activate` deletes pages stored before, and only `clear()` writes the state.
 
 What the worker cannot see is a sign-out that no page response follows through it: a `fetch` to a sign-out endpoint that answers 204, or a form post whose redirect the browser follows on its own. On a device people share, clear the stored pages and wait for the worker to confirm, then sign out, while online: the client's `clearOffline()` resolves only once nothing is stored.
 
@@ -96,6 +96,15 @@ The page talks to the worker through messages, which the client's `keepOffline()
 | `{ type: 'netjes:clear' }` | `clear()`: writes a new generation and deletes every stored document and payload (not the fallback). | `{ type: 'netjes:done', generation }` once they are deleted |
 
 `message(event)` returns `false` for any other message, so the worker's own messages can share the handler. `keep()` and `clear()` can also be called from the worker's own code.
+
+### Clearing from the page
+
+The client's `clearOffline()` asks the worker first. When the worker does not answer in time, or answers `netjes:failed`, the page clears the stored pages itself. Code that does it, the client's or your own, follows the worker's state entry (the `OfflineState` type of `netjes/service-worker`):
+
+- **Where it is.** A cache named `<prefix>:state` (by default `netjes-offline:<registration scope>:state`) holds one entry under the key `__netjes-offline-state` resolved against the registration's scope, such as `https://example.com/docs/__netjes-offline-state`. Since an app can choose its own prefix, the page looks in every cache whose name ends in `:state` for that key. The entry exists whenever a page is stored; none means nothing is stored.
+- **What it holds.** JSON: `{ "scope": string | null, "generation": number, "caches": string[] }`. `scope` is the visitor the pages belong to, `generation` changes on every change of scope and every clear, and `caches` names the caches that hold the visitor's pages (`<prefix>:documents` and `<prefix>:payloads`).
+- **How to clear.** Take the Web Lock named like that cache (`navigator.locks.request('<prefix>:state', ...)`). While holding it, read the entry again, write it back with the same `scope` and `caches` and a `generation` no one wrote before (a random safe integer other than 0 and the one there), and delete every cache `caches` lists. Release the lock only then.
+- **Without Web Locks** the worker stores and serves no pages, so deleting the listed caches without a lock is enough.
 
 ## The fallback page
 
@@ -122,7 +131,7 @@ The page talks to the worker through messages, which the client's `keepOffline()
 - Keep documents and payloads in separate caches, or under separate keys: one URL has both.
 - Drop `X-Netjes-Now` from a stored payload, and mark a stored document you serve in a way pages do not read (`Server-Timing: netjes-stored` is what the client entry looks for).
 - Persist the current scope. When a response carries another, delete every stored page before anything else, and never serve a copy under a scope other than its own.
-- Change the state and the stored pages under a Web Lock named like the state cache; without Web Locks, store nothing.
+- Change the state and the stored pages under a Web Lock named like the state cache, and keep the state where the page looks for it, listing the caches a clear deletes; without Web Locks, store and serve nothing.
 - Record a generation when a request begins, write a new one, never used before, on every change of scope and every clear, and store nothing whose request began in another generation.
 - Never answer requests you did not mean to take: event streams, the app's JSON endpoints and other origins go to the network untouched.
 - Keep the fallback apart from the visitor's pages, fetched without cookies.
