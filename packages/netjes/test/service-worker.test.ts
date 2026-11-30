@@ -771,8 +771,11 @@ describe('a clear', () => {
     expect(pageCaches()).toEqual([]);
   });
 
-  /** A page of A on its way while the pages are cleared, at three points: then nothing of it may be stored. */
-  async function clearedOnItsWay(clear: (worker: OfflinePages) => Promise<void>) {
+  /**
+   * A page of A on its way while the pages are cleared, at three points: then nothing of it may be stored. A clear that
+   * takes the lock (`waits`) cannot run between two steps of a write: asked for there, it runs once the write is done.
+   */
+  async function clearedOnItsWay(clear: (worker: OfflinePages) => Promise<void>, waits = false) {
     // Between the request and the answer.
     {
       network = new FakeNetwork(ORIGIN);
@@ -793,14 +796,17 @@ describe('a clear', () => {
       const worker = await start();
       await storeAs(worker, 'A', '/a');
       let once = true;
+      let cleared: Promise<void> | undefined;
       storage.before = async (call, name) => {
         if (call === 'open' && name.startsWith(PAGES) && once) {
           once = false;
-          await clear(worker);
+          cleared = clear(worker);
+          if (!waits) await cleared;
         }
       };
       servePage('/q');
       await data(worker, '/q');
+      await cleared;
       expect(once).toBe(false);
       expect(pageCaches(), 'between the listing and the open').toEqual([]);
       expect(storedIn('/q')).toEqual([]);
@@ -812,14 +818,17 @@ describe('a clear', () => {
       const worker = await start();
       await storeAs(worker, 'A', '/a');
       let once = true;
+      let cleared: Promise<void> | undefined;
       storage.before = async (call, name, key) => {
         if (call === 'put' && name.startsWith(PAGES) && key === documentKey('/r') && once) {
           once = false;
-          await clear(worker);
+          cleared = clear(worker);
+          if (!waits) await cleared;
         }
       };
       servePage('/r');
       await open(worker, '/r');
+      await cleared;
       expect(once).toBe(false);
       expect((await storage.keys()).filter((name) => name.startsWith(PAGES)), 'between the mark check and the put').toEqual([]);
       expect(storedIn('/r')).toEqual([]);
@@ -827,7 +836,7 @@ describe('a clear', () => {
   }
 
   it('stores no answer that was on its way when the pages were cleared', async () => {
-    await clearedOnItsWay((worker) => worker.clear());
+    await clearedOnItsWay((worker) => worker.clear(), true);
   });
 
   it('a clear by the page, with no lock and no message, gives the same', async () => {
@@ -868,14 +877,10 @@ describe('a clear', () => {
 });
 
 describe('Web Locks', () => {
-  it('creates page caches and stores pages only under the lock; deleting needs none', async () => {
+  it('creates, deletes and stores into page caches only under the lock; the page deletes without one', async () => {
     const outside: string[] = [];
-    let dropsOutside = 0;
     storage.onWrite = (write) => {
-      if (!write.cache.startsWith(PAGES)) return;
-      if (locks.held.has(LOCK)) return;
-      if (write.op === 'drop') dropsOutside++;
-      else outside.push(`${write.op} ${write.cache}`);
+      if (write.cache.startsWith(PAGES) && !locks.held.has(LOCK)) outside.push(`${write.op} ${write.cache}`);
     };
     const worker = await start();
     await storeAs(worker, 'A', '/a');
@@ -887,8 +892,58 @@ describe('Web Locks', () => {
     worker.activate(activate);
     await activate.done();
     expect(outside).toEqual([]);
-    expect(dropsOutside).toBeGreaterThan(0);
     expect(locks.requested).toContain(LOCK);
+
+    await clearByThePage();
+    expect(outside).toEqual([expect.stringMatching(/^drop .*:pages:B:[0-9a-f]{32}$/)]);
+  });
+
+  it('runs no two steps on the page caches at once: each runs under the lock, from its first call to its last', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    // Every call on a page cache, with the grant of the lock it ran under.
+    const calls: { holder: number | undefined; call: string }[] = [];
+    const record = (call: string) => calls.push({ holder: locks.holders.get(LOCK), call });
+    const listing = storage.keys.bind(storage);
+    vi.spyOn(storage, 'keys').mockImplementation(async () => {
+      record('list');
+      return listing();
+    });
+    const reading = storage.match.bind(storage);
+    vi.spyOn(storage, 'match').mockImplementation(async (request, options) => {
+      if (options?.cacheName?.startsWith(PAGES)) record('read');
+      return reading(request, options);
+    });
+    storage.onWrite = (write) => {
+      if (write.cache.startsWith(PAGES) && write.op !== 'put') record(write.op);
+    };
+    // A write of /b, held between its open and its put, while an offline read, a change of visitor, a clear, keep() and
+    // the asset clean-up are asked for.
+    servePage('/b');
+    servePage('/c', { scope: 'B', offline: false });
+    servePage('/k');
+    network.route('/a', () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const overlapping: Promise<unknown>[] = [];
+    storage.before = async (call, name, key) => {
+      if (!name.startsWith(PAGES)) return;
+      record(call);
+      if (call !== 'put' || key !== payloadKey('/b') || overlapping.length > 0) return;
+      const waiting = locks.contended(LOCK);
+      const activate = new FakeExtendableEvent();
+      worker.activate(activate);
+      overlapping.push(data(worker, '/a'), open(worker, '/c'), worker.clear(), worker.keep('/k').catch(() => {}), activate.done());
+      await Promise.race([Promise.all(overlapping), waiting]);
+    };
+    await data(worker, '/b');
+    await Promise.all(overlapping);
+
+    expect(overlapping).toHaveLength(5);
+    expect(calls.filter(({ holder }) => holder === undefined)).toEqual([]);
+    // Each grant's calls come in one run: none comes back after another grant's.
+    const runs = calls.map(({ holder }) => holder).filter((holder, i, all) => i === 0 || holder !== all[i - 1]);
+    expect(new Set(runs).size).toBe(runs.length);
   });
 
   it('without Web Locks stores no page, serves none that is there, and still shows the fallback', async () => {
@@ -1060,7 +1115,7 @@ describe('storage that fails', () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a');
     network.state = 'down';
-    // The offline read's listing (the second, after the request's own) answers, and its answer is held back.
+    // The request's own listing answers, and its answer is held back while a clear is asked for.
     const listing = storage.keys.bind(storage);
     let arrived = () => {};
     let resume = () => {};
@@ -1069,7 +1124,7 @@ describe('storage that fails', () => {
     let calls = 0;
     vi.spyOn(storage, 'keys').mockImplementation(async () => {
       const names = await listing();
-      if (++calls === 2) {
+      if (++calls === 1) {
         arrived();
         await resumed;
       }
@@ -1078,23 +1133,98 @@ describe('storage that fails', () => {
     const read = data(worker, '/a');
     await reached;
     storage.failNext('keys');
-    await expect(worker.clear()).rejects.toThrow('keys failed');
+    const failing = expect(worker.clear()).rejects.toThrow('keys failed');
     resume();
+    await failing;
 
     expect((await read).response.type).toBe('error');
   });
 
-  it('leaves no page reachable whose put was on its way when a listing failed', async () => {
+  it('lets no older recovery clear a newer failure', async () => {
     const worker = await start();
-    await storeAs(worker, 'A', '/a');
-    servePage('/b');
-    storage.before = async (call, _name, key) => {
-      if (call !== 'put' || key !== payloadKey('/b')) return;
+    storage.failNext('keys');
+    await expect(worker.clear()).rejects.toThrow('keys failed');
+    // The next request's recovery lists the caches, and that listing's answer is held back.
+    const listing = storage.keys.bind(storage);
+    let entered = () => {};
+    let resume = () => {};
+    const reached = new Promise<void>((resolve) => (entered = resolve));
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
+    vi.spyOn(storage, 'keys').mockImplementationOnce(async () => {
+      const names = await listing();
+      entered();
+      await resumed;
+      return names;
+    });
+    // That request's own answer is a lost connection, once the rest is done, so it looks for a stored copy.
+    visitor = 'A';
+    const answer = pageAnswer('/a');
+    let lose = (_error: Error) => {};
+    let asked = () => {};
+    const lost = new Promise<Response>((_resolve, reject) => (lose = reject));
+    void lost.catch(() => {});
+    const reachedNetwork = new Promise<void>((resolve) => (asked = resolve));
+    network.route('/a', (request) => {
+      if (request.headers.get('X-Test') !== 'held') return answer(request);
+      asked();
+      return lost;
+    });
+    const pending = data(worker, '/a', { 'X-Test': 'held' });
+    await reached;
+
+    // Meanwhile /a is stored for A, then a listing fails again; with the recovery on its way, they wait for it.
+    const waiting = locks.contended(LOCK);
+    const later = (async () => {
+      await open(worker, '/a');
+      await data(worker, '/a');
+      expect(storage.holding(payloadKey('/a'))).toHaveLength(1);
       storage.failNext('keys');
       await expect(worker.clear()).rejects.toThrow('keys failed');
+    })();
+    await Promise.race([later, waiting]);
+    resume();
+    await later;
+    await reachedNetwork;
+    lose(new TypeError('Failed to fetch'));
+
+    const read = await pending;
+    expect({ type: read.response.type, body: read.text }).toEqual({ type: 'error', body: '' });
+  });
+
+  it('lets a listing that fails while a page is written wait for the write, then serves that page to no one and deletes it at the next request', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    const [name] = pageCaches();
+    // Taking a single entry out of the cache fails as well.
+    vi.spyOn(storage.caches.get(name!)!, 'delete').mockRejectedValue(new DOMException('entry deletion failed', 'UnknownError'));
+    const log: string[] = [];
+    const listing = storage.keys.bind(storage);
+    vi.spyOn(storage, 'keys').mockImplementation(async () => {
+      log.push('list');
+      return listing();
+    });
+    storage.onWrite = (write) => {
+      if (write.op === 'put') log.push('put');
+    };
+    let failing: Promise<void> | undefined;
+    servePage('/b');
+    storage.before = async (call, _cache, key) => {
+      if (call !== 'put' || key !== payloadKey('/b') || failing) return;
+      log.push('put /b begins');
+      storage.failNext('keys');
+      const waiting = locks.contended(LOCK);
+      failing = expect(worker.clear()).rejects.toThrow('keys failed');
+      await Promise.race([failing, waiting]);
     };
     await data(worker, '/b');
+    await failing;
+
+    const begins = log.indexOf('put /b begins');
+    expect(log.slice(begins, begins + 2)).toEqual(['put /b begins', 'put']);
+    network.state = 'down';
+    expect((await data(worker, '/b')).response.type).toBe('error');
     expect(storage.holding(payloadKey('/b'))).toEqual([]);
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
   });
 
   it('stores nothing, and keeps the pages it has, when storing one page fails', async () => {

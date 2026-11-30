@@ -135,24 +135,23 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   const isAsset = (url: URL) =>
     url.search === '' && url.pathname.startsWith(`${basePath}/assets/`) && BUILT_ASSET.test(url.pathname.slice(basePath.length + '/assets/'.length));
 
-  // The worker's instances create page caches and store pages one at a time, under one Web Lock. Without Web Locks no
-  // page is stored or served. Deleting needs no lock: a delete cannot be half done, and a page can do it too.
+  // Every step the worker's instances take on the page caches runs under one Web Lock, from its first call to its last:
+  // an offline read (list, then read), a write (list, check, open, put), a change of visitor (delete, then create), a
+  // recovery (delete every page cache, then trust them again), a clear, keep()'s last listing and the asset clean-up. So
+  // no two of them interleave, in one instance or in two, and a storage failure falls before or after each, never in the
+  // middle of one. Network requests run outside it. Without Web Locks no page is stored or served. The page's
+  // clearOffline() takes no lock: it only deletes caches by name, and a page put into a cache it deleted meanwhile lands
+  // where no name reaches it.
   const locks = () => (globalThis as unknown as { navigator?: { locks?: WebLocks } }).navigator?.locks;
-  const locked = <T>(work: () => Promise<T>): Promise<T> => {
+  const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
     const webLocks = locks();
     return webLocks ? webLocks.request(lockName, work) : work();
   };
 
-  // Set when this instance could not list, create or delete a page cache: until it has deleted every page cache it
-  // stores and serves nothing, since it cannot know whose pages are there. Every listing sets it when it fails.
+  // Set, under the lock, when this instance could not list, create or delete a page cache: until it has deleted every
+  // page cache it stores and serves nothing, since it cannot know whose pages are there. Every listing sets it when it
+  // fails. Only a recovery, under the lock too, clears it.
   let broken = false;
-  // How many times storage failed: a read or a write that awaited across a failure sees it changed, even once a later
-  // request recovered, and neither serves nor keeps what it found or wrote.
-  let failures = 0;
-  const failed = () => {
-    broken = true;
-    failures += 1;
-  };
 
   // A page cache by its whole name: the prefix, then a scope and an id and nothing else. A prefix alone would take the
   // caches of a nested app whose path goes on with `:pages:` (`/docs/:pages:x/` under `/docs/`).
@@ -161,13 +160,13 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     try {
       return (await caches.keys()).filter(isPageCache);
     } catch (error) {
-      failed();
+      broken = true;
       throw error;
     }
   };
   const visitorOf = (name: string) => name.slice(pagesPrefix.length).split(':')[0];
 
-  /** Deletes every page cache of this app until a listing shows none; no lock. The page's `clearOffline()` is this. */
+  /** Deletes every page cache of this app until a listing shows none. The page's `clearOffline()` is this, without a lock. */
   async function deleteAll(): Promise<void> {
     for (;;) {
       const found = await pageCaches();
@@ -176,29 +175,31 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     }
   }
 
-  /** The page caches as a request begins; `undefined` without Web Locks or while storage fails. */
+  /** The page caches as a request begins, after a recovery if storage failed; `undefined` without Web Locks or on a failure. */
   async function began(): Promise<string[] | undefined> {
     if (!locks()) return undefined;
-    try {
-      if (broken) {
-        await deleteAll();
-        broken = false;
+    return exclusive(async () => {
+      try {
+        if (broken) {
+          await deleteAll();
+          broken = false;
+        }
+        return await pageCaches();
+      } catch {
+        broken = true;
+        return undefined;
       }
-      return await pageCaches();
-    } catch {
-      failed();
-      return undefined;
-    }
+    });
   }
 
   /**
    * Handles the visitor of a response whose request began when the page caches were `start`, and stores it when it may.
-   * Into the one cache there is, only when it is the one the request saw and holds the response's visitor. Another
-   * visitor, no cache or several: when nothing changed since the request began, every page cache is deleted and one is
-   * opened for the response's visitor (`opened`, for a storable response: ask again), without storing the response.
-   * A visitor's first page is always the answer to a second request: a storable response that finds the visitor's cache
-   * holding no page yet (an unmarked page opened it, before or while the request was on its way) is not stored either,
-   * and is `opened`, unless it is that second request's answer (`again`).
+   * Into the one cache there is, only when it is the one the request saw and holds the response's visitor, and only
+   * while storage has not failed. Another visitor, no cache or several: when nothing changed since the request began,
+   * every page cache is deleted and one is opened for the response's visitor (`opened`, for a storable response: ask
+   * again), without storing the response. A visitor's first page is always the answer to a second request: a storable
+   * response that finds the visitor's cache holding no page yet (an unmarked page opened it, before or while the request
+   * was on its way) is not stored either, and is `opened`, unless it is that second request's answer (`again`).
    */
   async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
@@ -220,9 +221,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         body = undefined;
       }
     }
-    let settled: Settled;
-    try {
-      settled = await locked(async (): Promise<Settled> => {
+    const settled = await exclusive(async (): Promise<Settled> => {
+      try {
         const now = await pageCaches();
         const [only] = now;
         if (now.length === 1 && only !== undefined && visitorOf(only) === visitor) {
@@ -238,23 +238,11 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
           // not stored. When the cache holds no page yet (another page opened it meanwhile), it is asked for again.
           if (start.length !== 1 || start[0] !== only) return { outcome: first ? 'opened' : 'none' };
           if (first) return { outcome: 'opened' };
-          // Storage failed since the request began, here or in another request: nothing is stored until it recovered.
+          // Storage failed since the request began: nothing is stored until it recovered, which deletes this cache.
           if (broken) return { outcome: 'none' };
-          const epoch = failures;
-          const key = keyOf(kind, url);
           try {
-            await cache.put(key, stored(response, body));
+            await cache.put(keyOf(kind, url), stored(response, body));
           } catch {
-            return { outcome: 'none' };
-          }
-          // Storage failed while the page was being written: it is taken out again, and when that fails too, the
-          // failure keeps every stored page from being served until all are deleted.
-          if (failures !== epoch) {
-            try {
-              await cache.delete(key);
-            } catch {
-              failed();
-            }
             return { outcome: 'none' };
           }
           return { outcome: 'stored', cache: only, complete: true };
@@ -266,11 +254,11 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         const cache = await caches.open(`${pagesPrefix}${visitor}:${randomId()}`);
         await cache.put(markKey, new Response(''));
         return { outcome: storable ? 'opened' : 'none' };
-      });
-    } catch {
-      failed();
-      return { outcome: 'none' };
-    }
+      } catch {
+        broken = true;
+        return { outcome: 'none' };
+      }
+    });
     if (settled.outcome === 'stored' && kind === 'document' && body !== undefined) {
       return { ...settled, complete: await keepAssets(url, new TextDecoder().decode(body)) };
     }
@@ -311,7 +299,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         }
       }),
     );
-    await locked(dropUnlistedAssets);
+    await exclusive(dropUnlistedAssets);
     return results.every(Boolean);
   }
 
@@ -335,7 +323,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         return [];
       }
     } catch (error) {
-      failed();
+      broken = true;
       throw error;
     }
     const documents: { url: string; entry: Response }[] = [];
@@ -364,21 +352,15 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
 
   /** The stored copy of a page: only with Web Locks, while storage works, and from the one page cache there is. */
   async function storedCopy(kind: PageKind, url: string): Promise<Response | undefined> {
-    if (!locks() || broken) return undefined;
-    // A failure while it listed or read, even one a later request recovered from: what it found may be anyone's.
-    const epoch = failures;
-    let found: string[];
-    try {
-      found = await pageCaches();
-    } catch {
-      failed();
-      return undefined;
-    }
-    const [only, ...more] = found;
-    if (only === undefined || more.length > 0) return undefined;
-    const entry = await caches.match(keyOf(kind, url), { cacheName: only, ignoreVary: true });
-    if (!entry || failures !== epoch) return undefined;
-    return kind === 'document' ? markStored(entry) : entry;
+    if (!locks()) return undefined;
+    return exclusive(async () => {
+      if (broken) return undefined;
+      const [only, ...more] = await pageCaches();
+      if (only === undefined || more.length > 0) return undefined;
+      const entry = await caches.match(keyOf(kind, url), { cacheName: only, ignoreVary: true });
+      if (!entry) return undefined;
+      return kind === 'document' ? markStored(entry) : entry;
+    });
   }
 
   async function fallback(): Promise<Response | undefined> {
@@ -464,17 +446,19 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         cache = settled.cache;
       }
     }
-    const now = await pageCaches();
+    const now = await exclusive(pageCaches);
     if (cache !== undefined && (now.length !== 1 || now[0] !== cache)) throw new Error('netjes: the stored pages were dropped while keeping them');
   }
 
   async function clear(): Promise<void> {
-    try {
-      await deleteAll();
-    } catch (error) {
-      failed();
-      throw error;
-    }
+    await exclusive(async () => {
+      try {
+        await deleteAll();
+      } catch (error) {
+        broken = true;
+        throw error;
+      }
+    });
   }
 
   async function installShell(): Promise<void> {
@@ -494,7 +478,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       event.waitUntil(installShell());
     },
     activate(event) {
-      event.waitUntil(locked(dropUnlistedAssets));
+      event.waitUntil(exclusive(dropUnlistedAssets));
     },
     handle(event) {
       const { request } = event;
