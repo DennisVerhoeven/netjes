@@ -13,6 +13,9 @@ const keyOf = (request: RequestInfo | URL) => {
 
 export class FakeCache {
   readonly entries = new Map<string, Entry>();
+  /** Set by `FakeCacheStorage.pauseNextMatch`: the next `match` reads, then waits for it before it answers. */
+  pause: Promise<void> | undefined;
+  paused: (() => void) | undefined;
 
   async put(request: RequestInfo | URL, response: Response): Promise<void> {
     if (response.bodyUsed) throw new TypeError('FakeCache.put: the response body is already used');
@@ -23,6 +26,12 @@ export class FakeCache {
 
   async match(request: RequestInfo | URL, _options?: CacheQueryOptions): Promise<Response | undefined> {
     const entry = this.entries.get(keyOf(request));
+    const pause = this.pause;
+    if (pause) {
+      this.pause = undefined;
+      this.paused?.();
+      await pause;
+    }
     if (!entry) return undefined;
     return new Response(entry.body.slice(0), { status: entry.status, statusText: entry.statusText, headers: entry.headers });
   }
@@ -40,8 +49,30 @@ export class FakeCacheStorage {
   readonly caches = new Map<string, FakeCache>();
   /** Set to make `delete` do nothing, as if the worker stopped before it got there. */
   ignoreDeletes = false;
+  /** Set to make every call fail, as a browser does when storage is unavailable. */
+  broken = false;
+
+  /**
+   * Makes the next `match` on the cache `name` read what is stored, then wait until the returned `resume` is called
+   * before it answers: a reader that is slow to act on what it read. `reading` resolves once the read happened.
+   */
+  pauseNextMatch(name: string): { reading: Promise<void>; resume: () => void } {
+    let resume!: () => void;
+    let read!: () => void;
+    const reading = new Promise<void>((resolve) => (read = resolve));
+    const pause = new Promise<void>((resolve) => (resume = resolve));
+    let cache = this.caches.get(name);
+    if (!cache) {
+      cache = new FakeCache();
+      this.caches.set(name, cache);
+    }
+    cache.pause = pause;
+    cache.paused = read;
+    return { reading, resume };
+  }
 
   async open(name: string): Promise<FakeCache> {
+    if (this.broken) throw new DOMException('storage unavailable', 'UnknownError');
     let cache = this.caches.get(name);
     if (!cache) {
       cache = new FakeCache();
@@ -51,10 +82,12 @@ export class FakeCacheStorage {
   }
 
   async has(name: string): Promise<boolean> {
+    if (this.broken) throw new DOMException('storage unavailable', 'UnknownError');
     return this.caches.has(name);
   }
 
   async delete(name: string): Promise<boolean> {
+    if (this.broken) throw new DOMException('storage unavailable', 'UnknownError');
     if (this.ignoreDeletes) return this.caches.has(name);
     return this.caches.delete(name);
   }
