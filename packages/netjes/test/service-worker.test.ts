@@ -1035,22 +1035,24 @@ describe('storage that fails', () => {
     network.state = 'down';
     // The offline read's listing (the second, after the request's own) answers, and its answer is held back.
     const listing = storage.keys.bind(storage);
-    const reached = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
+    let arrived = () => {};
+    let resume = () => {};
+    const reached = new Promise<void>((resolve) => (arrived = resolve));
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
     let calls = 0;
     vi.spyOn(storage, 'keys').mockImplementation(async () => {
       const names = await listing();
       if (++calls === 2) {
-        reached.resolve();
-        await resume.promise;
+        arrived();
+        await resumed;
       }
       return names;
     });
     const read = data(worker, '/a');
-    await reached.promise;
+    await reached;
     storage.failNext('keys');
     await expect(worker.clear()).rejects.toThrow('keys failed');
-    resume.resolve();
+    resume();
 
     expect((await read).response.type).toBe('error');
   });
