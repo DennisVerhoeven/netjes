@@ -160,6 +160,12 @@ The output directory is replaced as a whole, so it is checked before anything is
 
 `netjes export --no-build` skips what `netjes build` does (the types and both Vite bundles) and the command's own check of the folder, and leaves every rule to the app. It still resolves a relative output folder against the project folder, by its real path on macOS and Linux, as above. So an app whose `Netjes:Root` is a folder above the project folder can export to a folder inside that one, such as `../site`; and a folder the app refuses costs a compile and a start before the export stops.
 
+## Under a base path
+
+An app mounted under a path, with `app.UsePathBase("/docs")` and `netjes({ basePath: '/docs' })` ([deployment](deployment.md#proxies-and-base-paths)), exports for a static host that serves the output at that path, `https://www.example.com/docs/`. `npm run build` records the plugin's `basePath` in the client build (`dist/client/.vite/base-path.json`), and the export requests every page, `404.html` and every file under it, `/docs/about` for `out/about/index.html`, so `UsePathBase` sees it as it does on a server. The pages' scripts and stylesheets, their icon and manifest links, their redirects and their links' base path, and the URLs in `sitemap.xml` and `robots.txt`, carry `/docs`, as the server writes them. The files are still written from the root of the output: `out/about/index.html`, not `out/docs/about/index.html`.
+
+Set the same path on both sides. A client built with a `basePath` that the app does not mount answers 404 to the export's requests, and the export fails, naming each URL. A client built without one is exported at the root, whatever the app mounts. Build the client again after changing it: `netjes export` does, unless it runs with `--no-build`.
+
 ## Redirects
 
 A page whose loader returns `Page.Redirect(url)` is written as a small page that refreshes to the target, with a link to it, the target written exactly as the loader sent it. Other redirects fail the export, naming the URL:
@@ -171,7 +177,7 @@ A page whose loader returns `Page.Redirect(url)` is written as a small page that
 
 ## In the browser
 
-Exported pages carry no antiforgery token, since there is no server to check it. They hydrate as usual, and links and `router.push` work, but every navigation is a full page load: the client router asks for the next page's data, gets a static HTML file instead, and loads it as a document. Assets are linked from the site root, so serve the export at the root of its host.
+Exported pages carry no antiforgery token, since there is no server to check it. They hydrate as usual, and links and `router.push` work, but every navigation is a full page load: the client router asks for the next page's data, gets a static HTML file instead, and loads it as a document. Assets are linked from the site root, or from the [base path](#under-a-base-path) the client was built for, so serve the export there.
 
 Query strings reach no loader, since the loaders ran at export time (see [above](#loaders-that-read-the-query-string)), and no hook either. On an exported page, `useSearchParams()` reads the URL the page was exported for, which has no query string, whatever the address bar shows: it returns an empty `URLSearchParams`, and with a schema, what the schema makes of no values. For the same reason, `<Link>` never marks a link with a query parameter as the current page there. Until the router reads the address itself, read `window.location.search` in an effect, and parse it with the schema you would give `useSearchParams`:
 
