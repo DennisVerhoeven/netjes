@@ -52,11 +52,12 @@ public static class NetjesHeaders
     /// <summary>
     /// Whose pages a service worker may keep, on every page response (documents, payloads, redirects, not-found and
     /// error pages) while any endpoint is marked <c>AvailableOffline()</c>: <c>anon</c> for a visitor who is not signed
-    /// in; for one who is, 22 characters derived from the application's name and the user's identifier
-    /// (<c>ClaimTypes.NameIdentifier</c>, else <c>sub</c>), the same on every request and every instance, and never the
+    /// in; for one who is, 22 characters derived from the application's name and the user's identifier (each identity's
+    /// <c>ClaimTypes.NameIdentifier</c>, else its <c>sub</c>), the same on every request and every instance, and never the
     /// identifier itself; <c>unknown</c> for a signed-in visitor without such an identifier, or whose identities
     /// disagree on it. A worker drops every page it stored when the scope changes. Set as the response starts, from the
-    /// request's final user, so a page from the output cache carries the current visitor's.
+    /// request's final user, so a page from the output cache carries the current visitor's. A response that starts
+    /// before authentication ran (a redirect to the URL's own spelling) carries none: the visitor is not known there.
     /// </summary>
     public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
