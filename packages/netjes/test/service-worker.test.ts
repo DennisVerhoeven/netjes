@@ -597,6 +597,8 @@ describe('one visitor at a time', () => {
     const names = pageCaches();
     expect(names.every((name) => name.includes(':pages:B:'))).toBe(true);
     expect(storedIn('/broken')).toEqual([]);
+    // Not stored because its body failed, not only because B had no cache as it began: not asked for again.
+    expect(network.requestsFor('/broken')).toHaveLength(1);
     network.state = 'down';
     expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
     expect((await data(worker, '/a')).response.type).toBe('error');
