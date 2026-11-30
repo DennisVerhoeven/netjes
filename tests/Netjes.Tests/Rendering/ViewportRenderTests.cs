@@ -48,7 +48,8 @@ public partial class ViewportRenderTests
             {
               "node_modules/netjes/dist/client-entry.js": { "file": "assets/client-entry-AAA.js", "src": "node_modules/netjes/dist/client-entry.js", "isEntry": true },
               "app/layout.tsx": { "file": "assets/layout-BBB.js", "src": "app/layout.tsx", "isDynamicEntry": true },
-              "app/page.tsx": { "file": "assets/page-CCC.js", "src": "app/page.tsx", "isDynamicEntry": true }
+              "app/page.tsx": { "file": "assets/page-CCC.js", "src": "app/page.tsx", "isDynamicEntry": true },
+              "app/about/page.tsx": { "file": "assets/about-DDD.js", "src": "app/about/page.tsx", "isDynamicEntry": true }
             }
             """);
         File.WriteAllText(Path.Combine(client, "icon.svg"), Icon);
@@ -62,6 +63,12 @@ public partial class ViewportRenderTests
         File.WriteAllText(Path.Combine(modules, "page.mjs"), $$"""
             import React from '{{react}}';
             export default function Page() { return React.createElement('h1', null, 'Home'); }
+            """);
+        // A page whose metadata URLs are relative, which the server's SiteUrl makes absolute.
+        File.WriteAllText(Path.Combine(modules, "about.mjs"), $$"""
+            import React from '{{react}}';
+            export const metadata = { alternates: { canonical: '/about' }, openGraph: { images: '/og.png' } };
+            export default function About() { return React.createElement('h1', null, 'About'); }
             """);
         // Vite's virtual modules, which the package's compiled modules import, as the plugin would provide them.
         File.WriteAllText(Path.Combine(server, "server-entry.js"), $$"""
@@ -81,6 +88,7 @@ public partial class ViewportRenderTests
             export const { render, renderToStream } = createServerRenderer({
               '/app/layout.tsx': () => import('{{FileUrl(Path.Combine(modules, "layout.mjs"))}}'),
               '/app/page.tsx': () => import('{{FileUrl(Path.Combine(modules, "page.mjs"))}}'),
+              '/app/about/page.tsx': () => import('{{FileUrl(Path.Combine(modules, "about.mjs"))}}'),
             });
             """);
         File.WriteAllText(Path.Combine(root, "package.json"), """{ "type": "module" }""");
@@ -107,6 +115,23 @@ public partial class ViewportRenderTests
         Assert.Contains("<meta name=\"color-scheme\" content=\"light dark\"/>", head);
         var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Icon)))[..16];
         Assert.Contains($"<link rel=\"icon\" href=\"/icon.svg?{hash}\" type=\"image/svg+xml\" sizes=\"any\"/>", head);
+    }
+
+    [Fact]
+    public async Task TheSiteUrl_ReachesTheRenderedHead_AsTheBaseOfRelativeMetadataUrls()
+    {
+        await using var app = await TestApp.StartAsync(
+            [],
+            environment: "Production",
+            prepareRoot: WriteBuild,
+            sidecar: Path.Combine(RepoRoot(), "packages", "netjes", "sidecar", "server.mjs"),
+            configure: o => o.SiteUrl = new Uri("https://site.example/"));
+
+        var html = await (await app.GetDocumentAsync("/about")).Content.ReadAsStringAsync(Ct);
+        var head = html[..html.IndexOf("</head>", StringComparison.Ordinal)];
+
+        Assert.Contains("<link rel=\"canonical\" href=\"https://site.example/about\"/>", head);
+        Assert.Contains("<meta property=\"og:image\" content=\"https://site.example/og.png\"/>", head);
     }
 
     [GeneratedRegex("<meta name=\"viewport\"[^>]*>")]

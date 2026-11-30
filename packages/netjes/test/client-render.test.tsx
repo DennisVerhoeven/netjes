@@ -21,7 +21,8 @@ function Page({ title, early, late }: { title: string; early: PromiseLike<string
   );
 }
 
-vi.mock('virtual:netjes/pages', () => ({ pages: { '/app/page.tsx': async () => ({ default: Page }) } }));
+// The page's own viewport, unlike the default the shell writes, so the test sees React replace the shell's tag.
+vi.mock('virtual:netjes/pages', () => ({ pages: { '/app/page.tsx': async () => ({ default: Page, viewport: { initialScale: 2 } }) } }));
 
 type Globals = { __netjes_v?: unknown; __netjes_d?: (id: string, value: unknown, error?: string) => void };
 const globals = self as unknown as Globals;
@@ -90,7 +91,7 @@ it('renders the page of a client-render shell in the browser, with no errors, ma
     expect(document.title).toBe('Hello');
     expect(document.head.querySelectorAll('title')).toHaveLength(1);
     // And one viewport tag, the route's, in place of the shell's; the metadata links once each.
-    expect(document.querySelectorAll('meta[name="viewport"]')).toHaveLength(1);
+    expect([...document.querySelectorAll('meta[name="viewport"]')].map((meta) => meta.getAttribute('content'))).toEqual(['width=device-width, initial-scale=2']);
     expect(document.querySelectorAll('link[rel="icon"]')).toHaveLength(1);
     expect(document.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
     expect(errors).not.toHaveBeenCalled();
