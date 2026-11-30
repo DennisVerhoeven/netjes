@@ -264,9 +264,11 @@ Ask the app's active worker to fetch and store one or more pages. Pass URLs as y
 function clearOffline(): Promise<void>;
 ```
 
-Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker fails or times out, the page advances the stored generation and clears the registration's default offline caches itself. Use the default cache name when relying on this fallback. A browser storage error rejects the promise.
+Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker replies `netjes:failed` or times out, the page clears the stored pages itself. A browser storage error rejects the promise.
 
-The worker and the page-side clear share the state entry for the default cache. Its key is `new URL('__netjes-offline-state', registration.scope).href` in the `netjes-offline:${registration.scope}:state` cache, and its JSON contains `scope` and `generation`. The page advances that generation before deleting the caches so a worker request that started under the previous generation cannot restore a cleared page.
+The page checks every cache whose name ends in `:state` for the entry at `new URL('__netjes-offline-state', registration.scope).href`. When Web Locks are available, it takes the lock named after each state cache before reading the entry and holds it through the clear. For every matching entry, the page writes a new generation and marks the entry as dropping, then deletes the document and payload caches listed in it. Public asset and shell caches stay available.
+
+After the deletes succeed, the page marks the clear complete. If a delete fails, the dropping marker stays in place so the worker can finish the clear. Apps using a custom `cacheName` use the same `clearOffline()` call.
 
 ### Forms and server actions
 

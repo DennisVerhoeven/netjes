@@ -10,7 +10,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Fixed
 
-- The page-side `clearOffline()` fallback advances the generation the worker reads, preventing pending writes from restoring cleared pages. In development, `clearOffline()` and `keepOffline()` use an existing registration for the app's scope. App code can keep calling the same helpers. [React API](docs/reference/react-api.md#offline-pages).
+- The page-side `clearOffline()` fallback clears page caches published for the app's registration, including workers with a custom `cacheName`. It updates the generation under the worker's Web Lock when available and preserves public asset and shell caches. In development, `clearOffline()` and `keepOffline()` use an existing registration for the app's scope. App code can keep calling the same helpers. [React API](docs/reference/react-api.md#offline-pages).
 
 ## [0.0.5] - 2026-11-23
 
