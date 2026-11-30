@@ -783,7 +783,7 @@ internal sealed class PageRenderer(
     /// 429, nor a page action's response), and none of a draft, a boundary (an error, not-found, forbidden or
     /// unauthorized page) or a shell for the browser to render, which would go on showing after the sidecars are back.
     /// </summary>
-    private static bool Storable(HttpContext http, string? pageKind, int status, bool draftMode, bool clientRender) =>
+    internal static bool Storable(HttpContext http, string? pageKind, int status, bool draftMode, bool clientRender) =>
         OfflinePages.IsOptedIn(http)
         && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
         && status == StatusCodes.Status200OK
