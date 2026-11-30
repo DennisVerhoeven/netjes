@@ -381,7 +381,9 @@ public class StreamedResponseHeadersTests
     /// <summary>
     /// Two visitors subscribe to one stream at once. The output cache holds back the requests for one key while the
     /// first of them runs, so without a decision before the endpoint runs, the second would wait for the first's stream
-    /// to end. Each stream stays open until both have read event 1.
+    /// to end. Each stream stays open until both have read event 1. Only the undeclared stream is asked for with
+    /// <c>Accept: text/event-stream</c>: the other two must be told by their endpoint's metadata alone, so each rule of
+    /// the decision has a case of its own.
     /// </summary>
     [Theory]
     [MemberData(nameof(Streams))]
@@ -421,7 +423,11 @@ public class StreamedResponseHeadersTests
         async Task<(StreamReader Reader, string First)> SubscribeAsync()
         {
             var request = new HttpRequestMessage(HttpMethod.Get, "/events");
-            request.Headers.Accept.ParseAdd("text/event-stream");
+            if (stream == "undeclared")
+            {
+                request.Headers.Accept.ParseAdd("text/event-stream");
+            }
+
             var response = await app.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
             var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
             return (reader, (await reader.ReadLineAsync(Ct))!);
