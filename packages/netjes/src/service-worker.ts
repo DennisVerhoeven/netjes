@@ -91,8 +91,8 @@ const PAGE_CACHE_REST = /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/;
 
 type PageKind = 'document' | 'payload';
 /**
- * What handling a response did: stored it (in `cache`), left it unstored only because its request began before its
- * visitor's cache existed (`opened`: ask again), or nothing.
+ * What handling a response did: stored it (in `cache`), left it unstored only because its visitor had no cache as its
+ * request began and has one now (`opened`: ask again), or nothing.
  */
 type Settled = { outcome: 'stored'; cache: string; complete: boolean } | { outcome: 'opened' | 'none' };
 
@@ -205,11 +205,11 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
    * Handles the visitor of a response whose request began when the page caches were `start`, and stores it when it may.
    * Into the one cache there is, only when it is the one the request saw and holds the response's visitor, and only
    * while storage has not failed. Another visitor, no cache or several: when nothing changed since the request began,
-   * every page cache is deleted and one is opened for the response's visitor, without storing the response. A storable
-   * response that is not stored only because its request began before its visitor's cache existed (it opened that cache,
-   * or another page did meanwhile) is `opened`: ask once more, unless a cache of that visitor existed as the request
-   * began and was deleted on its way (a clear): such an answer is never asked for again. The answer to that second
-   * request (`again`) is never `opened`, so it is not asked for a third time.
+   * every page cache is deleted and one is opened for the response's visitor, without storing the response.
+   * `opened` (ask again) is a storable answer left unstored only because no cache of its visitor existed as its request
+   * began, while its visitor's cache exists once it is handled (this answer opened it, or another page did). The new
+   * request is an ordinary one: its answer goes through this same rule, except that it is never `opened` (`again`), so
+   * it is not asked for a third time.
    */
   async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
@@ -231,17 +231,17 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         body = undefined;
       }
     }
-    const opened: Settled = { outcome: storable && !again ? 'opened' : 'none' };
+    // Whether no cache of this visitor existed as the request began: a deleted one (a clear, a change) counts as existing.
+    const noCacheAtStart = !start.some((name) => visitorOf(name) === visitor);
+    const opened: Settled = { outcome: storable && body !== undefined && noCacheAtStart && !again ? 'opened' : 'none' };
     const settled = await exclusive(async (): Promise<Settled> => {
       try {
         const now = await pageCaches();
         const [only] = now;
         if (now.length === 1 && only !== undefined && visitorOf(only) === visitor) {
           if (body === undefined) return { outcome: 'none' };
-          // Begun before this cache existed: it may be someone else's answer, and is not stored. Asked for once more only
-          // when no cache of this visitor existed as it began: one that did is gone, deleted while the request was on its
-          // way (by a clear), and nothing that overlapped a clear may lead to a stored page.
-          if (!start.includes(only)) return start.some((name) => visitorOf(name) === visitor) ? { outcome: 'none' } : opened;
+          // Begun before this cache existed: it may be someone else's answer, and is not stored.
+          if (!start.includes(only)) return opened;
           // Begun while it was not the only cache: not stored.
           if (start.length !== 1) return { outcome: 'none' };
           // Storage failed since the request began: nothing is stored until it recovered, which deletes this cache.
@@ -391,8 +391,9 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const background = fromNetwork
       .then(async ({ copy, start }) => {
         if (copy === undefined) return;
-        // A marked page begun before its visitor's cache existed is not stored (after a sign-in, a clear or a first
-        // visit, whichever page opened the cache): ask for it once more, so the page the visitor opened is there offline.
+        // A marked page begun when its visitor had no cache, whose visitor has one once it is handled (after a sign-in, a
+        // clear or a first visit, whichever page opened the cache), is not stored: ask for it once more, as an ordinary
+        // request, so the page the visitor opened is there offline.
         if ((await settle(kind, url, copy, start)).outcome === 'opened') await askAndSettle(kind, url, true);
       })
       .catch(() => undefined);
@@ -436,8 +437,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const outside = pages.find((url) => !belowBase(url));
     if (outside) throw new Error(`netjes: ${outside.href} is not a page of this app`);
     if (!locks()) throw new Error('netjes: this browser has no Web Locks, so the worker stores no pages');
-    // One request after the other. The first answer, when it was not stored only because it began before its visitor's
-    // cache existed, is asked for once more. After that every page must land in that one cache (one that finds it gone
+    // One request after the other. The first answer, when it was not stored only because its visitor had no cache as it
+    // began and has one now, is asked for once more. After that every page must land in that one cache (one that finds it gone
     // fails the batch, unasked), and it must still be the only one at the end.
     let cache: string | undefined;
     for (const url of pages) {
