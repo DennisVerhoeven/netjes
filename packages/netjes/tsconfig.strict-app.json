@@ -1,8 +1,6 @@
 {
-  // Checks src/ under the flags of create-vite's React-TS template (tsconfig.app.json; "node" types
-  // are for the server-only files) and stricter options on top of `strict`, so this file holds the
-  // whole list (scripts/check-packages.sh adds it to a scaffolded app's own configs too). Apps
-  // type-check the declarations in dist/, not these sources.
+  // The flags of create-vite's React-TS template plus stricter checks on top of `strict`.
+  // Each project extending this base supplies its own include and may override the ambient types.
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM"],
@@ -25,6 +23,5 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "exactOptionalPropertyTypes": true
-  },
-  "include": ["src"]
+  }
 }
