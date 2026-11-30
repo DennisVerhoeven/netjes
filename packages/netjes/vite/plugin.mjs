@@ -1,5 +1,5 @@
 // @ts-check
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -46,6 +46,30 @@ const RESOLVED_QUERY_ID = `\0${QUERY_ID}`;
  */
 const isTailwindStylesheet = (id) =>
   !/[?&](?:worker|sharedworker|raw|url)\b|\?commonjs-proxy/.test(id) && !id.includes('/.vite/') && (id.split('?')[0] ?? id).endsWith('.css');
+/**
+ * A metadata file's name at the root of the app directory (MetadataFiles.cs has the same rule): favicon.ico, icon and
+ * icon1, icon2, ... in .ico, .png, .svg, .jpg or .jpeg, apple-icon and on in .png, .jpg or .jpeg, and the web app
+ * manifest. Lower case only.
+ */
+const METADATA_FILE = /^(?:favicon\.ico|icon[0-9]*\.(?:ico|png|svg|jpg|jpeg)|apple-icon[0-9]*\.(?:png|jpg|jpeg)|manifest\.(?:webmanifest|json))$/;
+
+/**
+ * The metadata files at the root of a folder, in ordinal order.
+ * @param {string} dir
+ * @returns {Promise<string[]>}
+ */
+async function metadataFiles(dir) {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && METADATA_FILE.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  } catch {
+    return [];
+  }
+}
+
 /** The URL the .NET dev asset resolver points browsers at. */
 const DEV_CLIENT_ENTRY_URL = '/@netjes/client-entry';
 
@@ -214,6 +238,8 @@ export default function netjes(options = {}) {
   let rootDir = '';
   /** @type {string} */
   let outDir = '';
+  /** Vite's public directory, or '' when it has none. @type {string} */
+  let publicDir = '';
   /** @type {import('vite').ViteDevServer | undefined} */
   let devServer;
   /** The page packages the app lists, read when the config is. @type {import('./packages.mjs').PagePackage[]} */
@@ -353,6 +379,7 @@ export default function netjes(options = {}) {
     configResolved(config) {
       rootDir = config.root;
       outDir = path.resolve(config.root, config.build.outDir);
+      publicDir = config.publicDir || '';
     },
     // The app's route table stops it on a route handler in development, and in every command that starts it. A build
     // takes only the convention files, so it would leave one out without a word: it stops on it too, saying the same.
@@ -367,6 +394,16 @@ export default function netjes(options = {}) {
       }
       if (handler) {
         this.error(`'${handler}': route handlers are C# in Netjes. Map a minimal API endpoint instead (app.MapGet, app.MapPost, ...).`);
+      }
+      // The client build copies public/ and the metadata files into one folder: the same name in both would be one file.
+      if (isSsrBuild || !publicDir) return;
+      for (const name of await metadataFiles(path.join(rootDir, appDir))) {
+        if (!existsSync(path.join(publicDir, name))) continue;
+        const where = (/** @type {string} */ dir) => normalizePath(path.relative(rootDir, path.join(dir, name)));
+        this.error(
+          `netjes: ${where(publicDir)} and ${where(path.join(rootDir, appDir))} are both served at /${name}. ` +
+            `Keep one: the file in ${appDir}/ is linked from every page, the one in public/ only served.`,
+        );
       }
     },
     configureServer(server) {
@@ -439,6 +476,14 @@ export default function netjes(options = {}) {
         await mkdir(outDir, { recursive: true });
         await copyFile(SIDECAR, path.join(outDir, 'netjes-sidecar.mjs'));
         return;
+      }
+      // The metadata files at the root of the app directory, served at the site root from the client build, and the
+      // list of them the .NET app links: not every file in dist/client, which also holds what Vite copied from public/.
+      const metadata = await metadataFiles(path.join(rootDir, appDir));
+      if (metadata.length > 0) {
+        await Promise.all(metadata.map((name) => copyFile(path.join(rootDir, appDir, name), path.join(outDir, name))));
+        await mkdir(path.join(outDir, '.vite'), { recursive: true });
+        await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify({ files: metadata }, null, 2)}\n`);
       }
       if (packages.length === 0) return;
       // Where the .NET app finds the packages in production, next to the manifest: no node_modules there to read them

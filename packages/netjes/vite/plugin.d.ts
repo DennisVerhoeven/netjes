@@ -4,7 +4,12 @@ import type { PluginOption } from 'vite';
 
 /** Options for the `netjes()` Vite plugin. */
 export type NetjesPluginOptions = {
-  /** The directory of page files (Next.js App Router conventions), relative to the Vite root. Must match Netjes:AppDirectory. Default `app`. */
+  /**
+   * The directory of page files (Next.js App Router conventions), relative to the Vite root. Must match
+   * Netjes:AppDirectory. Default `app`. The client build copies the metadata files at its root (`favicon.ico`,
+   * `icon*`, `apple-icon*`, `manifest.webmanifest` or `manifest.json`) into `dist/client` and lists them in
+   * `dist/client/.vite/metadata-files.json`, which the .NET app links; a file of the same name in `public/` fails the build.
+   */
   appDir?: string;
   /**
    * Like Next.js's `basePath`: the path the app is mounted under with `app.UsePathBase(...)`, e.g. `/docs`.
