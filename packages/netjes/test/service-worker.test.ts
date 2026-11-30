@@ -1276,6 +1276,19 @@ describe('assets', () => {
     for (const request of network.requests.filter((r) => r.url.includes('/assets/'))) expect(request.credentials, request.url).toBe('omit');
   });
 
+  it('fetches a built asset it has no copy of without cookies, whatever the request asked', async () => {
+    serveAsset('/assets/late-AAAA0011.js');
+    serveAsset('/assets/own-AAAA0012.js');
+    const worker = await start({ fallback: undefined });
+    const asked = [new Request(`${ORIGIN}/assets/late-AAAA0011.js`), new Request(`${ORIGIN}/assets/own-AAAA0012.js`, { credentials: 'include' })];
+    for (const request of asked) {
+      expect((await go(worker, new FakeFetchEvent(request, 'cors'))).text).toBe(`/* ${new URL(request.url).pathname} */`);
+    }
+    for (const path of ['/assets/late-AAAA0011.js', '/assets/own-AAAA0012.js']) {
+      expect(network.requestsFor(path).map((r) => r.credentials), path).toEqual(['omit']);
+    }
+  });
+
   it("keeps a stored document's assets after a deploy and drops those no stored document lists", async () => {
     servePage('/a', { assets: { scripts: ['/assets/a-AAAA0001.js'] } });
     servePage('/b', { assets: { scripts: ['/assets/b-AAAA0001.js'] } });

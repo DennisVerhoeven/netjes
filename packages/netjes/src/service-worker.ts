@@ -122,8 +122,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
 
   const belowBase = (url: URL) =>
     url.origin === origin && (basePath === '' || url.pathname === basePath || url.pathname.startsWith(`${basePath}/`));
-  // Only the files Vite builds: directly under /assets, named with their content hash, and asked for without a query.
-  // Anything else there (a file the app put in public/assets, say) is left to the browser and never stored.
+  // Files named as Vite names the files it builds: directly under /assets, with a content hash, asked for without a query.
+  // The worker knows the name only, not where the file came from: a file the app put in public/assets under such a name
+  // counts too, and is as public as the rest (fetched without cookies, never private or no-store). Anything else there
+  // is left to the browser and never stored.
   const isAsset = (url: URL) =>
     url.search === '' && url.pathname.startsWith(`${basePath}/assets/`) && BUILT_ASSET.test(url.pathname.slice(basePath.length + '/assets/'.length));
 
@@ -391,7 +393,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const copy = await quietly(caches.match(withoutHash(request.url), { cacheName: assetsCache, ignoreVary: true }));
     if (copy) return copy;
     try {
-      return await fetch(request);
+      // Built files are the same for everyone: never with the visitor's cookies, as when they are stored.
+      return await fetch(request, { credentials: 'omit' });
     } catch {
       return Response.error();
     }
