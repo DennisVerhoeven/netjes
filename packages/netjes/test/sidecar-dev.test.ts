@@ -266,7 +266,7 @@ describe('the development sidecar', () => {
         `netjes: the app's Vite (${version}) is outside the supported range (>=7); using the Vite resolved from netjes.`,
       ]);
     } finally {
-      await rm(site, { recursive: true, force: true });
+      await rm(site, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -335,7 +335,7 @@ describe('the development sidecar', () => {
     } finally {
       before.close();
       await stopSidecar(spawned);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -370,7 +370,7 @@ describe('the development sidecar', () => {
       }
     } finally {
       await stopSidecar(spawned);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -391,7 +391,7 @@ describe('the development sidecar', () => {
       expect(lines.filter((line) => line.startsWith('WATCHER_CLOSE'))).toEqual(['WATCHER_CLOSE listening=false']);
     } finally {
       await stopSidecar(spawned);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -438,7 +438,7 @@ describe('the development sidecar', () => {
       expect(stderr).not.toMatch(/^\s+at /m);
       expect(code).toBe(1);
     } finally {
-      await rm(broken, { recursive: true, force: true });
+      await rm(broken, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -462,7 +462,7 @@ describe('the development sidecar', () => {
       expect(failed.message).toContain(`netjes: old 1.0.0 supports Netjes ^99.0.0; this app runs Netjes ${VERSION}`);
       expect(code).toBe(1);
     } finally {
-      await rm(base, { recursive: true, force: true });
+      await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -479,7 +479,7 @@ describe('the development sidecar', () => {
       expect(failed.message).toContain("Cannot find package 'netjes-test-not-installed'");
       expect(code).toBe(1);
     } finally {
-      await rm(missing, { recursive: true, force: true });
+      await rm(missing, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
@@ -497,7 +497,7 @@ describe('the development sidecar', () => {
       expect(failed.message).toContain("Cannot find module 'netjes-test-not-installed'");
       expect(code).toBe(1);
     } finally {
-      await rm(missing, { recursive: true, force: true });
+      await rm(missing, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
