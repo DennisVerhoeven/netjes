@@ -1187,6 +1187,49 @@ public class StaticExportTests
     }
 
     [Fact]
+    public async Task Export_APagesSiteUrlThatIsLoopback_IsWarnedOnce()
+    {
+        await using var app = await ExportAsync(configure: o => o.SiteUrl = new Uri("http://localhost:5080/"));
+
+        Assert.Equal(0, _exitCode);
+        var warning = Assert.Single(app.Logs, l => l.Level == LogLevel.Warning && l.Message.Contains("loopback"));
+        Assert.Equal(
+            "The pages are written with the site URL http://localhost:5080 (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. " +
+            "Set Netjes:SiteUrl to the static host's URL in the Production environment that netjes export runs in.",
+            warning.Message);
+    }
+
+    [Fact]
+    public async Task Export_MapSitemapWithoutAUrl_UnderALoopbackSiteUrl_IsWarnedForTheSitemapToo()
+    {
+        await using var app = await ExportAsync(map: a => a.MapSitemap(), configure: o => o.SiteUrl = new Uri("http://127.0.0.1:8080"));
+
+        Assert.Equal(0, _exitCode);
+        Assert.Contains("http://127.0.0.1:8080/about", await SitemapLocsAsync());
+        Assert.Contains(app.Logs, l => l.Level == LogLevel.Warning && l.Message.StartsWith("/sitemap.xml is written with the site URL http://127.0.0.1:8080, a loopback address"));
+    }
+
+    [Fact]
+    public async Task Export_TheRootMetadataFilesOfTheBuild_AreWrittenAndLinked()
+    {
+        await using var app = await ExportAsync(prepareRoot: root =>
+        {
+            var client = Path.Combine(root, "dist", "client");
+            File.WriteAllText(Path.Combine(client, "icon.svg"), "<svg>icon</svg>");
+            File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), "{}");
+            File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "manifest.webmanifest"] }""");
+        });
+
+        Assert.Equal(0, _exitCode);
+        Assert.Equal("<svg>icon</svg>", await File.ReadAllTextAsync(Out("icon.svg"), TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(Out("manifest.webmanifest")));
+        Assert.False(File.Exists(Out(".vite/metadata-files.json")));
+        var head = System.Text.Json.Nodes.JsonNode.Parse(app.Renderer.Payloads.First(p => p.Contains("\"page\":\"app/about/page.tsx\"")))!["document"]!["head"]!;
+        Assert.StartsWith("/icon.svg?", (string?)head["icons"]![0]!["href"]);
+        Assert.Equal("/manifest.webmanifest", (string?)head["manifest"]);
+    }
+
+    [Fact]
     public async Task Export_SitemapExcludedFromExport_IsNotWritten()
     {
         await using var app = await ExportAsync(map: a =>
