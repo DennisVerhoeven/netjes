@@ -116,6 +116,13 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
                 {
                     http.Response.Headers.Remove(NetjesHeaders.Offline);
                 }
+
+                if (http.Response.Headers.CacheControl.Count == 0)
+                {
+                    // A redirect goes out without one, and a 308 or a 200 redirect payload may be kept by a shared cache
+                    // and handed to another visitor, scope and all. Pages have this default already.
+                    http.Response.Headers.CacheControl = "no-store, private";
+                }
             }, (this, http));
         }
 
@@ -140,9 +147,10 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
         {
             return await ConventionAuthorization.UserAsync(http, http.GetEndpoint()?.Metadata ?? []);
         }
-        catch (Exception) when (!http.RequestAborted.IsCancellationRequested)
+        catch (Exception)
         {
-            // Authentication fails the same way where it runs; here the visitor stays unknown, and nothing is stored.
+            // Authentication fails the same way where it runs; here the visitor stays unknown (not signed out), and
+            // nothing is stored.
             return UnknownVisitor;
         }
     }

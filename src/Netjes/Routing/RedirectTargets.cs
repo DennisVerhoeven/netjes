@@ -37,6 +37,8 @@ internal static class RedirectTargets
         }
 
         NoStore.Force(http, "no-store, private");
+        // Netjes's answer, not the endpoint's: a page response, which carries the visitor's offline scope.
+        OfflinePages.MarkPageResponse(http);
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Redirected]));
         http.Response.StatusCode = StatusCodes.Status200OK;
         http.Response.ContentType = "application/json; charset=utf-8";

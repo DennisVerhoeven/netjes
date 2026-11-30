@@ -119,25 +119,31 @@ internal static class ConventionAuthorization
 
     /// <summary>
     /// The user the authentication and authorization middleware would put on the request for an endpoint carrying
-    /// <paramref name="metadata"/>, for a response that starts before they ran: the default authenticate scheme's user
-    /// when the authentication middleware has not run, then, when the endpoint's policy names schemes, the user the app's
-    /// <see cref="IPolicyEvaluator"/> merges from them. The request's own user is back afterwards.
+    /// <paramref name="metadata"/>, for a response that starts before they ran: the default authenticate scheme's user,
+    /// then, when the endpoint asks for authorization, the user the app's <see cref="IPolicyEvaluator"/> authenticates
+    /// for its policy (the schemes it names, merged). The request's own user is back afterwards. A scheme that throws
+    /// throws here, as in the middleware.
     /// </summary>
     public static async Task<ClaimsPrincipal> UserAsync(HttpContext http, IEnumerable<object> metadata)
     {
         var requestUser = http.User;
         try
         {
-            if (http.Features.Get<IAuthenticationFeature>() is null && await DefaultSchemeUserAsync(http) is { } signedIn)
+            if (await DefaultSchemeAsync(http) is { } scheme
+                && await http.AuthenticateAsync(scheme.Name) is { Succeeded: true, Principal: { } signedIn })
             {
                 http.User = signedIn;
             }
 
-            if (await PolicyOfAsync(http, metadata as IReadOnlyCollection<object> ?? [.. metadata]) is { AuthenticationSchemes.Count: > 0 } policy)
+            if (await PolicyOfAsync(http, metadata as IReadOnlyCollection<object> ?? [.. metadata]) is { } policy)
             {
                 var evaluator = http.RequestServices.GetService<IPolicyEvaluator>()
                     ?? new PolicyEvaluator(http.RequestServices.GetRequiredService<IAuthorizationService>());
-                await evaluator.AuthenticateAsync(policy, http);
+                if (await evaluator.AuthenticateAsync(policy, http) is { Succeeded: true, Principal: { } authenticated })
+                {
+                    // As the middleware records a success, which puts its user on the request.
+                    http.User = authenticated;
+                }
             }
 
             return http.User;
@@ -185,8 +191,7 @@ internal static class ConventionAuthorization
     /// </summary>
     private static async Task<ClaimsPrincipal?> DefaultSchemeUserAsync(HttpContext http)
     {
-        if (http.RequestServices.GetService<IAuthenticationSchemeProvider>() is not { } schemes
-            || await schemes.GetDefaultAuthenticateSchemeAsync() is not { } scheme)
+        if (await DefaultSchemeAsync(http) is not { } scheme)
         {
             return null;
         }
@@ -204,4 +209,10 @@ internal static class ConventionAuthorization
             return null;
         }
     }
+
+    /// <summary>The default authenticate scheme, which <c>UseAuthentication()</c> runs; null without one.</summary>
+    private static async Task<AuthenticationScheme?> DefaultSchemeAsync(HttpContext http) =>
+        http.RequestServices.GetService<IAuthenticationSchemeProvider>() is { } schemes
+            ? await schemes.GetDefaultAuthenticateSchemeAsync()
+            : null;
 }
