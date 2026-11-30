@@ -86,7 +86,10 @@ globals.__netjes_d = settle;
 
 const parsed = revivePayload(parseInitialPayload(JSON.parse(dataJson)), deferred.source);
 // Judge the server's seeded data as fresh as the server did when it rendered, so hydration matches.
-const payload = withClockOffset(parsed, parsed.renderedAt);
+// A document served from offline storage keeps its original query timestamps, as a stored payload does.
+const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+const stored = navigation?.serverTiming?.some(({ name }) => name === 'netjes-stored');
+const payload = stored ? parsed : withClockOffset(parsed, parsed.renderedAt);
 const loader = createModuleLoader(pages, { nameFailedImports: true });
 
 /** How long the first page waits before it tries a module that failed to load once more. */
