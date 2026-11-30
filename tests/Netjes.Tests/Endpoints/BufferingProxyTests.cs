@@ -87,6 +87,9 @@ internal sealed class StreamingUpstream : IAsyncDisposable
 
     public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Set once the event stream or the document has written and flushed its first part.</summary>
+    public TaskCompletionSource FirstWritten { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public Uri Address => _app.Client.BaseAddress!;
 
     public string Path => _kind == EventStream ? "/events" : "/";
@@ -130,7 +133,8 @@ internal sealed class StreamingUpstream : IAsyncDisposable
                     http.Response.ContentType = "text/event-stream";
                     await http.Response.WriteAsync("data: 1\n\n", http.RequestAborted);
                     await http.Response.Body.FlushAsync(http.RequestAborted);
-                    await upstream!.Release.Task.WaitAsync(EndpointBound, http.RequestAborted);
+                    upstream!.FirstWritten.TrySetResult();
+                    await upstream.Release.Task.WaitAsync(EndpointBound, http.RequestAborted);
                     await http.Response.WriteAsync("data: 2\n\n", http.RequestAborted);
                 });
                 a.MapPageLoader("/", () => Page.Props(new { Title = "t", Later = Page.Defer(LaterAsync(upstream!.Release.Task)) }));
@@ -156,6 +160,7 @@ internal sealed class StreamingUpstream : IAsyncDisposable
             try
             {
                 await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("<!DOCTYPE html><html><body>shell"));
+                FirstWritten.TrySetResult();
                 await Release.Task.WaitAsync(EndpointBound);
                 await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("<p>later</p></body></html>"));
                 await pipe.Writer.CompleteAsync();
@@ -186,28 +191,29 @@ internal sealed class StreamingUpstream : IAsyncDisposable
     }
 
     /// <summary>
-    /// Sends <see cref="Request"/> and reads up to the end of the first part, within <see cref="Bound"/>, decompressing
-    /// as it reads when the response is gzip-encoded.
+    /// Sends <see cref="Request"/> and reads up to the end of the first part, within <paramref name="bound"/> (by default
+    /// <see cref="Bound"/>), decompressing as it reads when the response is gzip-encoded.
     /// </summary>
-    public async Task<(HttpResponseMessage Response, ArrivingText Body)> FirstPartAsync(HttpClient client)
+    public async Task<(HttpResponseMessage Response, ArrivingText Body)> FirstPartAsync(HttpClient client, TimeSpan? bound = null)
     {
+        var within = bound ?? Bound;
         const string Reason = "The first part did not reach the client while the endpoint waited: the proxy held the response";
         HttpResponseMessage response;
         try
         {
             response = await client.SendAsync(Request(), HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken)
-                .WaitAsync(Bound, TestContext.Current.CancellationToken);
+                .WaitAsync(within, TestContext.Current.CancellationToken);
         }
         catch (TimeoutException)
         {
-            Assert.Fail($"{Reason} (no headers within {Bound.TotalSeconds} s)");
+            Assert.Fail($"{Reason} (no headers within {within.TotalSeconds} s)");
             throw;
         }
 
         var stream = await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
         var gzip = response.Content.Headers.ContentEncoding.Contains("gzip", StringComparer.OrdinalIgnoreCase);
         var body = new ArrivingText(gzip ? new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Decompress) : stream);
-        await body.UntilAsync(First, Bound, Reason);
+        await body.UntilAsync(First, within, Reason);
         return (response, body);
     }
 

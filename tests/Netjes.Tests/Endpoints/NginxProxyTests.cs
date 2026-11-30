@@ -45,6 +45,13 @@ public sealed class NginxProxyTests : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// How long the control gives nginx to pass on a first part it already has. Showing that nginx holds a part takes a
+    /// window of time, as no signal says it did not send one; without buffering, nginx passes the part on at once (the
+    /// case above reads it while the endpoint waits), far within this window.
+    /// </summary>
+    private static readonly TimeSpan Hold = TimeSpan.FromSeconds(2);
+
     [Theory]
     [MemberData(nameof(Kinds))]
     public async Task AppThatAsksForBuffering_IsHeldUntilTheEndpointEnds(string kind)
@@ -52,13 +59,20 @@ public sealed class NginxProxyTests : IAsyncDisposable
         Assert.SkipUnless(OperatingSystem.IsLinux(), "nginx runs on the host's network, which Docker has on Linux only.");
         await using var upstream = await StreamingUpstream.StartAsync(kind, appBuffers: true);
         using var client = await StartNginxAsync(upstream.Address);
-        // The endpoint runs to its end by itself.
-        upstream.Release.SetResult();
 
-        var (response, body) = await upstream.FirstPartAsync(client);
+        var reading = upstream.FirstPartAsync(client, Hold + StreamingUpstream.Bound);
+        await upstream.FirstWritten.Task.WaitAsync(StreamingUpstream.Bound, Ct);
+        if (await Task.WhenAny(reading, Task.Delay(Hold, Ct)) == reading)
+        {
+            using var early = (await reading).Response;
+            Assert.Fail("nginx passed the first part on while the endpoint waited: it did not buffer the response.");
+        }
+
+        // The endpoint ends, and only then does the first part reach the client.
+        upstream.Release.SetResult();
+        var (response, body) = await reading;
         using (response)
         {
-            // The first part reached the client only after the endpoint was done.
             Assert.True(upstream.Done.Task.IsCompleted);
             Assert.Equal(["gzip"], response.Content.Headers.ContentEncoding);
             await body.UntilAsync(upstream.Last, StreamingUpstream.Bound, "The rest of the stream did not arrive");
@@ -87,7 +101,7 @@ public sealed class NginxProxyTests : IAsyncDisposable
             """;
         // The configuration goes in through the environment, so no file of the host is mounted into the container.
         _container = (await DockerAsync(
-            "run", "--rm", "-d", "--pull", "never", "--network", "host", "--label", Label, "-e", "NGINX_CONF=" + config,
+            "run", "--rm", "-d", "--network", "host", "--label", Label, "-e", "NGINX_CONF=" + config,
             "nginx:1.27-alpine", "sh", "-c", "printf '%s' \"$NGINX_CONF\" > /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'")).Trim();
         await ListeningAsync(port);
         return new HttpClient(new SocketsHttpHandler
@@ -142,7 +156,10 @@ public sealed class NginxProxyTests : IAsyncDisposable
 
     private static Task<string> DockerAsync(params string[] args) => DockerAsync(check: true, args);
 
-    /// <summary>Runs <c>docker</c> to its end, within a minute, and returns its output.</summary>
+    /// <summary>
+    /// Runs <c>docker</c> to its end, within five minutes, and returns its output. <c>docker run</c> pulls the image
+    /// first on a machine that does not have it yet, such as a fresh CI runner.
+    /// </summary>
     private static async Task<string> DockerAsync(bool check, params string[] args)
     {
         var start = new ProcessStartInfo("docker")
@@ -159,7 +176,7 @@ public sealed class NginxProxyTests : IAsyncDisposable
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         await process.WaitForExitAsync(deadline.Token);
         var (stdout, stderr) = (await output, await error);
         if (check && process.ExitCode != 0)
