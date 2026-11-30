@@ -7,22 +7,23 @@ namespace Netjes.Routing;
 
 /// <summary>
 /// Whether a short-circuit endpoint (<c>.ShortCircuit()</c>, <c>MapShortCircuit</c>) may answer a path: routing runs one
-/// itself, so <see cref="LocaleRouting"/> does not ask routing about such a path. Route constraints are not checked, so
-/// a path one would refuse counts too. The matchers are built on first use and again after the endpoints change.
+/// itself, so <see cref="LocaleRouting"/> does not ask routing about such a path. Its HTTP methods are checked; route
+/// constraints and hosts are not, so a path one would refuse counts too. The matchers are built on first use and again after the endpoints change.
 /// </summary>
 internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
 {
     private readonly Lock _gate = new();
-    private volatile TemplateMatcher[]? _matchers;
+    private volatile (TemplateMatcher Template, IReadOnlyList<string>? Methods)[]? _matchers;
     private IDisposable? _watch;
 
-    public bool MayAnswer(string path)
+    public bool MayAnswer(string path, string method)
     {
         var values = new RouteValueDictionary();
-        foreach (var matcher in Matchers())
+        foreach (var (template, methods) in Matchers())
         {
             values.Clear();
-            if (matcher.TryMatch(path, values))
+            if ((methods is null || methods.Any(m => HttpMethods.Equals(m, method)))
+                && template.TryMatch(path, values))
             {
                 return true;
             }
@@ -31,7 +32,7 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
         return false;
     }
 
-    private TemplateMatcher[] Matchers()
+    private (TemplateMatcher Template, IReadOnlyList<string>? Methods)[] Matchers()
     {
         if (_matchers is { } matchers)
         {
@@ -57,7 +58,9 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
                 .OfType<RouteEndpoint>()
                 // ASP.NET Core's marker for them is internal.
                 .Where(e => e.Metadata.Any(m => m.GetType().FullName == "Microsoft.AspNetCore.Routing.ShortCircuit.ShortCircuitMetadata"))
-                .Select(e => new TemplateMatcher(new RouteTemplate(e.RoutePattern), new RouteValueDictionary(e.RoutePattern.Defaults)))];
+                .Select(e => (
+                    new TemplateMatcher(new RouteTemplate(e.RoutePattern), new RouteValueDictionary(e.RoutePattern.Defaults)),
+                    e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is { Count: > 0 } methods ? methods : null))];
             _matchers = built;
             return built;
         }

@@ -641,6 +641,118 @@ public class UnprefixedDefaultLocaleTests
     }
 
     [Fact]
+    public async Task AShortCircuitEndpointForAnotherMethod_DoesNotStopTheRedirect()
+    {
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            map: a => a.MapPost("/en/reports", (HttpContext http) => Handled(http)).ShortCircuit());
+
+        var prefixed = await SendAsync(app, "/en/reports");
+        var followed = await SendAsync(app, "/reports", data: true);
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, prefixed.StatusCode);
+        Assert.Equal("/reports", prefixed.Headers.Location?.OriginalString);
+        Assert.Equal("app/[lang]/reports/page.tsx", (string?)(await JsonOf(followed))["page"]);
+    }
+
+    [Fact]
+    public async Task AShortCircuitEndpoint_IsNeverRunToAskWhereAPathGoes()
+    {
+        // Routing runs a short-circuit endpoint itself: asking routing about /reports would run it.
+        var runs = 0;
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            map: a => a.MapGet("/reports", (HttpContext http) =>
+            {
+                runs++;
+                return Handled(http);
+            }).ShortCircuit());
+
+        var prefixed = await SendAsync(app, "/en/reports", data: true);
+
+        Assert.Equal(0, runs);
+        Assert.Equal("app/[lang]/reports/page.tsx", (string?)(await JsonOf(prefixed))["page"]);
+    }
+
+    [Fact]
+    public async Task AnAppFallbackThatTakesTheUrlWithoutTheLocale_KeepsThePrefix()
+    {
+        // Netjes's not-found fallback leaves file names to an app fallback that takes them.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/[slug]/page.tsx"],
+            map: a => a.MapFallback("{**path}", (HttpContext http) => Handled(http)));
+
+        var prefixed = await SendAsync(app, "/en/report.csv", data: true);
+
+        Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)(await JsonOf(prefixed))["page"]);
+        Assert.True((await SendAsync(app, "/report.csv")).Headers.Contains("X-Handler"));
+    }
+
+    [Theory]
+    [InlineData("/en/_netjes/example")]
+    [InlineData("/en/_NetJes/example")]
+    public async Task ThePrefixStays_BeforeNetjessOwnPaths_InAnyCase(string url)
+    {
+        await using var app = await StartAsync(files: ["app/[lang]/[...rest]/page.tsx"]);
+
+        var response = await SendAsync(app, url, data: true);
+
+        Assert.Equal("app/[lang]/[...rest]/page.tsx", (string?)(await JsonOf(response))["page"]);
+    }
+
+    [Fact]
+    public async Task AVisitorOfAnotherLocale_IsSentOnlyToThatLocalesPage_NeverToAnEndpointAtItsUrl()
+    {
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            redirect: true,
+            map: a => a.MapGet("/nl/reports", (HttpContext http) => Handled(http)));
+
+        var dutch = await SendAsync(app, "/reports", acceptLanguage: "nl", data: true);
+
+        Assert.Equal("page", (string?)(await JsonOf(dutch))["kind"]);
+        Assert.Equal("en", (string?)(await JsonOf(await SendAsync(app, "/reports", acceptLanguage: "nl", data: true)))["locale"]);
+    }
+
+    [Fact]
+    public async Task AnAppEndpointBelowTheLocale_IsNotAnsweredWithoutIt()
+    {
+        // Only a page's endpoints and those mapped through a mount below the locale answer the URL without it.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/page.tsx"],
+            map: a => a.MapPost("/{lang}/feedback", (string lang) => "app " + lang).DisableAntiforgery());
+
+        var unprefixed = await app.Client.PostAsync("/feedback", null, Ct);
+        var prefixed = await app.Client.PostAsync("/en/feedback", null, Ct);
+
+        Assert.NotEqual("app en", await unprefixed.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("app en", await prefixed.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task AValueBelowAMount_ReachesItsHandlerAsSent_WithOrWithoutTheLocale()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx"]),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help").MapGet("/labels/{label}", (string label) => "label " + label),
+            kestrel: true);
+
+        // %2541 is the value %41, which must not be decoded a second time to A.
+        var unprefixed = await RawRequests.SendAsync(app, "GET", "/help/labels/%2541");
+        var prefixed = await RawRequests.SendAsync(app, "GET", "/en/help/labels/%2541");
+
+        Assert.Equal("label %41", prefixed.Body);
+        Assert.Equal("label %41", unprefixed.Body);
+    }
+
+    [Fact]
     public async Task APathAPagesConstraintRefuses_IsNotRoutedWithTheDefaultLocale()
     {
         // A catch-all takes at least one segment: /en/docs is a 404, so /docs is one too.

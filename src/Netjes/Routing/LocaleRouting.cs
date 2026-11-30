@@ -180,7 +180,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         }
 
         // The endpoint of the page's own URL answers, with its route values; the request keeps the visitor's path.
-        http.Features.Set(new UnprefixedLocaleFeature(http.Request.Path, routed));
+        http.Features.Set(new UnprefixedLocaleFeature(http.Request.Path, new PathString(routed)));
         http.SetEndpoint(endpoint);
         http.Request.RouteValues = target.Values;
         if (marker.Redirects && IsRead(http) && !IsRunAgain(http) && IsLocalizedPage(endpoint))
@@ -188,7 +188,9 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             // Rendered or redirected, the answer depends on the visitor's locale.
             LocaleNegotiation.Vary(http, options);
             var culture = LocaleNegotiation.Negotiate(http, options);
-            if (!string.Equals(culture, _default, StringComparison.Ordinal) && LocationWithLocale(http, culture, path) is { } location)
+            // Only to the same page in that locale, never to an endpoint of the app's that has that URL.
+            if (!string.Equals(culture, _default, StringComparison.Ordinal) && LocationWithLocale(http, culture, path) is { } location
+                && IsLocalizedPage((await RouteAsync(http, WithLocale(culture, path))).Endpoint))
             {
                 await Renderer(http).RedirectToAsync(http, location, permanent: false);
                 return;
@@ -208,8 +210,11 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         rest = rest.Length == 0 ? "/" : rest;
         var location = SafeLocation.Escape(http.Request.PathBase.Value + rest) + http.Request.QueryString.Value;
         var first = FirstSegment(rest);
+        // And the URL without the prefix is routed back here: routing gives it to no endpoint of the app's own, and the
+        // path with the prefix, asked as that request would ask it, to this page.
         return SafeLocation.StaysOnTheSite(location) && !IsLocale(first) && !IsReserved(first)
             && await RouteAsync(http, rest) is { Failed: false } target && IsLeftOver(target.Endpoint)
+            && await RouteAsync(http, WithLocale(_default, rest)) is { Failed: false } back && IsLocalized(back.Endpoint)
             ? location
             : null;
     }
@@ -224,7 +229,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     /// </summary>
     private async Task<Routed> RouteAsync(HttpContext http, string path)
     {
-        if (shortCircuits.MayAnswer(path))
+        if (shortCircuits.MayAnswer(path, http.Request.Method))
         {
             return new Routed(null, [], Failed: true);
         }
@@ -232,7 +237,8 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         var (savedPath, savedEndpoint, savedValues) = (http.Request.Path, http.GetEndpoint(), new RouteValueDictionary(http.Request.RouteValues));
         var probe = new Probe();
         http.Features.Set(probe);
-        http.Request.Path = path;
+        // As the server read it: a path is decoded once, so the text goes in as it is (%41 stays %41, not A).
+        http.Request.Path = new PathString(path);
         http.SetEndpoint(null);
         http.Request.RouteValues = [];
         try
@@ -240,9 +246,9 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             await reExecute.Next(http);
             return new Routed(probe.Endpoint, probe.Values, Failed: !probe.Done);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex.GetType().Name == "AmbiguousMatchException")
         {
-            // AmbiguousMatchException: two endpoints tie for the path.
+            // Two endpoints tie for the path, which the request for it would answer with 500.
             return new Routed(null, [], Failed: true);
         }
         finally
@@ -280,7 +286,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     /// An endpoint a URL without the default locale may reach: a localized page's, or one mapped through a page package's
     /// mount below the locale, which the package's pages call at the mount's URL without it.
     /// </summary>
-    private bool IsLocalized(Endpoint endpoint) =>
+    private bool IsLocalized(Endpoint? endpoint) =>
         IsLocalizedPage(endpoint)
         || (endpoint is RouteEndpoint route && route.Metadata.GetMetadata<PagePackageEndpointMetadata>() is not null
             && route.Metadata.GetMetadata<PageEndpointMetadata>() is not { Pattern: null }
