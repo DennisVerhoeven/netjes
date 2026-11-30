@@ -22,4 +22,11 @@ describe('NavigationNotice', () => {
 
     expect(screen.getByRole('alert').textContent).toBe('The server could not be reached. You are still on this page.');
   });
+
+  it('says the server answered with no page when it did', () => {
+    const navigation = { state: 'idle', error: { kind: 'navigate', status: 502, location: '/docs/introduction' } } as const;
+    render(<NavigationNotice />, { wrapper: createTestApp({ navigation }).Wrapper });
+
+    expect(screen.getByRole('alert').textContent).toBe('The server could not show that page. You are still on this page.');
+  });
 });
