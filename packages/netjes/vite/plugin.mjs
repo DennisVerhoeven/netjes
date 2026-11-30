@@ -557,6 +557,11 @@ export default function netjes(options = {}) {
         await mkdir(path.join(outDir, '.vite'), { recursive: true });
         await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify({ files: metadata }, null, 2)}\n`);
       }
+      // netjes export requests each page under it, so app.UsePathBase sees the base path the assets were built for.
+      if (basePath) {
+        await mkdir(path.join(outDir, '.vite'), { recursive: true });
+        await writeFile(path.join(outDir, '.vite', 'base-path.json'), `${JSON.stringify({ basePath }, null, 2)}\n`);
+      }
       if (options.serviceWorker) {
         const manifest = await readFile(path.join(outDir, '.vite', 'manifest.json'));
         // Match the version the .NET app derives from the same manifest.

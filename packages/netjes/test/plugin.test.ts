@@ -1098,7 +1098,13 @@ describe('vite build with metadata files', () => {
   async function buildWithFiles(
     files: Record<string, string>,
     inspect: (root: string) => Promise<void> = async () => {},
-    options: { ssr?: boolean; appDir?: string; before?: (root: string) => Promise<boolean>; inspect?: (root: string) => Promise<void> } = {},
+    options: {
+      ssr?: boolean;
+      appDir?: string;
+      basePath?: string;
+      before?: (root: string) => Promise<boolean>;
+      inspect?: (root: string) => Promise<void>;
+    } = {},
   ) {
     const root = await mkdtemp(path.join(tmpdir(), 'netjes-plugin-'));
     try {
@@ -1113,7 +1119,13 @@ describe('vite build with metadata files', () => {
         configFile: false,
         logLevel: 'silent',
         build: { ssr: options.ssr ?? false },
-        plugins: [netjes({ tailwind: false, ...(options.appDir ? { appDir: options.appDir } : {}) })],
+        plugins: [
+          netjes({
+            tailwind: false,
+            ...(options.appDir ? { appDir: options.appDir } : {}),
+            ...(options.basePath ? { basePath: options.basePath } : {}),
+          }),
+        ],
       });
       await inspect(root);
       await options.inspect?.(root);
@@ -1189,6 +1201,17 @@ describe('vite build with metadata files', () => {
     await buildWithFiles({ 'app/icon.svg': '<svg/>' }, async (root) => {
       expect(await readdir(path.join(root, 'dist/server'))).not.toContain('icon.svg');
     }, { ssr: true });
+  });
+
+  it('records the base path the client was built for, which netjes export requests the pages under', async () => {
+    await buildWithFiles({}, async (root) => {
+      const written = await readFile(path.join(root, 'dist/client/.vite/base-path.json'), 'utf8');
+      expect(JSON.parse(written)).toEqual({ basePath: '/base' });
+      expect(written).toMatch(/\}\n$/);
+    }, { basePath: '/base/' });
+    await buildWithFiles({}, async (root) => {
+      expect(await readdir(path.join(root, 'dist/client/.vite'))).not.toContain('base-path.json');
+    });
   });
 
   it('fails on a file of the same name in public/ and app/, naming both', async () => {
