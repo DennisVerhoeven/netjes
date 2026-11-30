@@ -945,6 +945,64 @@ describe('storage that fails', () => {
     expect(pageCaches()).toEqual([]);
   });
 
+  it('stores no answer that arrives after another request could not list the caches', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    const event = await heldOnItsWay(worker, '/p');
+    storage.failNext('keys');
+    servePage('/x', { offline: false });
+    await open(worker, '/x');
+    await release(event, '/p');
+    expect(storage.holding(documentKey('/p'))).toEqual([]);
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+  });
+
+  it('serves no stored page after it could not list the caches, or open the page cache, while dropping unlisted assets', async () => {
+    for (const failing of ['keys', 'open'] as const) {
+      storage = new FakeCacheStorage();
+      vi.stubGlobal('caches', storage);
+      network.state = 'up';
+      const worker = await start();
+      await storeAs(worker, 'A', '/a');
+      servePage('/b');
+      // After the document of /b is stored, the next listing and the next open of a page cache are the asset clean-up's.
+      let armed = false;
+      storage.before = (call, name, key) => {
+        if (call === 'put' && key === documentKey('/b')) {
+          if (failing === 'keys') storage.failNext('keys');
+          else armed = true;
+        }
+        if (call === 'open' && armed && name.startsWith(PAGES)) {
+          armed = false;
+          storage.failNext('open');
+        }
+      };
+      await open(worker, '/b');
+      expect(storage.holding(documentKey('/b')), failing).toHaveLength(1);
+
+      network.state = 'down';
+      expect((await open(worker, '/a')).text, failing).toContain('<h1>You are offline</h1>');
+      expect((await data(worker, '/a')).response.type, failing).toBe('error');
+    }
+  });
+
+  it('serves no stored page after keep() could not list the caches at its end', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    servePage('/b');
+    // The listing after the payload of /b, the batch's last page, is stored is the batch's last.
+    storage.before = (call, _name, key) => {
+      if (call === 'put' && key === payloadKey('/b')) storage.failNext('keys');
+    };
+    await expect(worker.keep('/b')).rejects.toThrow();
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await data(worker, '/b')).response.type).toBe('error');
+  });
+
   it('stores nothing, and keeps the pages it has, when storing one page fails', async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a');

@@ -136,10 +136,17 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   };
 
   // Set when this instance could not list, create or delete a page cache: until it has deleted every page cache it
-  // stores and serves nothing, since it cannot know whose pages are there.
+  // stores and serves nothing, since it cannot know whose pages are there. Every listing sets it when it fails.
   let broken = false;
 
-  const pageCaches = async () => (await caches.keys()).filter((name) => name.startsWith(pagesPrefix));
+  const pageCaches = async () => {
+    try {
+      return (await caches.keys()).filter((name) => name.startsWith(pagesPrefix));
+    } catch (error) {
+      broken = true;
+      throw error;
+    }
+  };
   const visitorOf = (name: string) => name.slice(pagesPrefix.length).split(':')[0];
 
   /** Deletes every page cache of this app until a listing shows none; no lock. The page's `clearOffline()` is this. */
@@ -206,6 +213,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
             await caches.delete(only);
             return { outcome: 'none' };
           }
+          // Storage failed since the request began, here or in another request: nothing is stored until it recovered.
+          if (broken) return { outcome: 'none' };
           try {
             await cache.put(keyOf(kind, url), stored(response, body));
           } catch {
@@ -281,10 +290,16 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     if (!locks()) return [];
     const [only, ...more] = await pageCaches();
     if (only === undefined || more.length > 0) return [];
-    const cache = await caches.open(only);
-    if (!(await cache.match(markKey))) {
-      await caches.delete(only);
-      return [];
+    let cache: Cache;
+    try {
+      cache = await caches.open(only);
+      if (!(await cache.match(markKey))) {
+        await caches.delete(only);
+        return [];
+      }
+    } catch (error) {
+      broken = true;
+      throw error;
     }
     const documents: { url: string; entry: Response }[] = [];
     for (const request of await cache.keys()) {
