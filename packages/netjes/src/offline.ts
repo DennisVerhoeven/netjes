@@ -21,12 +21,13 @@ function basePath(): string {
 }
 
 function serviceWorkers(): ServiceWorkerContainer | undefined {
-  const development = typeof __NETJES_DEV__ === 'undefined' ? import.meta.env?.DEV : __NETJES_DEV__;
-  return typeof window === 'undefined' || development ? undefined : navigator.serviceWorker;
+  return typeof window === 'undefined' ? undefined : navigator.serviceWorker;
 }
 
 /** Registers the app's production worker under the current Netjes base path. */
 export async function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined> {
+  const development = typeof __NETJES_DEV__ === 'undefined' ? import.meta.env?.DEV : __NETJES_DEV__;
+  if (development) return undefined;
   const workers = serviceWorkers();
   if (!workers) return undefined;
   const base = basePath();

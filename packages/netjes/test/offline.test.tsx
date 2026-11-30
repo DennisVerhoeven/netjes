@@ -133,6 +133,17 @@ describe('offline client helpers', () => {
     expect(resolved).toHaveBeenCalledOnce();
   });
 
+  it('clears and keeps pages through an existing registration in development', async () => {
+    vi.stubEnv('DEV', true);
+    postMessage.mockImplementation((_message, [port]) => port.postMessage(done));
+
+    await netjes.clearOffline();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'netjes:clear' }, [expect.any(Object)]);
+
+    await netjes.keepOffline('/page');
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'netjes:keep', urls: ['/base/page'] }, [expect.any(Object)]);
+  });
+
   it('does nothing without an exact registration for the app, even when another worker controls the page', async () => {
     const { cacheStorage } = storage();
     getRegistration.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ...registration, scope: new URL('/', scope).href });
