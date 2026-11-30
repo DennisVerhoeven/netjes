@@ -97,6 +97,28 @@ async function persisted(prefix = `netjes-offline:${ORIGIN}/`): Promise<{ scope:
   return (await cache.match(key))!.json();
 }
 
+/**
+ * What code in the page does when the worker does not answer a clear, by the worker's contract: find the state entries
+ * of the registration (every cache named `…:state` that holds the registration's state key), and under the Web Lock
+ * named like that cache write a generation no one wrote before and delete the caches the entry lists.
+ */
+async function clearFromThePage(registrationScope = `${ORIGIN}/`) {
+  const key = new URL('__netjes-offline-state', registrationScope).href;
+  for (const name of await storage.keys()) {
+    if (!name.endsWith(':state')) continue;
+    await locks.request(name, async () => {
+      const cache = await storage.open(name);
+      const entry = await cache.match(key);
+      if (!entry) return;
+      const state = (await entry.json()) as { scope: string | null; generation: number; caches: string[] };
+      const words = crypto.getRandomValues(new Uint32Array(2));
+      const generation = ((words[0] ?? 0) & 0x1fffff) * 2 ** 32 + (words[1] ?? 0);
+      await cache.put(key, new Response(JSON.stringify({ ...state, generation }), { headers: { 'Content-Type': 'application/json' } }));
+      for (const pages of state.caches) await storage.delete(pages);
+    });
+  }
+}
+
 async function storeAsEach(worker: OfflinePages, who: string, ...paths: string[]) {
   visitor = who;
   for (const path of paths) {
@@ -530,11 +552,25 @@ describe("the visitor's scope", () => {
     network.release('/p');
     await (await late.answer()).text();
     await late.done();
-    expect(await persisted()).toEqual({ scope: null, generation });
+    expect(await persisted()).toMatchObject({ scope: null, generation });
     expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
 
     network.state = 'down';
     expect((await open(first, '/a')).text).toContain('<h1>You are offline</h1>');
+  });
+
+  it('without Web Locks, serves no page stored before, and deletes them when it activates', async () => {
+    const first = await start();
+    await storeAs(first, 'A', '/a');
+    vi.stubGlobal('navigator', {});
+    const restarted = offlinePages({ fallback: '/offline' });
+    network.state = 'down';
+    expect((await open(restarted, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await data(restarted, '/a')).response.type).toBe('error');
+    const activate = new FakeExtendableEvent();
+    restarted.activate(activate);
+    await activate.done();
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
   });
 
   it('writes the state and the stored pages only under the Web Lock', async () => {
@@ -618,7 +654,67 @@ describe("the visitor's scope", () => {
     network.state = 'down';
     expect((await open(restarted, '/a')).text).toContain('<h1>You are offline</h1>');
     expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
-    expect((await persisted()).scope).toBeNull();
+    expect((await persisted()).scope).toBe('A');
+  });
+
+  it('leaves what a clear wrote when an answer begun in a worker that never read its state arrives after it', async () => {
+    const first = await start();
+    await storeAs(first, 'A', '/a');
+    const restarted = offlinePages({ fallback: '/offline' });
+    storage.broken = true;
+    visitor = 'B';
+    servePage('/p', { offline: false });
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    expect(restarted.handle(late)).toBe(true);
+    await network.arrival('/p');
+    storage.broken = false;
+    const generation = await first.clear();
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+    expect(await persisted()).toMatchObject({ scope: 'A', generation });
+  });
+
+  it('keeps a sign-out seen while storage failed when a late answer for the visitor before arrives after it', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    servePage('/p');
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    expect(worker.handle(late)).toBe(true);
+    await network.arrival('/p');
+    storage.broken = true;
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(worker, '/signed-out');
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+    storage.broken = false;
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await data(worker, '/a')).response.type).toBe('error');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect((await persisted()).scope).not.toBe('A');
+  });
+
+  it('deletes the pages of the visitor before once it can, when deleting them failed', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    let failures = 1;
+    storage.onWrite = (write) => {
+      if (write.op === 'drop' && write.cache.endsWith(':documents') && failures-- > 0) throw new DOMException('storage unavailable', 'UnknownError');
+    };
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(worker, '/signed-out');
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect((await persisted()).scope).toBe('anon');
   });
 
   it('lets no answer begun while storage failed replace a visitor recorded after it', async () => {
@@ -926,6 +1022,15 @@ describe('assets', () => {
     await expect(worker.keep('/page')).rejects.toThrow(/assets/);
   });
 
+  it('keep() fails when an asset fails once, without asking for it again', async () => {
+    let answers = 0;
+    network.route('/assets/busy-AAAA0010.js', () => (answers++ === 0 ? new Response('busy', { status: 503 }) : new Response('/* busy */', { headers: { 'Content-Type': 'text/javascript' } })));
+    servePage('/page', { assets: { scripts: ['/assets/busy-AAAA0010.js'] } });
+    const worker = await start({ fallback: undefined });
+    await expect(worker.keep('/page')).rejects.toThrow(/assets/);
+    expect(network.requestsFor('/assets/busy-AAAA0010.js')).toHaveLength(1);
+  });
+
   it('fetches assets without cookies and stores none the server marked private or not to store', async () => {
     const listed = ['/assets/mine-AAAA0005.js', '/assets/never-AAAA0006.js', '/assets/later-AAAA0007.js', '/assets/field-AAAA0008.js', '/assets/sub%2Fapp-AAAA0001.js', '/assets/app-AAAA0001.js'];
     servePage('/page', { assets: { scripts: listed } });
@@ -1009,6 +1114,36 @@ describe('registrations', () => {
     network.state = 'down';
     expect((await open(b, '/b/page')).text).toContain('<h1>/b/page for anon</h1>');
     expect((await open(a, '/a/page')).response.type).toBe('error');
+  });
+
+  it('lists the caches a clear deletes in its state entry', async () => {
+    const worker = await start({ fallback: undefined });
+    await storeAsEach(worker, 'A', '/a');
+    expect(await persisted()).toEqual({
+      scope: 'A',
+      generation: expect.any(Number),
+      caches: [`netjes-offline:${ORIGIN}/:documents`, `netjes-offline:${ORIGIN}/:payloads`],
+    });
+  });
+
+  it('lets the page clear a worker with a cache name of its own, under the lock, while an answer is on its way', async () => {
+    const worker = await start({ cacheName: 'my-app', fallback: undefined });
+    await storeAsEach(worker, 'A', '/a');
+    expect(await persisted('my-app')).toMatchObject({ caches: ['my-app:documents', 'my-app:payloads'] });
+    servePage('/p');
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    expect(worker.handle(late)).toBe(true);
+    await network.arrival('/p');
+    await clearFromThePage();
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
+    network.state = 'down';
+    expect((await open(worker, '/a')).response.type).toBe('error');
   });
 
   it('takes a cache name of its own', async () => {
