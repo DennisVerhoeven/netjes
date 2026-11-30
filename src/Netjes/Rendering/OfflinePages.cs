@@ -21,17 +21,8 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     public const string Anonymous = "anon";
     public const string Unknown = "unknown";
 
-    /// <summary>Set on a request whose response the renderer wrote: a page, a boundary, a redirect or a payload.</summary>
-    private const string PageResponseKey = "Netjes.PageResponse";
-
     /// <summary>Set on a request whose response gets the scope callback: the renderer marks its response then.</summary>
     private const string ScopedKey = "Netjes.OfflineScoped";
-
-    /// <summary>Set on a request Netjes answers ahead of authentication and authorization.</summary>
-    private const string AheadKey = "Netjes.AheadOfAuthentication";
-
-    /// <summary>The value of <see cref="PageResponseHeader"/> on a redirect the renderer wrote.</summary>
-    private const string RedirectMark = "redirect";
 
     /// <summary>
     /// On a response the renderer wrote, while the scope callback runs for it, which takes it off before the headers go
@@ -73,111 +64,62 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     public static bool IsOptedIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<OfflinePageMetadata>() is not null;
 
     /// <summary>
-    /// The renderer wrote this response, so it is a page response whatever endpoint it came from, also when the output
-    /// cache answers with it later (<see cref="PageResponseHeader"/>).
+    /// The renderer wrote this page (a page, a boundary or a payload), so it carries the scope whatever endpoint it came
+    /// from, also when the output cache answers with it later (<see cref="PageResponseHeader"/>). Nothing else is marked:
+    /// not a redirect, not the client router's hand-off, not a static file or another endpoint's answer.
     /// </summary>
-    public static void MarkPageResponse(HttpContext http) => Mark(http, "1");
-
-    /// <summary>
-    /// <see cref="MarkPageResponse"/> for a redirect, a 3xx or a redirect payload. One that has no <c>Cache-Control</c>
-    /// as it starts goes out <c>no-store, private</c>, as a page without one of its own does: a 308 and a 200 payload may
-    /// otherwise be kept by a shared cache and handed to another visitor, scope and all.
-    /// </summary>
-    public static void MarkRedirect(HttpContext http) => Mark(http, RedirectMark);
-
-    /// <summary>
-    /// Netjes answers this request ahead of authentication and authorization (a redirect to the URL's own spelling, the
-    /// client router's hand-off): its scope is that of the user they would find.
-    /// </summary>
-    public static void MarkAheadOfAuthentication(HttpContext http) => http.Items[AheadKey] = true;
-
-    private static void Mark(HttpContext http, string value)
+    public static void MarkPageResponse(HttpContext http)
     {
-        http.Items[PageResponseKey] = true;
         if (http.Items.ContainsKey(ScopedKey))
         {
-            http.Response.Headers[PageResponseHeader] = value;
+            http.Response.Headers[PageResponseHeader] = "1";
         }
     }
 
     /// <summary>
-    /// A response of a page's endpoint (a challenge's redirect too), of the not-found fallback or a server action, or one
-    /// the renderer wrote (a page another endpoint rendered, an error page), fresh or from the output cache. Not a static
-    /// file or another endpoint's answer, which a shared cache may keep and must not keep with one visitor's scope.
-    /// </summary>
-    private static bool IsPageResponse(HttpContext http, bool rendered) =>
-        rendered
-        || http.Items.ContainsKey(PageResponseKey)
-        || http.GetEndpoint()?.Metadata.GetMetadata<PageEndpointMetadata>() is not null;
-
-    /// <summary>
-    /// While any endpoint is <c>AvailableOffline()</c>, puts the visitor's scope on each page response as it starts, after
-    /// the response-start callbacks of the endpoint and of later middleware (an output-cache answer's stored headers
-    /// included), from the request's user as authentication and authorization left it, or, for a response that starts
-    /// before authentication ran, as they would find it. A visitor whose scope is <see cref="Unknown"/> gets no
-    /// <see cref="NetjesHeaders.Offline"/>: what the worker would store could be anyone's.
+    /// While any endpoint is <c>AvailableOffline()</c>, puts the visitor's scope on each page the renderer wrote, as it
+    /// starts, after the response-start callbacks of the endpoint and of later middleware (an output-cache answer's
+    /// stored headers included), from the request's user as authentication and authorization left it. A visitor whose
+    /// scope is <see cref="Unknown"/> gets no <see cref="NetjesHeaders.Offline"/>: what the worker would store could be
+    /// anyone's. In an app that authenticates, a page that starts before authentication ran carries neither header:
+    /// nothing is said for a visitor not yet known. No other header is touched.
     /// </summary>
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
         if (AnyOptedIn)
         {
             http.Items[ScopedKey] = true;
-            http.Response.OnStarting(static async state =>
+            http.Response.OnStarting(static state =>
             {
                 var (pages, http) = ((OfflinePages, HttpContext))state;
-                var mark = http.Response.Headers[PageResponseHeader];
-                var rendered = http.Response.Headers.Remove(PageResponseHeader);
-                if (!IsPageResponse(http, rendered))
+                if (!http.Response.Headers.Remove(PageResponseHeader))
                 {
-                    return;
+                    // Not a page the renderer wrote.
+                    return Task.CompletedTask;
                 }
 
-                var scope = pages.ScopeOf(await pages.VisitorAsync(http));
+                // A stored entry of the output cache may hold an old one.
+                http.Response.Headers.Remove(NetjesHeaders.OfflineScope);
+                if (pages._authenticates && http.Features.Get<IAuthenticationFeature>() is null)
+                {
+                    // Authentication has not run: say nothing.
+                    http.Response.Headers.Remove(NetjesHeaders.Offline);
+                    return Task.CompletedTask;
+                }
+
+                var scope = pages.ScopeOf(http.User);
                 http.Response.Headers[NetjesHeaders.OfflineScope] = scope;
                 if (scope == Unknown)
                 {
                     http.Response.Headers.Remove(NetjesHeaders.Offline);
                 }
 
-                if (mark == RedirectMark && http.Response.Headers.CacheControl.Count == 0)
-                {
-                    http.Response.Headers.CacheControl = "no-store, private";
-                }
+                return Task.CompletedTask;
             }, (this, http));
         }
 
         return next(http);
     }
-
-    /// <summary>
-    /// The request's user. For a response Netjes answers ahead of authentication and authorization (a redirect to the
-    /// URL's own spelling, the client router's hand-off) and, in an app that authenticates, any response that starts
-    /// before authentication ran (the middleware sets <see cref="IAuthenticationFeature"/> first thing; a failure ahead
-    /// of it), the user authentication and the endpoint's authorization would find, so the scope is the visitor's there
-    /// too. <see cref="Unknown"/>'s principal when a scheme throws.
-    /// </summary>
-    private async Task<ClaimsPrincipal?> VisitorAsync(HttpContext http)
-    {
-        var ahead = http.Items.ContainsKey(AheadKey) || (_authenticates && http.Features.Get<IAuthenticationFeature>() is null);
-        if (!ahead)
-        {
-            return http.User;
-        }
-
-        try
-        {
-            return await ConventionAuthorization.UserAsync(http, http.GetEndpoint()?.Metadata ?? []);
-        }
-        catch (Exception) when (!http.RequestAborted.IsCancellationRequested)
-        {
-            // Authentication fails the same way where it runs; here the visitor stays unknown (not signed out), and
-            // nothing is stored.
-            return UnknownVisitor;
-        }
-    }
-
-    /// <summary>An authenticated identity without an identifier, whose scope is <see cref="Unknown"/>.</summary>
-    private static readonly ClaimsPrincipal UnknownVisitor = new(new ClaimsIdentity([], "unknown"));
 
     /// <summary>
     /// <see cref="Anonymous"/> without an authenticated identity. Otherwise the user's identifier: each authenticated

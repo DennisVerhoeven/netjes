@@ -29,6 +29,7 @@ public class OfflineScopeTests
         "app/plain/page.tsx",
         "app/staff/page.tsx",
         "app/away/page.tsx",
+        "app/account/page.tsx",
     ];
 
     /// <summary>
@@ -75,17 +76,6 @@ public class OfflineScopeTests
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "carol")], "Carol")), Scheme.Name)));
     }
 
-    /// <summary>
-    /// An app's own policy evaluator, which signs in the user <c>dave</c> whatever the policy names. It only returns its
-    /// ticket: the authorization middleware puts the ticket's user on the request.
-    /// </summary>
-    private sealed class DaveEvaluator(IAuthorizationService authorization) : Microsoft.AspNetCore.Authorization.Policy.PolicyEvaluator(authorization)
-    {
-        public override Task<AuthenticateResult> AuthenticateAsync(AuthorizationPolicy policy, HttpContext context) =>
-            Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
-                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "dave")], "Dave")), "Dave")));
-    }
-
     /// <summary>Caches every GET, signed in or not, as an app's own policy may.</summary>
     private sealed class CacheEveryone : IOutputCachePolicy
     {
@@ -104,10 +94,14 @@ public class OfflineScopeTests
         public ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation) => ValueTask.CompletedTask;
     }
 
+    /// <summary>A cookie scheme whose challenge redirects to a sign-in page.</summary>
+    private const string SignInScheme = "SignIn";
+
     private static void Authentication(IServiceCollection services) =>
         services.AddAuthorization().AddAuthentication("Test")
             .AddScheme<AuthenticationSchemeOptions, ClaimsHandler>("Test", null)
-            .AddScheme<AuthenticationSchemeOptions, CarolHandler>("Carol", null);
+            .AddScheme<AuthenticationSchemeOptions, CarolHandler>("Carol", null)
+            .AddCookie(SignInScheme, cookie => cookie.Events.OnRedirectToLogin = context => Page.RedirectToSignIn(context.HttpContext, "/plain"));
 
     private static void UseAuthentication(WebApplication app)
     {
@@ -278,22 +272,21 @@ public class OfflineScopeTests
     }
 
     [Fact]
-    public async Task EveryPageResponse_CarriesIt_RedirectsNotFoundPagesAndOtherPagesToo()
+    public async Task EveryRenderedPage_CarriesIt_NotFoundPagesAndPayloadsToo()
     {
         await using var app = await StartAsync();
 
-        var redirect = await SendAsync(app, "/away", "nameid=ada");
-        var redirectPayload = await SendAsync(app, "/away", "nameid=ada", data: true);
         var notFound = await SendAsync(app, "/nowhere", "nameid=ada");
         var notFoundPayload = await SendAsync(app, "/nowhere", "nameid=ada", data: true);
         var plain = await SendAsync(app, "/plain", "nameid=ada");
+        var plainPayload = await SendAsync(app, "/plain", "nameid=ada", data: true);
+        var payload = await SendAsync(app, "/kitchen", "nameid=ada", data: true);
         var ada = Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
 
-        Assert.Equal(HttpStatusCode.TemporaryRedirect, redirect.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
-        Assert.All([redirect, redirectPayload, notFound, notFoundPayload, plain], response => Assert.Equal(ada, Scope(response)));
-        Assert.All([redirect, redirectPayload], response => Assert.True(response.Headers.CacheControl?.NoStore));
+        Assert.All([notFound, notFoundPayload, plain, plainPayload, payload], response => Assert.Equal(ada, Scope(response)));
         Assert.False(plain.Headers.Contains(NetjesHeaders.Offline));
+        Assert.True(payload.Headers.Contains(NetjesHeaders.Offline));
     }
 
     [Fact]
@@ -455,167 +448,182 @@ public class OfflineScopeTests
         Assert.False(cached.Headers.Contains(PageResponseHeader));
     }
 
-    [Fact]
-    public async Task AResponseSentBeforeAuthenticationRan_CarriesTheVisitorsScope()
+    /// <summary>A redirect, to a URL's other spelling, by a loader or by a challenge: none carries a scope.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("nameid=ada")]
+    public async Task ARedirect_CarriesNoScope(string? identities)
     {
         // On Kestrel, which passes on the request target, so another spelling of the page's URL is redirected.
         await using var app = await StartAsync(
+            map: a => a.MapPageLoader("/account", () => Page.Props())
+                .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = SignInScheme }),
+            kestrel: true);
+
+        var redirects = new List<HttpResponseMessage>();
+        foreach (var url in new[] { "/away", "/Kitchen", "/account" })
+        {
+            var document = await SendAsync(app, url, identities);
+            var payload = await SendAsync(app, url, identities, data: true);
+
+            Assert.True((int)document.StatusCode is >= 300 and < 400, $"{url}: {document.StatusCode}");
+            Assert.Equal(HttpStatusCode.OK, payload.StatusCode);
+            Assert.Equal("redirect", (string?)System.Text.Json.Nodes.JsonNode.Parse(await payload.Content.ReadAsStringAsync(Ct))!["kind"]);
+            redirects.Add(document);
+            redirects.Add(payload);
+        }
+
+        Assert.All(redirects, response =>
+        {
+            Assert.Null(Scope(response));
+            Assert.False(response.Headers.Contains(NetjesHeaders.Offline));
+            Assert.False(response.Headers.Contains(PageResponseHeader));
+        });
+        // The pages themselves do.
+        Assert.NotNull(await ScopeAsync(app, "/kitchen", identities));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("nameid=ada")]
+    public async Task TheRoutersHandOff_CarriesNoScope(string? identities)
+    {
+        await using var app = await StartAsync(map: a => a.MapGet("/api/time", () => Results.Ok(new { Now = 1 })));
+
+        // The client router followed a redirect to a URL that a mapped endpoint answers, or none: load it as a document.
+        foreach (var url in new[] { "/api/time", "/nowhere" })
+        {
+            var request = Request(url, identities, data: true);
+            request.Headers.Add(NetjesHeaders.Redirected, "1");
+
+            var handOff = await app.Client.SendAsync(request, Ct);
+
+            Assert.Equal("document", (string?)System.Text.Json.Nodes.JsonNode.Parse(await handOff.Content.ReadAsStringAsync(Ct))!["kind"]);
+            Assert.Null(Scope(handOff));
+            Assert.False(handOff.Headers.Contains(PageResponseHeader));
+        }
+    }
+
+    /// <summary>
+    /// An app's middleware ahead of authentication that fails on a page (its error page is rendered before
+    /// authentication ran), and the output cache placed ahead of authentication (a stored page answered before it).
+    /// </summary>
+    [Fact]
+    public async Task APageRenderedBeforeAuthenticationRan_CarriesNeitherHeader()
+    {
+        var loads = 0;
+        await using var app = await TestApp.StartAsync(
+            Files,
             map: a =>
             {
-                a.MapPageLoader("/staff", () => Page.Props())
-                    .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = "Carol" })
+                a.MapPageLoader("/kitchen", () => Page.Props(new { Load = Interlocked.Increment(ref loads) }))
+                    .CacheOutput("everyone")
                     .AvailableOffline();
-                a.MapGet("/api/time", () => Results.Ok(new { Now = 1 }));
+                a.MapPageLoader("/plain", () => Page.Props());
             },
-            kestrel: true);
-        var ada = Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
-        var carol = Personal(await ScopeAsync(app, "/staff", "nameid=ada"));
-        var toNoPage = Request("/nowhere", "nameid=ada", data: true);
-        toNoPage.Headers.Add(NetjesHeaders.Redirected, "1");
-        var toAnEndpoint = Request("/api/time", "nameid=ada", data: true);
-        toAnEndpoint.Headers.Add(NetjesHeaders.Redirected, "1");
+            services: s =>
+            {
+                Authentication(s);
+                s.AddOutputCache(o => o.AddPolicy("everyone", new CacheEveryone()));
+            },
+            configureApp: a =>
+            {
+                a.Use((http, next) => http.Request.Query.ContainsKey("fail")
+                    ? throw new InvalidOperationException("Ahead of authentication.")
+                    : next(http));
+                a.UseOutputCache();
+                UseAuthentication(a);
+            },
+            environment: "Testing",
+            mode: NetjesMode.Development);
 
-        // The redirect to the file's spelling, and the client router's request for a URL no page answers, are answered
-        // ahead of authentication: the scope is still the visitor's, as authentication and the page's policy find them.
-        var spelling = await SendAsync(app, "/Kitchen", "nameid=ada");
-        var spellingPayload = await SendAsync(app, "/Kitchen", "nameid=ada", data: true);
-        var redirectTarget = await app.Client.SendAsync(toNoPage, Ct);
-        var endpointTarget = await app.Client.SendAsync(toAnEndpoint, Ct);
-        var staffSpelling = await SendAsync(app, "/Staff", "nameid=ada");
-        var anonSpelling = await SendAsync(app, "/Kitchen");
+        var failed = await SendAsync(app, "/plain?fail", "nameid=ada");
+        var first = await SendAsync(app, "/kitchen", "nameid=ada");
+        var cached = await SendAsync(app, "/kitchen", "nameid=ada");
+        var cachedForAnon = await SendAsync(app, "/kitchen");
 
-        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
-        Assert.Equal(ada, Scope(spelling));
-        Assert.Equal("redirect", (string?)System.Text.Json.Nodes.JsonNode.Parse(await spellingPayload.Content.ReadAsStringAsync(Ct))!["kind"]);
-        Assert.Equal(ada, Scope(spellingPayload));
-        Assert.Equal("document", (string?)System.Text.Json.Nodes.JsonNode.Parse(await redirectTarget.Content.ReadAsStringAsync(Ct))!["kind"]);
-        Assert.Equal(ada, Scope(redirectTarget));
-        // Netjes's answer for an endpoint that is no page is a page response; the endpoint's own answer is not.
-        Assert.Equal("document", (string?)System.Text.Json.Nodes.JsonNode.Parse(await endpointTarget.Content.ReadAsStringAsync(Ct))!["kind"]);
-        Assert.Equal(ada, Scope(endpointTarget));
-        Assert.Null(await ScopeAsync(app, "/api/time", "nameid=ada"));
-        Assert.Equal(HttpStatusCode.PermanentRedirect, staffSpelling.StatusCode);
-        Assert.Equal(carol, Scope(staffSpelling));
-        Assert.Equal("anon", Scope(anonSpelling));
-        Assert.Equal("unknown", Scope(await SendAsync(app, "/Kitchen", "name=Ada")));
-        // A failing authentication leaves the visitor unknown, not signed out.
-        Assert.Equal("unknown", Scope(await SendAsync(app, "/Kitchen", "throw")));
-        // A redirect is visitor's own now: no shared cache may keep it and hand its scope to another.
-        Assert.All([spelling, spellingPayload, anonSpelling], response =>
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        // Rendered after authentication ran: the visitor's scope, and storable.
+        Assert.Equal(1, loads);
+        Personal(Scope(first));
+        Assert.True(first.Headers.Contains(NetjesHeaders.Offline));
+        Assert.All([failed, cached, cachedForAnon], response =>
         {
-            Assert.True(response.Headers.CacheControl?.NoStore);
-            Assert.True(response.Headers.CacheControl?.Private);
+            Assert.Null(Scope(response));
+            Assert.False(response.Headers.Contains(NetjesHeaders.Offline));
+            Assert.False(response.Headers.Contains(PageResponseHeader));
         });
     }
 
     [Fact]
-    public async Task AheadOfAuthentication_TheAppsOwnPolicyEvaluatorFindsTheUser()
+    public async Task InAnAppWithoutAuthentication_EveryRenderedPageIsAnon()
     {
         await using var app = await TestApp.StartAsync(
             Files,
-            map: a => a.MapPageLoader("/staff", () => Page.Props()).RequireAuthorization().AvailableOffline(),
-            services: s =>
-            {
-                Authentication(s);
-                s.AddSingleton<Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator, DaveEvaluator>();
-            },
-            configureApp: UseAuthentication,
-            kestrel: true);
-        var dave = Personal(await ScopeAsync(app, "/staff"));
+            map: a => a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline());
 
-        var spelling = await SendAsync(app, "/Staff");
+        var document = await SendAsync(app, "/kitchen");
+        var payload = await SendAsync(app, "/kitchen", data: true);
+        var notFound = await SendAsync(app, "/nowhere");
 
-        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
-        Assert.Equal(dave, Scope(spelling));
+        Assert.All([document, payload, notFound], response => Assert.Equal("anon", Scope(response)));
+        Assert.True(document.Headers.Contains(NetjesHeaders.Offline));
     }
 
+    /// <summary>
+    /// What each response's <c>Cache-Control</c> is with one endpoint <c>AvailableOffline()</c>, and with none: a
+    /// <c>CachePage</c> page (its first answer and the output cache's), redirects with and without a <c>Cache-Control</c>
+    /// of their own, a <c>CachePage</c> page's redirect, and their redirect payloads.
+    /// </summary>
     [Fact]
-    public async Task AheadOfAuthorization_InAnAppWithoutAuthentication_ItsPolicyEvaluatorFindsTheUser()
+    public async Task OfflinePages_NeverChangeCacheControl()
     {
-        await using var app = await TestApp.StartAsync(
-            Files,
-            map: a => a.MapPageLoader("/staff", () => Page.Props()).RequireAuthorization().AvailableOffline(),
-            services: s =>
-            {
-                s.AddAuthorization();
-                s.AddSingleton<Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator, DaveEvaluator>();
-            },
-            configureApp: a => a.UseAuthorization(),
-            kestrel: true);
-        var dave = Personal(await ScopeAsync(app, "/staff"));
-
-        var spelling = await SendAsync(app, "/Staff");
-
-        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
-        Assert.Equal(dave, Scope(spelling));
-    }
-
-    [Fact]
-    public async Task OnlyARedirectWithoutACacheControlOfItsOwn_GoesOutPrivate()
-    {
-        await using var app = await TestApp.StartAsync(
+        static Task<TestApp> StartAsync(bool offline) => TestApp.StartAsync(
             Files,
             map: a =>
             {
-                a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline();
+                var kitchen = a.MapPageLoader("/kitchen", () => Page.Props());
+                if (offline)
+                {
+                    kitchen.AvailableOffline();
+                }
+
                 a.MapPageLoader("/plain", () => Page.Props()).CachePage(TimeSpan.FromMinutes(5));
-                a.MapPageLoader("/away", (HttpContext http) =>
+                a.MapPageLoader("/away", () => Page.Redirect("/kitchen"));
+                a.MapPageLoader("/staff", (HttpContext http) =>
                 {
                     http.Response.Headers.CacheControl = "private, max-age=60";
-                    return Page.Redirect("/plain");
+                    return Page.Redirect("/kitchen");
                 });
+                a.MapPageLoader("/account", () => Page.Redirect("/kitchen")).CachePage(TimeSpan.FromMinutes(5));
             },
             services: s => s.AddOutputCache(),
             configureApp: a => a.UseOutputCache(),
             environment: "Testing",
             mode: NetjesMode.Development);
 
-        // A CachePage page goes out as it would without offline pages: no Cache-Control, fresh or from the cache.
-        var plain = await SendAsync(app, "/plain");
-        var cachedPlain = await SendAsync(app, "/plain");
-        var away = await SendAsync(app, "/away");
+        static async Task<List<string>> CacheControlsAsync(TestApp app)
+        {
+            var found = new List<string>();
+            foreach (var (url, data) in new[]
+            {
+                ("/plain", false), ("/plain", false), ("/plain", true), ("/plain", true),
+                ("/away", false), ("/away", true),
+                ("/staff", false), ("/staff", true),
+                ("/account", false), ("/account", false), ("/account", true), ("/account", true),
+            })
+            {
+                var response = await SendAsync(app, url, data: data);
+                found.Add($"{url} {(data ? "payload" : "document")} {(int)response.StatusCode}: {response.Headers.CacheControl}");
+            }
 
-        Assert.Equal("anon", Scope(cachedPlain));
-        Assert.Null(plain.Headers.CacheControl);
-        Assert.Null(cachedPlain.Headers.CacheControl);
-        // The app's own Cache-Control on a redirect is its own, as on a page.
-        Assert.Equal(HttpStatusCode.TemporaryRedirect, away.StatusCode);
-        Assert.Equal("anon", Scope(away));
-        Assert.True(away.Headers.CacheControl?.Private);
-        Assert.Equal(TimeSpan.FromSeconds(60), away.Headers.CacheControl?.MaxAge);
-        Assert.False(away.Headers.CacheControl?.NoStore);
-    }
+            return found;
+        }
 
-    [Fact]
-    public async Task FindingTheUserAheadOfAuthentication_LeavesTheRequestsUserAsItWas()
-    {
-        var services = new ServiceCollection().AddLogging();
-        Authentication(services);
-        await using var provider = services.BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = provider };
-        http.Request.Headers[ClaimsHandler.Header] = "nameid=ada";
-        var before = http.User;
+        await using var withOffline = await StartAsync(offline: true);
+        await using var without = await StartAsync(offline: false);
 
-        var user = await Netjes.Routing.ConventionAuthorization.UserAsync(http, [new AuthorizeAttribute { AuthenticationSchemes = "Carol" }]);
-        var byDefault = await Netjes.Routing.ConventionAuthorization.UserAsync(http, []);
-
-        Assert.Equal("carol", user.FindFirst(ClaimTypes.NameIdentifier)?.Value);
-        Assert.Equal("ada", byDefault.FindFirst(ClaimTypes.NameIdentifier)?.Value);
-        Assert.Same(before, http.User);
-    }
-
-    [Fact]
-    public async Task InAnAppWithoutAuthentication_EveryVisitorIsAnon_ARedirectToTheFilesSpellingToo()
-    {
-        await using var app = await TestApp.StartAsync(
-            Files,
-            map: a => a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline(),
-            kestrel: true);
-
-        var spelling = await SendAsync(app, "/Kitchen");
-
-        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
-        Assert.Equal("anon", Scope(spelling));
-        Assert.Equal("anon", await ScopeAsync(app, "/kitchen"));
+        Assert.Equal("anon", await ScopeAsync(withOffline, "/plain"));
+        Assert.Equal(await CacheControlsAsync(without), await CacheControlsAsync(withOffline));
     }
 }

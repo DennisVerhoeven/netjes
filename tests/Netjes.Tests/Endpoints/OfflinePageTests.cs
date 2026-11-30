@@ -326,6 +326,30 @@ public class OfflinePageTests
             Assert.Equal("no-store, private", repeat.Headers.CacheControl?.ToString());
             Assert.Equal(url == "/kitchen", Offline(repeat));
         }
+
+        // A CachePage page beside an opted-in one goes out as it would without offline pages: with no Cache-Control,
+        // fresh and from the output cache.
+        await using var cached = await TestApp.StartAsync(
+            Files,
+            map: a =>
+            {
+                a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline();
+                a.MapPageLoader("/plain", () => Page.Props()).CachePage(TimeSpan.FromMinutes(5));
+            },
+            services: s => s.AddOutputCache(),
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+        foreach (var response in new[]
+        {
+            await cached.GetDocumentAsync("/plain"), await cached.GetDocumentAsync("/plain"),
+            await cached.GetDataAsync("/plain"), await cached.GetDataAsync("/plain"),
+        })
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Null(response.Headers.CacheControl);
+            Assert.False(HasOfflineHeader(response));
+        }
     }
 
     [Theory]
