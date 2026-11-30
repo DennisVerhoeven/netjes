@@ -494,7 +494,9 @@ public partial class ClientRenderFallbackTests
             [],
             configure: o =>
             {
+                // The export waits for whole documents, so StreamTimeout bounds each wait for a sidecar, not RenderTimeout.
                 o.RenderTimeout = TimeSpan.FromSeconds(1);
+                o.StreamTimeout = TimeSpan.FromSeconds(1);
                 o.Command = new NetjesCommandOptions { Name = "export", Output = "out" };
             },
             services: s =>
