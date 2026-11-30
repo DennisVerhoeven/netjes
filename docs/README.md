@@ -22,7 +22,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 
 - [Rendering and streaming](guides/rendering-and-streaming.md): the Node processes that render pages, streamed documents, `loading.tsx` and `Page.Defer`, crawlers, the client-rendered fallback, `dynamic()` and error pages.
 - [Caching](guides/caching.md): the default `Cache-Control`, output-cached pages and why none is cached in the Development environment, what keys an entry and the query keys a page reads, endpoints that are not pages, revalidation, draft mode and CDNs.
-- [Offline pages](guides/offline.md): the pages a service worker keeps for a visitor, from `netjes/service-worker`: what the server marks, documents and payloads stored apart, whose pages they are and when they are dropped, keeping pages ahead, clearing them before a sign-out, the fallback page and the rules for a worker of your own.
+- [Offline pages](guides/offline.md): the pages a service worker keeps for a visitor, from `netjes/service-worker`: what the server marks, one cache per visitor, whose pages they are and when they are dropped, keeping pages ahead, clearing them after a sign-out, the fallback page, what it promises and what it leaves to the app, and the rules for a worker of your own.
 - [Images](guides/images.md): `<Image>`, the image endpoint and its limits, and image processing with SkiaSharp.
 
 ### Publish

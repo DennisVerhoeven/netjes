@@ -814,7 +814,6 @@ type OfflinePagesOptions = {
   fallback?: string;        // a page for a page load with no stored copy while offline, from the app's root: '/offline'
   networkTimeout?: number;  // milliseconds before a stored copy is shown; default 3000, 0 waits for the network
   basePath?: string;        // the app's base path, as netjes({ basePath }) sets it; default ''
-  cacheName?: string;       // the prefix of the cache names; default 'netjes-offline:' + registration.scope
 };
 
 type OfflinePages = {
@@ -822,21 +821,21 @@ type OfflinePages = {
   activate(event: OfflineExtendableEvent): void;
   handle(event: OfflineFetchEvent): boolean;
   message(event: OfflineMessageEvent): boolean;
-  keep(urls: string | readonly string[]): Promise<number>;
-  clear(): Promise<number>;
+  keep(urls: string | readonly string[]): Promise<void>;
+  clear(): Promise<void>;
 };
 ```
 
 Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; ... })`, and the same for `install`, `activate` and `message`. The event types (`OfflineExtendableEvent`, `OfflineFetchEvent`, `OfflineMessageEvent`) are the parts of the browser's `ExtendableEvent`, `FetchEvent` and `ExtendableMessageEvent` it uses, so the browser's events fit them.
 
 - `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
-- `activate` drops stored pages of another visitor and the assets no stored page lists.
-- `handle` answers page loads, the client router's payload requests and the files Vite builds under `/assets/` (named with their content hash, without a query), same-origin `GET`s below the base path, and returns `true`. A page goes network first, then the stored copy, then the fallback for a page load, then a network error; a built asset comes from the cache first, then the network. It stores what the server marked with `X-Netjes-Offline: 1`, documents and payloads apart, under the visitor's `X-Netjes-Offline-Scope`, and drops every stored page when that scope changes. Anything else, event streams included, it leaves alone and returns `false`.
-- `message` handles `{ type: 'netjes:keep', urls }` and `{ type: 'netjes:clear' }`, the messages the client sends, and answers on `event.ports[0]` with `{ type: 'netjes:done', generation }` once the work is done or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
-- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root, and resolves with the generation it stored them under. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored or, after its first response, the visitor changed or the pages were cleared.
-- `clear()` deletes every stored page, not the fallback, and resolves with the new generation, a number no writer used before.
+- `activate` drops the assets no stored page and not the fallback lists.
+- `handle` answers page loads, the client router's payload requests and the files Vite builds under `/assets/` (named with their content hash, without a query), same-origin `GET`s below the base path, and returns `true`. A page goes network first, then the stored copy, then the fallback for a page load, then a network error; a built asset comes from the cache first, then the network. It stores what the server marked with `X-Netjes-Offline: 1` in one cache per visitor, named `netjes-offline:<registration scope>:pages:<X-Netjes-Offline-Scope>:<random id>`, only into the cache that existed, alone, when the request began; a page for another visitor deletes every page cache first, and the first marked page after that is asked for once more and stored. Without Web Locks it stores and serves no pages. Anything else, event streams included, it leaves alone and returns `false`.
+- `message` handles `{ type: 'netjes:keep', urls }`, the message `keepOffline()` sends, and answers on `event.ports[0]` with `{ type: 'netjes:done' }` once the pages are stored or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored, or the pages did not all land in one visitor's cache that is still the only one at the end (the visitor changed or the pages were cleared meanwhile).
+- `clear()` deletes every page cache, not the fallback and not the assets. The client's `clearOffline()` does the same from the page, by name, without the worker.
 
-`OfflineState` is the worker's state entry, `{ scope: string | null; generation: number; caches: string[]; changedAt: number; dropping: boolean }`, kept as JSON in the cache `<prefix>:state` under `__netjes-offline-state` resolved against the registration's scope. Code in the page that clears the stored pages takes the Web Lock named like that cache, writes a new generation marked as dropping, deletes the caches `caches` lists and writes that it is done; [Clearing from the page](../guides/offline.md#clearing-from-the-page) has the steps.
+What the worker promises, and what it leaves to the app, are in [Offline pages](../guides/offline.md#what-it-promises).
 
 ## `netjes/vite`
 
