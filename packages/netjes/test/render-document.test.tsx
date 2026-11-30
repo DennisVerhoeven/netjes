@@ -261,6 +261,21 @@ describe('renderDocument', () => {
     expect(html.indexOf('name="viewport"')).toBeLessThan(html.indexOf('</head>'));
   });
 
+  it("links the app's metadata files it is given, and resolves relative metadata URLs against the site URL", async () => {
+    const withMetadata = { ...modules, '/app/about/page.tsx': async () => ({ default: () => <h1>About</h1>, metadata: { alternates: { canonical: '/about' } } }) };
+
+    const html = await render('app/about/page.tsx', {
+      modules: withMetadata,
+      head: { icons: [{ rel: 'icon', href: '/icon.svg?0123456789abcdef', type: 'image/svg+xml', sizes: 'any' }], manifest: '/manifest.webmanifest' },
+      siteUrl: 'https://acme.test',
+    });
+
+    const head = html.slice(0, html.indexOf('</head>'));
+    expect(head).toContain('<link rel="icon" href="/icon.svg?0123456789abcdef" type="image/svg+xml" sizes="any"/>');
+    expect(head).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
+    expect(head).toContain('<link rel="canonical" href="https://acme.test/about"/>');
+  });
+
   it("writes the layout's viewport, and nothing else, for a route without metadata", async () => {
     const viewportLayout = { ...modules, '/app/layout.tsx': async () => ({ default: RootLayout, viewport: { themeColor: '#111111', maximumScale: 1 } }) };
 

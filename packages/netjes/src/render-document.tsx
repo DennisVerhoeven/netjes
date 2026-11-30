@@ -4,7 +4,7 @@
 // server's rules for the route and the segments (RouteTable and PageRenderer in src/Netjes). The two are checked
 // against the same cases, test/fixtures/segments/cases.json, so a change to either rule fails a suite until both agree.
 import { htmlSafeJson } from './deferred.ts';
-import type { InitialPayload, PageKind, Params, SegmentRef } from './payload.ts';
+import type { DocumentHead, InitialPayload, PageKind, Params, SegmentRef } from './payload.ts';
 
 /** What {@link renderDocument} renders a page with: what the server would send with it. */
 export type RenderDocumentOptions = {
@@ -46,6 +46,13 @@ export type RenderDocumentOptions = {
   modules?: Record<string, () => Promise<unknown>>;
   /** Stops the render, which then rejects with the signal's reason: for a page that waits on a Promise that never settles. */
   signal?: AbortSignal;
+  /**
+   * The links to the app's metadata files (`favicon.ico`, `icon*`, `apple-icon*`, the manifest) the server would send,
+   * which the document writes in its head. Default none.
+   */
+  head?: DocumentHead;
+  /** The server's `NetjesOptions.SiteUrl`, the base relative metadata URLs resolve against. Default none. */
+  siteUrl?: string;
 };
 
 /** The options {@link documentPayload} reads, with any Promise in the props already a placeholder. */
@@ -319,6 +326,8 @@ export function documentPayload(
       errorPage: null,
       ...(options.publicConfig ? { publicConfig: options.publicConfig } : {}),
       ...(options.nonce ? { nonce: options.nonce } : {}),
+      ...(options.head ? { head: options.head } : {}),
+      ...(options.siteUrl ? { siteUrl: options.siteUrl } : {}),
     },
   };
 }
