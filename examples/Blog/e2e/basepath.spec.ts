@@ -23,6 +23,22 @@ test('links, the router and the hero image stay under the base path, and navigat
   expect(errors).toEqual([]);
 });
 
+test('the metadata files are linked and served under the base path', async ({ page, request }) => {
+  await page.goto('./');
+
+  const icon = page.locator('head link[rel="icon"]');
+  await expect(icon).toHaveCount(1);
+  await expect(icon).toHaveAttribute('href', /^\/base\/icon\.svg\?[0-9a-f]{16}$/);
+  await expect(page.locator('head link[rel="apple-touch-icon"]')).toHaveAttribute('href', /^\/base\/apple-icon\.png\?[0-9a-f]{16}$/);
+  await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute('href', '/base/manifest.webmanifest');
+  await expect(page.locator('meta[name="viewport"]')).toHaveCount(1);
+  for (const link of ['head link[rel="icon"]', 'head link[rel="apple-touch-icon"]', 'head link[rel="manifest"]']) {
+    const href = await page.locator(link).getAttribute('href');
+    const response = await request.get(new URL(href ?? '', page.url()).href);
+    expect(response.status(), href ?? link).toBe(200);
+  }
+});
+
 test('forms post and redirect under the base path', async ({ page }) => {
   const name = `Base ${Date.now()}`;
   await page.goto('guestbook');
