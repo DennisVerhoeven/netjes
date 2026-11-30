@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 
 namespace Netjes.Tests.Endpoints;
 
@@ -100,9 +101,12 @@ public sealed class NginxProxyTests : IAsyncDisposable
             }
             """;
         // The configuration goes in through the environment, so no file of the host is mounted into the container.
-        _container = (await DockerAsync(
+        var run = await DockerAsync(
             "run", "--rm", "-d", "--network", "host", "--label", Label, "-e", "NGINX_CONF=" + config,
-            "nginx:1.27-alpine", "sh", "-c", "printf '%s' \"$NGINX_CONF\" > /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'")).Trim();
+            "nginx:1.27-alpine", "sh", "-c", "printf '%s' \"$NGINX_CONF\" > /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'");
+        _container = ContainerId(run.Stdout)
+            ?? throw new InvalidOperationException(
+                $"docker run printed no container ID. Find the container with docker ps -a --filter label={Label}.\n{run}");
         await ListeningAsync(port);
         return new HttpClient(new SocketsHttpHandler
         {
@@ -146,21 +150,46 @@ public sealed class NginxProxyTests : IAsyncDisposable
         }
     }
 
+    /// <summary>Removes the container, and fails the test when that does not work, so that no container is left behind unseen.</summary>
     public async ValueTask DisposeAsync()
     {
         if (_container is not null)
         {
-            await DockerAsync(check: false, "rm", "-f", _container);
+            await DockerAsync("rm", "-f", _container);
         }
     }
 
-    private static Task<string> DockerAsync(params string[] args) => DockerAsync(check: true, args);
+    /// <summary>
+    /// The ID that <c>docker run -d</c> prints on stdout as its last line, or null when there is none. Only stdout holds
+    /// it: on a machine without the image, the pull's messages go to stderr.
+    /// </summary>
+    internal static string? ContainerId(string stdout)
+    {
+        var last = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
+        return last is not null && Regex.IsMatch(last, "^[0-9a-f]{12,64}$") ? last : null;
+    }
+
+    [Theory]
+    [InlineData("46e93d275c12a1b2c3d4e5f60718293a4b5c6d7e8f9012345678901234567890\n", "46e93d275c12a1b2c3d4e5f60718293a4b5c6d7e8f9012345678901234567890")]
+    [InlineData("46e93d275c12\r\n", "46e93d275c12")]
+    [InlineData("", null)]
+    [InlineData("Unable to find image 'nginx:1.27-alpine' locally\n", null)]
+    public void ContainerId_IsTheLastLineOfStdout_WhenItIsAnId(string stdout, string? expected) =>
+        Assert.Equal(expected, ContainerId(stdout));
+
+    private static Task<DockerResult> DockerAsync(params string[] args) => DockerAsync(check: true, args);
+
+    /// <summary>What a <c>docker</c> command printed, each stream on its own.</summary>
+    private sealed record DockerResult(string Stdout, string Stderr)
+    {
+        public override string ToString() => Stdout + Stderr;
+    }
 
     /// <summary>
     /// Runs <c>docker</c> to its end, within five minutes, and returns its output. <c>docker run</c> pulls the image
     /// first on a machine that does not have it yet, such as a fresh CI runner.
     /// </summary>
-    private static async Task<string> DockerAsync(bool check, params string[] args)
+    private static async Task<DockerResult> DockerAsync(bool check, params string[] args)
     {
         var start = new ProcessStartInfo("docker")
         {
@@ -184,6 +213,6 @@ public sealed class NginxProxyTests : IAsyncDisposable
             Assert.Fail($"docker {string.Join(' ', args)} exited with {process.ExitCode}:\n{stdout}{stderr}");
         }
 
-        return stdout + stderr;
+        return new DockerResult(stdout, stderr);
     }
 }
