@@ -55,11 +55,17 @@ public class OfflinePageTests
 
         var document = await app.GetDocumentAsync("/kitchen");
         var payload = await app.GetDataAsync("/kitchen");
+        var head = await app.Client.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/kitchen"), Ct);
+        var headPayload = new HttpRequestMessage(HttpMethod.Head, "/kitchen");
+        headPayload.Headers.Add(NetjesHeaders.Data, "1");
 
         Assert.Equal(HttpStatusCode.OK, document.StatusCode);
         Assert.True(Offline(document));
         Assert.Equal(HttpStatusCode.OK, payload.StatusCode);
         Assert.True(Offline(payload));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.True(Offline(head));
+        Assert.True(Offline(await app.Client.SendAsync(headPayload, Ct)));
     }
 
     [Fact]
@@ -308,6 +314,37 @@ public class OfflinePageTests
         Assert.Equal(plain.Headers.CacheControl?.ToString(), offline.Headers.CacheControl?.ToString());
         Assert.True(offlinePayload.Headers.CacheControl?.NoStore);
         Assert.Equal(plainPayload.Headers.CacheControl?.ToString(), offlinePayload.Headers.CacheControl?.ToString());
+
+        // A visitor who has the antiforgery cookie already: the page's own default, no-store, private, and nothing else.
+        foreach (var (url, first) in new[] { ("/kitchen", offline), ("/plain", plain) })
+        {
+            var again = new HttpRequestMessage(HttpMethod.Get, url);
+            again.Headers.Add("Cookie", string.Join("; ", first.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0])));
+            var repeat = await app.Client.SendAsync(again, Ct);
+
+            Assert.False(repeat.Headers.Contains("Set-Cookie"), url);
+            Assert.Equal("no-store, private", repeat.Headers.CacheControl?.ToString());
+            Assert.Equal(url == "/kitchen", Offline(repeat));
+        }
+    }
+
+    [Theory]
+    // A boundary (an error, not-found, forbidden or unauthorized page) is never stored, whatever its status.
+    [InlineData("GET", 200, "not-found", false, false, false)]
+    [InlineData("GET", 200, "error", false, false, false)]
+    [InlineData("GET", 200, null, true, false, false)]
+    [InlineData("GET", 200, null, false, true, false)]
+    [InlineData("GET", 422, null, false, false, false)]
+    [InlineData("POST", 200, null, false, false, false)]
+    [InlineData("GET", 200, null, false, false, true)]
+    [InlineData("HEAD", 200, null, false, false, true)]
+    public void TheRenderersRule_ForWhatMayBeStored(string method, int status, string? pageKind, bool draft, bool clientRender, bool storable)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = method;
+        http.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(OfflinePageMetadata.Instance), "kitchen"));
+
+        Assert.Equal(storable, Netjes.Rendering.PageRenderer.Storable(http, pageKind, status, draft, clientRender));
     }
 
     [Fact]
