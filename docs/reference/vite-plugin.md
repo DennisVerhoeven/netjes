@@ -39,7 +39,7 @@ netjes({
 
 `query` options are written into the browser bundle as literals, so they can be plain values only: numbers (`Infinity` too), strings, booleans, `null`, arrays and plain objects. A function, such as a `retry` callback, fails when the config loads, with an error naming the option; set those per query, as in `useQuery({ retry })`.
 
-With Tailwind on, the plugin resolves `@tailwindcss/vite` from the app's Vite root first and falls back to resolution from `netjes` when the app cannot find it. If loading fails, install it (`npm install -D tailwindcss @tailwindcss/vite`) or pass `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
+With Tailwind on, the plugin uses Node's ESM import conditions to resolve `@tailwindcss/vite` from the app's Vite root, including versions that only export an `import` entry. It falls back to resolution from `netjes` when the app cannot find it. If loading fails, install it (`npm install -D tailwindcss @tailwindcss/vite`) or pass `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
 
 ## What it adds
 
@@ -74,7 +74,7 @@ Every path is relative and stays inside the package: no `..` or `.`, no leading 
 For each package in `packages`, the plugin:
 
 - finds it in the nearest `node_modules`, by its real path, so a package that a workspace or `npm link` links in is read where it lies;
-- checks the `tsconfig.json` of a linked package at build start, following each `extends` from the config that declares it. If a base cannot be resolved, the error names the package, the config, the reference and how to fix it;
+- checks the `tsconfig.json` of a linked package at build start, following each `extends` from the config that declares it, including shared JSON configs exposed through conditional package exports. If a base cannot be resolved, the error names the package, the config, the reference and how to fix it;
 - adds its convention files to the page module map, each imported by its real path, under its file id: the package's name, its folder of pages and the file's path there (`@netjes-examples/help-center/app/(center)/articles/[slug]/page.tsx`). The id is the same wherever the package is installed;
 - adds an `@import` of its `css`, unless the app's stylesheet imports that file already (by `<name>/<css>` or by a relative path), and an `@source` for each of its `sources`, after the `@import "tailwindcss"` of the app's stylesheet, on the same line. Tailwind's own detection leaves out `node_modules` and every folder outside the app. Both paths are relative to the stylesheet, with `/`, so the package need not export its CSS. The import may have options, as in `@import "tailwindcss" source(none)`;
 - writes it into the client build's record ([Builds](#builds)), and stops both builds on a route handler in it, named by its file id;

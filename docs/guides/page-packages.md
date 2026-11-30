@@ -246,7 +246,7 @@ A page package can use Netjes's strict TypeScript flags by package name. Set `in
 }
 ```
 
-Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference. This also works when the app and the page package have separate `node_modules` directories.
+Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference, including when the app and the page package have separate `node_modules` directories. If you publish a shared config through package exports, expose a JSON entry that both TypeScript and the app's Vite version can resolve.
 
 The plugin adds Tailwind `@source` entries for listed page packages. If another workspace library supplies components with Tailwind classes and Tailwind does not scan it, add an `@source` in the app's stylesheet. Use a path relative to that stylesheet. For example, `apps/site/app/globals.css` can include `@source "../../../packages/ui/src";`.
 
