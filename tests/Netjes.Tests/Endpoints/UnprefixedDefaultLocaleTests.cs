@@ -1,0 +1,536 @@
+using System.ComponentModel.DataAnnotations;
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Netjes.Tests.Endpoints;
+
+/// <summary>
+/// <c>PrefixDefaultLocale = false</c>: the default culture's pages answer the URL without the locale, through the
+/// pages' own endpoints, and the default culture's prefix is redirected away permanently.
+/// </summary>
+public class UnprefixedDefaultLocaleTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly string[] Pages = ["app/[lang]/page.tsx", "app/[lang]/about/page.tsx", "app/[lang]/contact/page.tsx"];
+
+    private static Task<TestApp> StartAsync(
+        string[]? files = null, bool redirect = false, string? cookie = null, Action<WebApplication>? map = null,
+        Action<IServiceCollection>? services = null, Action<WebApplication>? configureApp = null, bool kestrel = false,
+        string? pathBase = null, Action<WebApplication>? beforeNetjes = null, string environment = "Development", NetjesMode? mode = null) =>
+        TestApp.StartAsync(
+            files ?? Pages,
+            services: s =>
+            {
+                s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = false;
+                    o.LocaleCookie = cookie;
+                });
+                services?.Invoke(s);
+            },
+            configureApp: a =>
+            {
+                configureApp?.Invoke(a);
+                a.UseNetjesLocalization();
+            },
+            map: a =>
+            {
+                if (redirect)
+                {
+                    a.MapLocaleRedirect();
+                }
+
+                map?.Invoke(a);
+            },
+            kestrel: kestrel,
+            pathBase: pathBase,
+            beforeNetjes: beforeNetjes,
+            environment: environment,
+            mode: mode);
+
+    private static Task<HttpResponseMessage> SendAsync(
+        TestApp app, string url, string? acceptLanguage = null, bool data = false, string? cookie = null, HttpMethod? method = null)
+    {
+        var request = new HttpRequestMessage(method ?? HttpMethod.Get, url);
+        if (acceptLanguage is not null)
+        {
+            request.Headers.Add("Accept-Language", acceptLanguage);
+        }
+
+        if (cookie is not null)
+        {
+            request.Headers.Add("Cookie", cookie);
+        }
+
+        if (data)
+        {
+            request.Headers.Add(NetjesHeaders.Data, "1");
+        }
+
+        return app.Client.SendAsync(request, Ct);
+    }
+
+    private static async Task<JsonNode> JsonOf(HttpResponseMessage response) =>
+        JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!;
+
+    [Fact]
+    public async Task TheUrlWithoutALocale_RendersTheDefaultCulture()
+    {
+        await using var app = await StartAsync(map: a => a.MapPageLoader("/[lang]/about", (string lang) => Page.Props(new { Lang = lang })));
+
+        var payload = await JsonOf(await SendAsync(app, "/about?tab=team", data: true));
+        var document = await SendAsync(app, "/about");
+
+        Assert.Equal("app/[lang]/about/page.tsx", (string?)payload["page"]);
+        Assert.Equal("en", (string?)payload["params"]!["lang"]);
+        Assert.Equal("en", (string?)payload["props"]!["lang"]);
+        Assert.Equal("en", (string?)payload["locale"]);
+        Assert.Equal("/about?tab=team", (string?)payload["url"]);
+        Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+        Assert.Equal("en", (string?)app.Renderer.LastPayload["document"]!["lang"]);
+        Assert.Equal("/about", (string?)app.Renderer.LastPayload["url"]);
+    }
+
+    [Fact]
+    public async Task AnotherCulture_KeepsItsPrefix()
+    {
+        await using var app = await StartAsync();
+
+        var payload = await JsonOf(await SendAsync(app, "/nl/about", data: true));
+
+        Assert.Equal("nl", (string?)payload["locale"]);
+        Assert.Equal("/nl/about", (string?)payload["url"]);
+    }
+
+    [Theory]
+    [InlineData("/en/about", "/about")]
+    [InlineData("/EN/about", "/about")]
+    [InlineData("/En/about?tab=team", "/about?tab=team")]
+    [InlineData("/en", "/")]
+    [InlineData("/EN", "/")]
+    public async Task TheDefaultCulturesPrefix_RedirectsPermanentlyToTheUrlWithout(string url, string location)
+    {
+        await using var app = await StartAsync();
+
+        var document = await SendAsync(app, url);
+        var data = await SendAsync(app, url, data: true);
+        var head = await SendAsync(app, url, method: HttpMethod.Head);
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, document.StatusCode);
+        Assert.Equal(location, document.Headers.Location?.OriginalString);
+        Assert.Equal("redirect", (string?)(await JsonOf(data))["kind"]);
+        Assert.Equal(location, (string?)(await JsonOf(data))["location"]);
+        Assert.Equal(HttpStatusCode.PermanentRedirect, head.StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePermanentRedirect_KeepsTheBasePath()
+    {
+        await using var app = await StartAsync(pathBase: "/base");
+
+        var about = await SendAsync(app, "/base/en/about?q=1");
+        var home = await SendAsync(app, "/base/en");
+        var rendered = await JsonOf(await SendAsync(app, "/base/about", data: true));
+
+        Assert.Equal("/base/about?q=1", about.Headers.Location?.OriginalString);
+        Assert.Equal("/base/", home.Headers.Location?.OriginalString);
+        Assert.Equal("/base/about", (string?)rendered["url"]);
+    }
+
+    [Fact]
+    public async Task WithTheRedirect_AVisitorOfAnotherLocale_IsSentThere_AndTheDefaultRenders()
+    {
+        await using var app = await StartAsync(redirect: true);
+
+        var dutch = await SendAsync(app, "/about?tab=team", acceptLanguage: "nl-BE,nl;q=0.9");
+        var dutchHome = await SendAsync(app, "/", acceptLanguage: "nl");
+        var dutchNavigation = await SendAsync(app, "/about", acceptLanguage: "nl", data: true);
+        var english = await SendAsync(app, "/about", acceptLanguage: "en-GB,en;q=0.9,nl;q=0.5");
+        var crawler = await SendAsync(app, "/about");
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, dutch.StatusCode);
+        Assert.Equal("/nl/about?tab=team", dutch.Headers.Location?.OriginalString);
+        Assert.Contains("Accept-Language", dutch.Headers.Vary);
+        Assert.Equal("/nl", dutchHome.Headers.Location?.OriginalString);
+        Assert.Equal("/nl/about", (string?)(await JsonOf(dutchNavigation))["location"]);
+        Assert.Equal(HttpStatusCode.OK, english.StatusCode);
+        Assert.Contains("Accept-Language", english.Headers.Vary);
+        Assert.DoesNotContain("Cookie", english.Headers.Vary);
+        Assert.Equal(HttpStatusCode.OK, crawler.StatusCode);
+        Assert.Contains("Accept-Language", crawler.Headers.Vary);
+    }
+
+    [Fact]
+    public async Task WithTheRedirect_TheCookieWinsAndIsVariedOn()
+    {
+        await using var app = await StartAsync(redirect: true, cookie: "locale");
+
+        var toDutch = await SendAsync(app, "/about", acceptLanguage: "en", cookie: "locale=nl");
+        var stays = await SendAsync(app, "/about", acceptLanguage: "nl", cookie: "locale=en");
+
+        Assert.Equal("/nl/about", toDutch.Headers.Location?.OriginalString);
+        Assert.Contains("Cookie", toDutch.Headers.Vary);
+        Assert.Equal(HttpStatusCode.OK, stays.StatusCode);
+        Assert.Contains("Cookie", stays.Headers.Vary);
+        Assert.Contains("Accept-Language", stays.Headers.Vary);
+    }
+
+    [Fact]
+    public async Task WithoutTheRedirect_TheUrlWithoutALocaleAlwaysRendersTheDefault_AndVariesOnNothing()
+    {
+        await using var app = await StartAsync();
+
+        var response = await SendAsync(app, "/about", acceptLanguage: "nl");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("Accept-Language", response.Headers.Vary);
+        Assert.Equal("en", (string?)app.Renderer.LastPayload["locale"]);
+    }
+
+    [Fact]
+    public async Task TheRoot_IsTheDefaultHome_AndMapLocaleRedirectDoesNotShadowIt()
+    {
+        await using var app = await StartAsync(redirect: true);
+
+        var root = await SendAsync(app, "/", acceptLanguage: "en", data: true);
+        var payload = await JsonOf(root);
+
+        Assert.Equal(HttpStatusCode.OK, root.StatusCode);
+        Assert.Equal("app/[lang]/page.tsx", (string?)payload["page"]);
+        Assert.Equal("en", (string?)payload["locale"]);
+        Assert.Equal("/", (string?)payload["url"]);
+    }
+
+    [Theory]
+    [InlineData("/", "app/[lang]/page.tsx", "en", null)]
+    [InlineData("/nl", "app/[lang]/page.tsx", "nl", null)]
+    [InlineData("/NL", "app/[lang]/page.tsx", "nl", null)]
+    [InlineData("/pricing", "app/[lang]/[slug]/page.tsx", "en", "pricing")]
+    [InlineData("/nl/pricing", "app/[lang]/[slug]/page.tsx", "nl", "pricing")]
+    public async Task ALocaleParameterTakesOnlySupportedCultures_SoASlugBesideItIsNoLocale(string url, string page, string locale, string? slug)
+    {
+        await using var app = await StartAsync(files: ["app/[lang]/page.tsx", "app/[lang]/[slug]/page.tsx"]);
+
+        var payload = await JsonOf(await SendAsync(app, url, data: true));
+
+        Assert.Equal(page, (string?)payload["page"]);
+        Assert.Equal(locale, (string?)payload["locale"]);
+        Assert.Equal(slug, (string?)payload["params"]!["slug"]);
+    }
+
+    [Fact]
+    public async Task AnUnsupportedLocaleWithNoPageWithoutIt_StaysNotFound()
+    {
+        await using var app = await StartAsync();
+
+        var response = await SendAsync(app, "/xx/about");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("app/about/page.tsx", "app/[lang]/about/page.tsx")]
+    [InlineData("app/page.tsx", "app/[lang]/page.tsx")]
+    [InlineData("app/[id]/page.tsx", "app/[lang]/[slug]/page.tsx")]
+    public async Task APageAtTheUrlOfALocalizedPageWithoutItsLocale_StopsStartup_NamingBoth(string page, string localized)
+    {
+        var failure = await Assert.ThrowsAsync<Netjes.Routing.RouteConflictException>(() => StartAsync(files: [page, localized]));
+
+        Assert.Contains(page, failure.Message);
+        Assert.Contains(localized, failure.Message);
+        Assert.Contains("PrefixDefaultLocale", failure.Message);
+    }
+
+    [Fact]
+    public async Task ACachedPage_StillSendsAnotherLocalesVisitorOn()
+    {
+        var loads = 0;
+        await using var app = await StartAsync(
+            redirect: true,
+            map: a => a.MapPageLoader("/[lang]/about", (string lang) =>
+            {
+                loads++;
+                return Page.Props(new { Lang = lang });
+            }).CachePage(TimeSpan.FromMinutes(5)),
+            services: s => s.AddOutputCache(),
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+
+        var english = await SendAsync(app, "/about", acceptLanguage: "en", data: true);
+        var dutch = await SendAsync(app, "/about", acceptLanguage: "nl", data: true);
+        var dutchDocument = await SendAsync(app, "/about", acceptLanguage: "nl");
+        var englishAgain = await SendAsync(app, "/about", acceptLanguage: "en", data: true);
+
+        Assert.Equal("en", (string?)(await JsonOf(english))["props"]!["lang"]);
+        Assert.Equal("redirect", (string?)(await JsonOf(dutch))["kind"]);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, dutchDocument.StatusCode);
+        Assert.Equal("en", (string?)(await JsonOf(englishAgain))["props"]!["lang"]);
+        Assert.Equal(1, loads);
+    }
+
+    [Fact]
+    public async Task TheCache_KeysAnUnprefixedPageByTheNegotiatedLocale_NotTheRawHeader()
+    {
+        var store = new RecordingStore();
+        await using var app = await StartAsync(
+            redirect: true,
+            map: a => a.MapPageLoader("/[lang]/about", (string lang) => Page.Props(new { Lang = lang })).CachePage(TimeSpan.FromMinutes(5)),
+            services: s =>
+            {
+                s.AddOutputCache();
+                s.AddSingleton<IOutputCacheStore>(store);
+            },
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+
+        await SendAsync(app, "/about", acceptLanguage: "en-GB,x-made-up;q=0.5", data: true);
+        await SendAsync(app, "/nl/about", acceptLanguage: "en-GB", data: true);
+
+        var unprefixed = Assert.Single(store.Keys, k => k.Contains("/about", StringComparison.Ordinal) && !k.Contains("/nl/", StringComparison.Ordinal));
+        Assert.Contains("netjes-locale", unprefixed);
+        Assert.Contains("=en", unprefixed);
+        Assert.DoesNotContain("en-GB", unprefixed);
+        Assert.DoesNotContain("x-made-up", unprefixed);
+        Assert.DoesNotContain("netjes-locale", Assert.Single(store.Keys, k => k.Contains("/nl/about", StringComparison.Ordinal)));
+    }
+
+    /// <summary>An output-cache store that keeps entries in memory and records the key of each.</summary>
+    private sealed class RecordingStore : IOutputCacheStore
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _entries = new();
+
+        public IReadOnlyCollection<string> Keys => [.. _entries.Keys];
+
+        public ValueTask EvictByTagAsync(string tag, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+        public ValueTask<byte[]?> GetAsync(string key, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(_entries.TryGetValue(key, out var value) ? value : null);
+
+        public ValueTask SetAsync(string key, byte[] value, string[]? tags, TimeSpan validFor, CancellationToken cancellationToken)
+        {
+            _entries[key] = value;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    public sealed record NoteInput
+    {
+        [Required(ErrorMessage = "Write something.")]
+        public string? Text { get; init; }
+    }
+
+    private static Task<TestApp> StartWithHandlersAsync(List<string?> saved) =>
+        StartAsync(
+            files: [.. Pages, "app/sign-in/page.tsx"],
+            map: a =>
+            {
+                a.MapPageLoader("/[lang]/about", (ClaimsPrincipal user, string lang) =>
+                    Page.Props(new { User = user.FindFirstValue(ClaimTypes.NameIdentifier), Lang = lang })).RequireAuthorization();
+                a.MapPageAction("/[lang]/about", ([FromForm] NoteInput input) =>
+                {
+                    saved.Add(input.Text);
+                    return Page.Redirect("/about");
+                }).RequireAuthorization();
+            },
+            services: s => s.AddAuthorization().AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, SignInHandler>("Test", null),
+            // Ahead of the antiforgery middleware, which checks the token against the signed-in user.
+            beforeNetjes: a => a.UseAuthentication(),
+            configureApp: a => a.UseAuthorization());
+
+    private static HttpRequestMessage AsAda(HttpMethod method, string url, bool data = false, HttpContent? content = null, string? cookie = null)
+    {
+        var request = new HttpRequestMessage(method, url) { Content = content };
+        request.Headers.Add(SignInHandler.Header, "ada");
+        if (data)
+        {
+            request.Headers.Add(NetjesHeaders.Data, "1");
+        }
+
+        if (cookie is not null)
+        {
+            request.Headers.Add("Cookie", cookie);
+        }
+
+        return request;
+    }
+
+    [Fact]
+    public async Task TheUrlWithoutALocale_RunsThePagesLoader_WithItsAuthorization()
+    {
+        await using var app = await StartWithHandlersAsync([]);
+
+        var payload = await JsonOf(await app.Client.SendAsync(AsAda(HttpMethod.Get, "/about", data: true), Ct));
+        var document = await app.Client.SendAsync(AsAda(HttpMethod.Get, "/about"), Ct);
+        var signedOut = await SendAsync(app, "/about");
+        var signedOutPrefixed = await SendAsync(app, "/nl/about");
+        var signedOutNavigation = await SendAsync(app, "/about", data: true);
+
+        Assert.Equal("ada", (string?)payload["props"]!["user"]);
+        Assert.Equal("en", (string?)payload["props"]!["lang"]);
+        Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+        Assert.Equal("ada", (string?)app.Renderer.LastPayload["props"]!["user"]);
+        // The same sign-in redirect as the prefixed URL gets, coming back to the URL the visitor asked for.
+        Assert.Equal(signedOutPrefixed.StatusCode, signedOut.StatusCode);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, signedOut.StatusCode);
+        Assert.Equal("/sign-in?returnUrl=%2Fabout", signedOut.Headers.Location?.OriginalString);
+        Assert.Equal("/sign-in?returnUrl=%2Fnl%2Fabout", signedOutPrefixed.Headers.Location?.OriginalString);
+        Assert.Equal("/sign-in?returnUrl=%2Fabout", (string?)(await JsonOf(signedOutNavigation))["location"]);
+    }
+
+    [Fact]
+    public async Task AFilePageBesideThem_StillRenders()
+    {
+        await using var app = await StartWithHandlersAsync([]);
+
+        var payload = await JsonOf(await SendAsync(app, "/contact", data: true));
+
+        Assert.Equal("app/[lang]/contact/page.tsx", (string?)payload["page"]);
+        Assert.Equal("en", (string?)payload["locale"]);
+        Assert.Equal("/contact", (string?)payload["url"]);
+    }
+
+    private sealed record Token(string Cookie, string Field, string Value);
+
+    private static async Task<Token> TokenAsync(TestApp app, string url)
+    {
+        var response = await app.Client.SendAsync(AsAda(HttpMethod.Get, url, data: true), Ct);
+        var antiforgery = (await JsonOf(response))["antiforgery"]!;
+        return new Token(
+            string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0])),
+            (string)antiforgery["formFieldName"]!,
+            (string)antiforgery["requestToken"]!);
+    }
+
+    private static HttpRequestMessage Post(string url, Token? token, string text, bool data) =>
+        AsAda(
+            HttpMethod.Post, url, data,
+            new FormUrlEncodedContent(token is null ? [new("text", text)] : [new(token.Field, token.Value), new("text", text)]),
+            token?.Cookie);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APostToTheUrlWithoutALocale_RunsThePagesAction_AsAtThePrefixedUrl(bool data)
+    {
+        var saved = new List<string?>();
+        await using var app = await StartWithHandlersAsync(saved);
+        var token = await TokenAsync(app, "/about");
+
+        var unprefixed = await app.Client.SendAsync(Post("/about", token, "Milk", data), Ct);
+        var prefixed = await app.Client.SendAsync(Post("/nl/about", token, "Eggs", data), Ct);
+
+        Assert.Equal(["Milk", "Eggs"], saved);
+        Assert.Equal(prefixed.StatusCode, unprefixed.StatusCode);
+        if (data)
+        {
+            Assert.Equal("/about", (string?)(await JsonOf(unprefixed))["location"]);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.SeeOther, unprefixed.StatusCode);
+            Assert.Equal("/about", unprefixed.Headers.Location?.OriginalString);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARejectedPostToTheUrlWithoutALocale_IsRejectedAsAtThePrefixedUrl(bool data)
+    {
+        var saved = new List<string?>();
+        await using var app = await StartWithHandlersAsync(saved);
+        var token = await TokenAsync(app, "/about");
+
+        var invalid = await app.Client.SendAsync(Post("/about", token, "", data), Ct);
+        var invalidPage = data ? await JsonOf(invalid) : app.Renderer.LastPayload;
+        var invalidPrefixed = await app.Client.SendAsync(Post("/nl/about", token, "", data), Ct);
+        var forged = await app.Client.SendAsync(Post("/about", token: null, "Milk", data), Ct);
+        var forgedPrefixed = await app.Client.SendAsync(Post("/nl/about", token: null, "Milk", data), Ct);
+
+        Assert.Empty(saved);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        Assert.Equal(invalidPrefixed.StatusCode, invalid.StatusCode);
+        Assert.Equal("app/[lang]/about/page.tsx", (string?)invalidPage["page"]);
+        Assert.Equal("/about", (string?)invalidPage["url"]);
+        Assert.Equal("en", (string?)invalidPage["locale"]);
+        Assert.Equal(forgedPrefixed.StatusCode, forged.StatusCode);
+        Assert.True(forged.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden, $"{forged.StatusCode}");
+    }
+
+    [Fact]
+    public async Task NoRedirect_LeavesTheSite()
+    {
+        await using var app = await StartAsync(
+            files: ["app/[lang]/[[...rest]]/page.tsx"], redirect: true, kestrel: true, beforeNetjes: LocaleRedirectTests.TrustsAPrefixHeader);
+
+        string[] rests =
+        [
+            "//evil.example", "//evil.example/", "/\\evil", "/\\/evil", "/%2F%2Fevil", "/%5Cevil", "/%5C%5Cevil",
+            "/\t/evil", "/%09/evil", "/a%00b", "/a\u0001b", "///evil.example",
+        ];
+        foreach (var rest in rests)
+        {
+            // The permanent redirect, which drops the default culture's prefix, and the 307 to another culture.
+            foreach (var (target, language) in new[] { ("/en" + rest, "en"), ("/EN" + rest, "en"), (rest, "nl") })
+            {
+                var answer = await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}");
+
+                RawRequests.AssertStaysOnTheSite(target, answer);
+            }
+        }
+
+        foreach (var prefix in new[] { "//evil.example", "/\\evil.example", "/%5Cevil.example" })
+        {
+            foreach (var (target, language) in new[] { ("/en/about", "en"), ("/en", "en"), ("/about", "nl") })
+            {
+                var answer = await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}", $"X-Prefix: {prefix}");
+
+                RawRequests.AssertStaysOnTheSite(prefix + target, answer);
+            }
+        }
+
+        // The controls, over the same connection kind.
+        Assert.Equal("/about", (await RawRequests.SendAsync(app, "GET", "/en/about", "Accept-Language: en")).Location);
+        Assert.Equal("/nl/about", (await RawRequests.SendAsync(app, "GET", "/about", "Accept-Language: nl")).Location);
+        Assert.Equal("/caf%C3%A9/%2541", (await RawRequests.SendAsync(app, "GET", "/en/caf%C3%A9/%2541", "Accept-Language: en")).Location);
+    }
+
+    [Fact]
+    public async Task ARouteWarningForTheLocaleRedirectBesideTheRootPage_FollowsTheMode()
+    {
+        // Without the default prefix, MapLocaleRedirect maps nothing at "/", so it ties with no app/page.tsx.
+        await using var app = await StartAsync(files: ["app/page.tsx", "app/[lang]/about/page.tsx"], redirect: true);
+
+        Assert.DoesNotContain(app.Logs, l => l.Category == "Netjes.Routing.RouteDiagnostics" && l.Level == LogLevel.Warning);
+        Assert.Equal("app/page.tsx", (string?)(await JsonOf(await SendAsync(app, "/", data: true)))["page"]);
+    }
+
+    /// <summary>Signs in the user the header names; its challenge is the app's sign-in redirect.</summary>
+    private sealed class SignInHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string Header = "X-Test-User";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(
+            Request.Headers[Header].ToString() is { Length: > 0 } id
+                ? AuthenticateResult.Success(new AuthenticationTicket(
+                    new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id)], "Test")), "Test"))
+                : AuthenticateResult.NoResult());
+
+        protected override Task HandleChallengeAsync(AuthenticationProperties properties) => Page.RedirectToSignIn(Context, "/sign-in");
+    }
+}

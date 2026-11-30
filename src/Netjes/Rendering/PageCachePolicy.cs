@@ -65,6 +65,16 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 
         http.Items[AppliedKey] = true;
         context.CacheVaryByRules.VaryByValues["netjes-build"] = http.RequestServices.GetRequiredService<IAssetResolver>().Version;
+        if (http.Features.Get<UnprefixedLocaleFeature>() is not null
+            && http.RequestServices.GetService<LocalizationMarker>() is { Redirects: true })
+        {
+            // A URL without a locale answers each visitor by the locale negotiated for them (a 307 to another culture's
+            // URL, or the default culture's page): keyed by that locale, one of the supported cultures, never by the
+            // raw header, so an entry is never served to a visitor of another locale whatever the middleware order.
+            var options = http.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<NetjesLocalizationOptions>>().Value;
+            context.CacheVaryByRules.VaryByValues["netjes-locale"] = LocaleNegotiation.Negotiate(http, options);
+        }
+
         await Paths(http).CacheRequestAsync(context, cancellation);
         await Segments(http).CacheRequestAsync(context, cancellation);
         if (development)
