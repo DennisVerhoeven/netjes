@@ -305,7 +305,7 @@ A proxy in front of a Netjes app must pass these headers through unchanged:
 | `X-Netjes-Now` | response | The server's clock, which the client uses to judge how fresh seeded data is. |
 | `X-Netjes-Offline`, `X-Netjes-Offline-Scope` | response | With a page marked `AvailableOffline()`: which page responses the app's service worker may store, and whose they are, so it drops what it stored when the visitor changes. Without them, the worker stores nothing. |
 
-A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies). A cache that keeps a page must not hand one visitor's `X-Netjes-Offline-Scope` to another: Netjes sends it on page responses only, which go out `no-store` unless the output cache stores them.
+A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies). `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others: have it drop the header, or leave such pages out of `AvailableOffline()`. Netjes's own pages stay `no-store, private`.
 
 A proxy that rewrites `Host` makes every action fail the same-origin check until the app sees its public host. Forward the host as well (`ForwardedHeaders.XForwardedHost`, with `ForwardedHeadersOptions.AllowedHosts` set to your host names), or list the public origin in `AllowedActionOrigins`; see [security](security.md#server-actions-and-page-actions).
 
