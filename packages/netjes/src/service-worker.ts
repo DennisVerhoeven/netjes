@@ -197,8 +197,9 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
    * while storage has not failed. Another visitor, no cache or several: when nothing changed since the request began,
    * every page cache is deleted and one is opened for the response's visitor, without storing the response. A storable
    * response that is not stored only because its request began before its visitor's cache existed (it opened that cache,
-   * or another page did meanwhile) is `opened`: ask once more. The answer to that second request (`again`) is never
-   * `opened`, so it is not asked for a third time.
+   * or another page did meanwhile) is `opened`: ask once more, unless a cache of that visitor existed as the request
+   * began and was deleted on its way (a clear): such an answer is never asked for again. The answer to that second
+   * request (`again`) is never `opened`, so it is not asked for a third time.
    */
   async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
@@ -227,8 +228,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         const [only] = now;
         if (now.length === 1 && only !== undefined && visitorOf(only) === visitor) {
           if (body === undefined) return { outcome: 'none' };
-          // Begun before this cache existed: it may be someone else's answer, and is not stored. Asked for once more.
-          if (!start.includes(only)) return opened;
+          // Begun before this cache existed: it may be someone else's answer, and is not stored. Asked for once more only
+          // when no cache of this visitor existed as it began: one that did is gone, deleted while the request was on its
+          // way (by a clear), and nothing that overlapped a clear may lead to a stored page.
+          if (!start.includes(only)) return start.some((name) => visitorOf(name) === visitor) ? { outcome: 'none' } : opened;
           // Begun while it was not the only cache: not stored.
           if (start.length !== 1) return { outcome: 'none' };
           // Storage failed since the request began: nothing is stored until it recovered, which deletes this cache.
