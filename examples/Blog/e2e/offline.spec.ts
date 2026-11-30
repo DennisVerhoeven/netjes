@@ -9,16 +9,58 @@ import { isMarked, markWindow, watchForErrors, watchForViolations } from './help
 // Nothing here waits for a time to pass: a test waits for the worker to control the page, then for the stored copy it
 // needs to be in Cache Storage, which is the signal that the page was kept.
 
-/** Waits until the app's worker is active and controls this page. */
+/**
+ * Waits until the app's worker is activated (its install and activate work is done, so it makes no more caches of its
+ * own) and controls this page.
+ */
 async function controlled(page: Page) {
   await page.evaluate(async () => {
     const workers = navigator.serviceWorker;
     // Listen first: a worker that claims the page as it activates says so once.
     const changed = new Promise<void>((resolve) => workers.addEventListener('controllerchange', () => resolve(), { once: true }));
-    await workers.ready;
+    const registration = await workers.ready;
+    while (registration.active && registration.active.state !== 'activated') {
+      const worker = registration.active;
+      await new Promise<void>((resolve) => worker.addEventListener('statechange', () => resolve(), { once: true }));
+    }
     if (!workers.controller) await changed;
   });
 }
+
+/**
+ * The page's clock, which a test can move on. Playwright's own fake clock cannot be used: it also replaces
+ * `performance.getEntriesByType`, which then returns nothing, and the page's entry reads the navigation entry for the
+ * worker's `netjes-stored` mark. This moves `Date` only, and keeps the offset in the tab's session storage, which
+ * a reload keeps.
+ */
+async function movableClock(page: Page) {
+  await page.addInitScript(() => {
+    const key = '__netjesClockOffset';
+    const offset = () => {
+      try {
+        return Number(sessionStorage.getItem(key)) || 0;
+      } catch {
+        return 0;
+      }
+    };
+    const Native = Date;
+    window.Date = new Proxy(Native, {
+      construct: (target, args, newTarget) => Reflect.construct(target, args.length === 0 ? [target.now() + offset()] : args, newTarget),
+      apply: (target) => new Native(target.now() + offset()).toString(),
+      get: (target, property) => (property === 'now' ? () => target.now() + offset() : Reflect.get(target, property, target)),
+    });
+  });
+}
+
+/** Moves the page's clock on by `ms` from now on, in this document and in every one the tab loads after it. */
+const moveClock = (page: Page, ms: number) => page.evaluate((ms) => sessionStorage.setItem('__netjesClockOffset', String(ms)), ms);
+
+/** Whether the navigation that loaded this document carries the worker's mark for a stored copy. */
+const servedFromStore = (page: Page) =>
+  page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return navigation?.serverTiming.some((timing) => timing.name === 'netjes-stored') ?? false;
+  });
 
 /**
  * What the worker keeps for the visitor, as `document:<path>` and `payload:<path>`. The page caches are named
@@ -90,16 +132,17 @@ test.describe('offline pages', () => {
     await keepHomeAndDocs(page);
 
     await context.setOffline(true);
-    await page.reload();
+    // The answer the browser got is the stored copy, with the policy the server sent it under: a copy without it
+    // would hydrate too, and nothing would be checked.
+    const response = await page.reload();
     await markWindow(page);
 
+    const policy = response?.headers()['content-security-policy'] ?? '';
+    expect(policy).toMatch(/script-src 'nonce-[^']+' 'strict-dynamic'/);
+    expect(policy).toContain("worker-src 'self'");
     await expect(page.getByRole('heading', { level: 1, name: 'Introduction' })).toBeVisible();
     // The worker marks a stored document it serves, which the page's entry reads to take its data as old as it is.
-    const timings = await page.evaluate(() => {
-      const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-      return navigation?.serverTiming.map((timing) => timing.name) ?? [];
-    });
-    expect(timings).toContain('netjes-stored');
+    expect(await servedFromStore(page)).toBe(true);
     expect(errors).toEqual([]);
     expect(violations).toEqual([]);
   });
@@ -108,13 +151,14 @@ test.describe('offline pages', () => {
     page,
     context,
   }) => {
-    await page.clock.install();
+    await movableClock(page);
     await keepHomeAndDocs(page);
     await page.goto('/');
     await markWindow(page);
     // Ten minutes later, by the page's clock, offline: far past the query's stale time of a minute.
-    const later = new Date(Date.now() + 10 * 60_000);
-    await page.clock.setSystemTime(later);
+    const tenMinutes = 10 * 60_000;
+    const later = Date.now() + tenMinutes;
+    await moveClock(page, tenMinutes);
     await context.setOffline(true);
 
     // A client navigation to the stored payload: its query is seeded from the copy, which is old.
@@ -126,12 +170,14 @@ test.describe('offline pages', () => {
     await context.setOffline(false);
     await refetchedAfterNavigation;
 
-    // A hard reload of the stored document, on the same clock.
+    // A hard reload of the stored document, on the same clock, with the worker's mark on it (the entry reads the mark
+    // from the navigation timing, which is why the clock above leaves `performance` alone).
     await context.setOffline(true);
     await page.reload();
     await markWindow(page);
+    expect(await servedFromStore(page)).toBe(true);
     // The clock the page runs on is still the later one after the reload.
-    expect(await page.evaluate(() => Date.now())).toBeGreaterThan(later.getTime() - 60_000);
+    expect(await page.evaluate(() => Date.now())).toBeGreaterThan(later - 60_000);
     await expect(page.getByText('Edition 2026.11')).toBeVisible();
     const refetchedAfterReload = page.waitForRequest((request) => request.url().endsWith('/api/docs/edition'));
     await context.setOffline(false);
@@ -162,6 +208,8 @@ test.describe('offline pages', () => {
 
   test("the Cache API behaves as the worker's design counts on", async ({ page }) => {
     await page.goto('/about');
+    // The worker's install and activation make caches of their own: let them finish before the lists are compared.
+    await controlled(page);
     const name = `netjes-offline-check:${Math.random().toString(36).slice(2)}`;
     const absent = `netjes-offline-check:absent:${Math.random().toString(36).slice(2)}`;
 
