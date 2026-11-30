@@ -12,6 +12,7 @@ This is the reference for the npm package `netjes`: every export of every entry 
 | [`netjes/testing/setup`](#netjestestingsetup) | A Vitest setup file that unmounts what each test rendered |
 | [`netjes/testing/vitest`](#netjestestingvitest) | A Vitest setup file for fake timers and the app's query defaults |
 | [`netjes/vitals`](#netjesvitals) | Core Web Vitals: `useReportWebVitals()` and `<WebVitals />` |
+| [`netjes/service-worker`](#netjesservice-worker) | `offlinePages()`, offline pages for the app's own service worker |
 | [`netjes/vite`](#netjesvite) | The `netjes()` Vite plugin |
 | [`netjes/client-entry`, `netjes/server-entry`, `netjes/sidecar`](#internal-entry-points) | Used by the plugin and the .NET app, not by app code |
 
@@ -799,6 +800,41 @@ function WebVitals(): null;
 ```
 
 Sends the page load's Core Web Vitals to the server with `navigator.sendBeacon`, which records them as `netjes.web_vitals.*` histograms when `NetjesOptions.CollectWebVitals` is on; without it, it sends nothing. Each measurement is sent once, even when the component unmounts and mounts again. Render it once, in the root layout. See [Deployment](../guides/deployment.md).
+
+## `netjes/service-worker`
+
+Offline pages for the app's own service worker: a module with no dependencies and no framework code, for a worker type-checked with the `WebWorker` library. The main entry never imports it. How it works, what it stores and for whom are in [Offline pages](../guides/offline.md).
+
+#### `offlinePages`
+
+```ts
+function offlinePages(options?: OfflinePagesOptions): OfflinePages;
+
+type OfflinePagesOptions = {
+  fallback?: string;        // a page for a page load with no stored copy while offline, from the app's root: '/offline'
+  networkTimeout?: number;  // milliseconds before a stored copy is shown; default 3000, 0 waits for the network
+  basePath?: string;        // the app's base path, as netjes({ basePath }) sets it; default ''
+  cacheName?: string;       // the prefix of the cache names; default 'netjes-offline:' + registration.scope
+};
+
+type OfflinePages = {
+  install(event: OfflineExtendableEvent): void;
+  activate(event: OfflineExtendableEvent): void;
+  handle(event: OfflineFetchEvent): boolean;
+  message(event: OfflineMessageEvent): boolean;
+  keep(urls: string | readonly string[]): Promise<number>;
+  clear(): Promise<number>;
+};
+```
+
+Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; ... })`, and the same for `install`, `activate` and `message`. The event types (`OfflineExtendableEvent`, `OfflineFetchEvent`, `OfflineMessageEvent`) are the parts of the browser's `ExtendableEvent`, `FetchEvent` and `ExtendableMessageEvent` it uses, so the browser's events fit them.
+
+- `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
+- `activate` drops stored pages of another visitor and the assets no stored page lists.
+- `handle` answers page loads, the client router's payload requests and the built assets under `/assets/`, same-origin `GET`s below the base path, and returns `true`: network first, then the stored copy, then the fallback for a page load, then a network error. It stores what the server marked with `X-Netjes-Offline: 1`, documents and payloads apart, under the visitor's `X-Netjes-Offline-Scope`, and drops every stored page when that scope changes. Anything else, event streams included, it leaves alone and returns `false`.
+- `message` handles `{ type: 'netjes:keep', urls }` and `{ type: 'netjes:clear' }`, the messages the client sends, and answers on `event.ports[0]` with `{ type: 'netjes:done', generation }` once the work is done or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root, and resolves with the generation it stored them under. It rejects when a page was not marked, the network failed or the visitor changed meanwhile.
+- `clear()` deletes every stored page, not the fallback, and resolves with the new generation.
 
 ## `netjes/vite`
 
