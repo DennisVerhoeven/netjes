@@ -1,0 +1,333 @@
+using System.Net;
+using System.Security.Cryptography;
+using Netjes.Tests.Rendering;
+
+namespace Netjes.Tests.Endpoints;
+
+/// <summary>
+/// Metadata files at the root of <c>app/</c> (<c>favicon.ico</c>, <c>icon*</c>, <c>apple-icon*</c> and the web app
+/// manifest): served at the site root and linked from every document. Nothing else in <c>app/</c> is served.
+/// </summary>
+public class MetadataFilesTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private const string Svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>icon-marker</title></svg>";
+    private const string WebManifest = """{ "name": "manifest-marker" }""";
+
+    private static readonly byte[] Icon1 = ImageHeaderTests.Png(32, 32);
+    private static readonly byte[] AppleIcon = ImageHeaderTests.Png(180, 180);
+    private static readonly byte[] Favicon = ImageHeaderTests.Ico((16, 16), (32, 32));
+
+    private static readonly string[] Pages = ["app/page.tsx", "app/layout.tsx", "app/about/page.tsx"];
+
+    /// <summary>An app whose app/ holds every kind of metadata file, a nested icon, and files that must never be served.</summary>
+    private static void WriteMetadataFiles(string root)
+    {
+        var app = Path.Combine(root, "app");
+        File.WriteAllText(Path.Combine(app, "icon.svg"), Svg);
+        File.WriteAllBytes(Path.Combine(app, "icon1.png"), Icon1);
+        File.WriteAllBytes(Path.Combine(app, "apple-icon.png"), AppleIcon);
+        File.WriteAllBytes(Path.Combine(app, "favicon.ico"), Favicon);
+        File.WriteAllText(Path.Combine(app, "manifest.webmanifest"), WebManifest);
+        File.WriteAllText(Path.Combine(app, "secret.json"), """{ "secret": "secret-marker" }""");
+        // Colocated code and styles, of types a plain static file server would serve.
+        File.WriteAllText(Path.Combine(app, "globals.css"), "/* secret-marker */");
+        File.WriteAllText(Path.Combine(app, "util.js"), "export const secret = 'secret-marker';");
+        File.WriteAllText(Path.Combine(app, "about", "icon.svg"), Svg);
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes))[..16];
+
+    private static string Hash(string text) => Hash(System.Text.Encoding.UTF8.GetBytes(text));
+
+    private static Task<TestApp> StartDevelopmentAsync(string? pathBase = null, Action<string>? prepareRoot = null) =>
+        TestApp.StartAsync(Pages, prepareRoot: prepareRoot ?? WriteMetadataFiles, pathBase: pathBase);
+
+    /// <summary>The head the document payload carries: each link as rel, href, type and sizes.</summary>
+    private static async Task<(List<string> Icons, string? Manifest)> HeadOfAsync(TestApp app, string url = "/")
+    {
+        var response = await app.GetDocumentAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var head = app.Renderer.LastPayload["document"]!["head"];
+        if (head is null)
+        {
+            return ([], null);
+        }
+
+        var icons = (head["icons"]?.AsArray() ?? []).Select(icon =>
+            $"{(string?)icon!["rel"]} {(string?)icon["href"]} {(string?)icon["type"] ?? "-"} {(string?)icon["sizes"] ?? "-"}").ToList();
+        return (icons, (string?)head["manifest"]);
+    }
+
+    [Theory]
+    [InlineData("/icon.svg", "image/svg+xml")]
+    [InlineData("/icon1.png", "image/png")]
+    [InlineData("/apple-icon.png", "image/png")]
+    [InlineData("/favicon.ico", "image/x-icon")]
+    [InlineData("/manifest.webmanifest", "application/manifest+json")]
+    public async Task Development_ServesEachRootMetadataFile_WithItsContentType(string url, string contentType)
+    {
+        await using var app = await StartDevelopmentAsync();
+
+        var response = await app.GetDocumentAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(contentType, response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(app.Root, "app", url.TrimStart('/')), Ct), await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Development_ServesAManifestJson_AsJson()
+    {
+        await using var app = await StartDevelopmentAsync(prepareRoot: root => File.WriteAllText(Path.Combine(root, "app", "manifest.json"), WebManifest));
+
+        var response = await app.GetDocumentAsync("/manifest.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    /// <summary>
+    /// On Kestrel, which keeps the request target as sent: every other spelling of a metadata file, and every other file
+    /// in app/, is not served. Kestrel itself refuses a null character in the path.
+    /// </summary>
+    [Theory]
+    [InlineData("/page.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/layout.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/secret.json", HttpStatusCode.NotFound)]
+    [InlineData("/globals.css", HttpStatusCode.NotFound)]
+    [InlineData("/util.js", HttpStatusCode.NotFound)]
+    [InlineData("/ICON.SVG", HttpStatusCode.NotFound)]
+    [InlineData("/Icon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/icon.svg/", HttpStatusCode.NotFound)]
+    [InlineData("/icon.svg.", HttpStatusCode.NotFound)]
+    [InlineData("/%69con.svg", HttpStatusCode.NotFound)]
+    [InlineData("/icon%2esvg", HttpStatusCode.NotFound)]
+    [InlineData("/icon%2Esvg", HttpStatusCode.NotFound)]
+    [InlineData("/icon.svg%00", HttpStatusCode.BadRequest)]
+    [InlineData("/icon.svg%20", HttpStatusCode.NotFound)]
+    [InlineData("/..%2Fapp%2Flayout.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/%2E%2E/app/layout.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/app/layout.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/about/icon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/about/page.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/about%2Ficon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/icon.svg%5C..%5Clayout.tsx", HttpStatusCode.NotFound)]
+    [InlineData("/%5Clayout.tsx", HttpStatusCode.NotFound)]
+    public async Task Development_ServesNothingElseFromApp(string url, HttpStatusCode status)
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true);
+        // As sent: System.Uri would otherwise decode %69 to i and %2e to a dot before the request leaves.
+        var target = new Uri(app.Client.BaseAddress!.GetLeftPart(UriPartial.Authority) + url, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
+
+        var response = await app.Client.GetAsync(target, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.DoesNotContain("icon-marker", body);
+        Assert.DoesNotContain("secret-marker", body);
+        Assert.DoesNotContain("export default function", body);
+        Assert.NotEqual("image/svg+xml", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Development_OnKestrel_ServesTheFileAsWritten()
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true);
+
+        var response = await app.GetDocumentAsync("/icon.svg");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("icon-marker", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Development_TheHeadLinksEachFile_WithItsHashTypeAndSizes()
+    {
+        await using var app = await StartDevelopmentAsync();
+
+        var (icons, manifest) = await HeadOfAsync(app);
+
+        Assert.Equal(
+        [
+            "icon /favicon.ico - any",
+            $"icon /icon.svg?{Hash(Svg)} image/svg+xml any",
+            $"icon /icon1.png?{Hash(Icon1)} image/png 32x32",
+            $"apple-touch-icon /apple-icon.png?{Hash(AppleIcon)} image/png 180x180",
+        ], icons);
+        Assert.Equal("/manifest.webmanifest", manifest);
+    }
+
+    [Fact]
+    public async Task Development_UnderABasePath_TheHeadLinksCarryIt_AndTheFilesAreServedThere()
+    {
+        await using var app = await StartDevelopmentAsync(pathBase: "/base");
+
+        var (icons, manifest) = await HeadOfAsync(app, "/base/");
+        var served = await app.GetDocumentAsync($"/base/icon.svg?{Hash(Svg)}");
+
+        Assert.Contains($"icon /base/icon.svg?{Hash(Svg)} image/svg+xml any", icons);
+        Assert.Contains("icon /base/favicon.ico - any", icons);
+        Assert.Equal("/base/manifest.webmanifest", manifest);
+        Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+    }
+
+    [Fact]
+    public async Task Development_AnEditedFile_GetsANewHash()
+    {
+        await using var app = await StartDevelopmentAsync();
+        await HeadOfAsync(app);
+
+        const string edited = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>edited</title><rect/></svg>";
+        var path = Path.Combine(app.Root, "app", "icon.svg");
+        await File.WriteAllTextAsync(path, edited, Ct);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        var (icons, _) = await HeadOfAsync(app);
+
+        Assert.Contains($"icon /icon.svg?{Hash(edited)} image/svg+xml any", icons);
+    }
+
+    [Fact]
+    public async Task Development_WithoutMetadataFiles_TheDocumentHasNoHead()
+    {
+        await using var app = await StartDevelopmentAsync(prepareRoot: _ => { });
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    [Fact]
+    public async Task Development_TheSameFileInPublicAndApp_StopsTheStart_NamingBoth()
+    {
+        var ex = await Assert.ThrowsAsync<NetjesStartupException>(() => StartDevelopmentAsync(prepareRoot: root =>
+        {
+            WriteMetadataFiles(root);
+            Directory.CreateDirectory(Path.Combine(root, "public"));
+            File.WriteAllText(Path.Combine(root, "public", "icon.svg"), Svg);
+        }));
+
+        Assert.Contains(Path.Combine("public", "icon.svg"), ex.Message);
+        Assert.Contains(Path.Combine("app", "icon.svg"), ex.Message);
+    }
+
+    [Fact]
+    public async Task Development_APublicManifestJson_WithNoManifestInApp_GetsNoLink()
+    {
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, "public"));
+            File.WriteAllText(Path.Combine(root, "public", "manifest.json"), WebManifest);
+            File.WriteAllText(Path.Combine(root, "public", "icon.svg"), Svg);
+        });
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    private const string Manifest = """
+        {
+          "node_modules/netjes/dist/client-entry.js": { "file": "assets/client-entry-AAA.js", "src": "node_modules/netjes/dist/client-entry.js", "isEntry": true },
+          "app/page.tsx": { "file": "assets/index-CCC.js", "src": "app/page.tsx", "isDynamicEntry": true }
+        }
+        """;
+
+    /// <summary>
+    /// What <c>npm run build</c> leaves: the plugin copied the root metadata files from app/ into dist/client and listed
+    /// them, and Vite copied public/, which holds a manifest.json and an apple icon of its own.
+    /// </summary>
+    private static void WriteProductionBuild(string root)
+    {
+        var client = Path.Combine(root, "dist", "client");
+        Directory.CreateDirectory(Path.Combine(client, ".vite"));
+        File.WriteAllText(Path.Combine(client, ".vite", "manifest.json"), Manifest);
+        File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "favicon.ico", "manifest.webmanifest"] }""");
+        File.WriteAllText(Path.Combine(client, "icon.svg"), Svg);
+        File.WriteAllBytes(Path.Combine(client, "favicon.ico"), Favicon);
+        File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), WebManifest);
+        // From public/: never linked.
+        File.WriteAllText(Path.Combine(client, "manifest.json"), WebManifest);
+        File.WriteAllBytes(Path.Combine(client, "apple-icon.png"), AppleIcon);
+    }
+
+    [Fact]
+    public async Task Production_LinksTheFilesThePluginListed_FromTheClientBuild()
+    {
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: WriteProductionBuild);
+
+        var (icons, manifest) = await HeadOfAsync(app);
+
+        Assert.Equal(["icon /favicon.ico - any", $"icon /icon.svg?{Hash(Svg)} image/svg+xml any"], icons);
+        Assert.Equal("/manifest.webmanifest", manifest);
+    }
+
+    [Fact]
+    public async Task Production_ServesTheListedFiles_WithTheirContentTypes()
+    {
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: WriteProductionBuild);
+
+        var icon = await app.GetDocumentAsync("/icon.svg");
+        var manifest = await app.GetDocumentAsync("/manifest.webmanifest");
+
+        Assert.Equal("image/svg+xml", icon.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("application/manifest+json", manifest.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Production_APublicManifestJson_WithNoManifestInApp_GetsNoLink()
+    {
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: root =>
+        {
+            WriteProductionBuild(root);
+            File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "metadata-files.json"), """{ "files": ["icon.svg"] }""");
+        });
+
+        var (icons, manifest) = await HeadOfAsync(app);
+
+        Assert.Null(manifest);
+        Assert.DoesNotContain(icons, icon => icon.Contains("apple-icon", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Production_ABuildWithoutTheList_LinksNothing()
+    {
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: root =>
+        {
+            WriteProductionBuild(root);
+            File.Delete(Path.Combine(root, "dist", "client", ".vite", "metadata-files.json"));
+        });
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    [Theory]
+    [InlineData("""{ "files": ["../app/layout.tsx", "page.tsx", ".vite/manifest.json", "icon.svg/../secret", "ICON.SVG", "missing-icon.png"] }""")]
+    [InlineData("""{ "files": "icon.svg" }""")]
+    [InlineData("not json")]
+    public async Task Production_AListWithAnythingButMetadataFileNames_LinksOnlyThoseThatAre(string list)
+    {
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: root =>
+        {
+            WriteProductionBuild(root);
+            File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "metadata-files.json"), list);
+        });
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    [Fact]
+    public async Task ADataRequest_CarriesNoHead()
+    {
+        await using var app = await StartDevelopmentAsync();
+
+        var payload = await app.GetDataJsonAsync("/");
+
+        Assert.Null(payload["document"]);
+    }
+}

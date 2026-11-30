@@ -33,6 +33,7 @@ internal sealed class PageRenderer(
     LayoutLoaderRegistry layoutLoaders,
     IConfiguration configuration,
     RouteSources sources,
+    MetadataFiles metadataFiles,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -647,7 +648,9 @@ internal sealed class PageRenderer(
                     PublicConfig.From(configuration, jsonOptions.Value.SerializerOptions.PropertyNamingPolicy),
                     ContentSecurityPolicyFor(http, frameAncestors, documentAssets.Scripts),
                     context.Options.CollectWebVitals ? UnderBasePath(http, WebVitalsEndpoint.Path) : null,
-                    clientRender));
+                    clientRender,
+                    metadataFiles.HeadFor(http),
+                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/')));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };

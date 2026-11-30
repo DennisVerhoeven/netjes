@@ -55,6 +55,7 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<ISsrRenderer>(sp => sp.GetRequiredService<SidecarPool>());
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PageRenderer>();
+        services.TryAddSingleton<MetadataFiles>();
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();

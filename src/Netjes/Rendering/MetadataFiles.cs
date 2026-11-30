@@ -1,0 +1,214 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Primitives;
+
+namespace Netjes.Rendering;
+
+/// <summary>
+/// The metadata files at the root of the app directory (ADR 0072): <c>favicon.ico</c>, <c>icon.*</c> and
+/// <c>icon1.png</c> and on, <c>apple-icon.*</c> and on, and <c>manifest.webmanifest</c> or <c>manifest.json</c>.
+/// They are served at the site root and linked from every document's head. In development they are read from the app
+/// directory, each file's hash and sizes kept until it changes; in production from the client build, where the
+/// <c>netjes()</c> plugin copied them, and only those its list (<c>.vite/metadata-files.json</c>) names: the client
+/// build also holds what Vite copied from <c>public/</c>, which is never linked.
+/// </summary>
+internal sealed partial class MetadataFiles(NetjesContext context)
+{
+    /// <summary>The list the plugin writes next to the Vite manifest, in the folder that is never served.</summary>
+    internal const string ListFile = "metadata-files.json";
+
+    private readonly ConcurrentDictionary<string, (DateTime Modified, long Length, MetadataFile File)> _development = new(StringComparer.Ordinal);
+    private readonly Lazy<IReadOnlyList<MetadataFile>> _production = new(() => FromBuild(context));
+
+    /// <summary>The directory the files live in for this mode.</summary>
+    private string Directory => context.ScansPageFiles ? AppRoot(context) : context.ClientDist;
+
+    internal static string AppRoot(NetjesContext context) => Path.Combine(context.Root, context.AppDirectory);
+
+    /// <summary>A metadata file's name: lower case, at the app's root, with one of the extensions its kind takes.</summary>
+    [GeneratedRegex(@"^(?:favicon\.ico|icon[0-9]*\.(?:ico|png|svg|jpg|jpeg)|apple-icon[0-9]*\.(?:png|jpg|jpeg)|manifest\.(?:webmanifest|json))\z", RegexOptions.CultureInvariant)]
+    private static partial Regex NameRegex();
+
+    /// <summary>Whether <paramref name="name"/> is a metadata file's name, exactly as written (no other case, no path).</summary>
+    public static bool IsName(string name) => NameRegex().IsMatch(name);
+
+    /// <summary>The content type a metadata file is served and linked with.</summary>
+    public static string ContentTypeOf(string name) => Path.GetExtension(name) switch
+    {
+        ".ico" => "image/x-icon",
+        ".png" => "image/png",
+        ".svg" => "image/svg+xml",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".webmanifest" => "application/manifest+json",
+        _ => "application/json",
+    };
+
+    /// <summary>The metadata file names in the app directory's root, in ordinal order (development).</summary>
+    public static IReadOnlyList<string> NamesIn(string directory) =>
+        System.IO.Directory.Exists(directory)
+            ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName).Order(StringComparer.Ordinal)]
+            : [];
+
+    /// <summary>The files to link, in the order the head lists them.</summary>
+    public IReadOnlyList<MetadataFile> Current() => context.ScansPageFiles ? FromApp() : _production.Value;
+
+    /// <summary>The head's links for this request, under its base path; null when the app has no metadata files.</summary>
+    public DocumentHeadPayload? HeadFor(HttpContext http)
+    {
+        var files = Current();
+        if (files.Count == 0)
+        {
+            return null;
+        }
+
+        var basePath = http.Request.PathBase.HasValue ? http.Request.PathBase.Value : "";
+        var icons = new List<HeadIconPayload>();
+        string? manifest = null;
+        foreach (var file in files)
+        {
+            if (file.Rel == "manifest")
+            {
+                manifest ??= $"{basePath}/{file.Name}";
+                continue;
+            }
+
+            // The browser asks for /favicon.ico by that URL on its own, so it stays as it is, and is any size it holds.
+            icons.Add(file.Name == "favicon.ico"
+                ? new HeadIconPayload("icon", $"{basePath}/favicon.ico", null, "any")
+                : new HeadIconPayload(file.Rel, $"{basePath}/{file.Name}?{file.Hash}", file.ContentType, file.Sizes));
+        }
+
+        return new DocumentHeadPayload(icons, manifest);
+    }
+
+    private List<MetadataFile> FromApp()
+    {
+        var directory = Directory;
+        var files = new List<MetadataFile>();
+        foreach (var name in NamesIn(directory))
+        {
+            var info = new FileInfo(Path.Combine(directory, name));
+            if (!info.Exists)
+            {
+                continue;
+            }
+
+            if (_development.TryGetValue(name, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Length == info.Length)
+            {
+                files.Add(cached.File);
+                continue;
+            }
+
+            if (Read(directory, name) is { } file)
+            {
+                _development[name] = (info.LastWriteTimeUtc, info.Length, file);
+                files.Add(file);
+            }
+        }
+
+        return Ordered(files);
+    }
+
+    private static List<MetadataFile> FromBuild(NetjesContext context)
+    {
+        var list = Path.Combine(context.ClientDist, ".vite", ListFile);
+        if (!File.Exists(list))
+        {
+            return [];
+        }
+
+        List<string> names;
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(list));
+            names = json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("files", out var listed)
+                && listed.ValueKind == JsonValueKind.Array
+                ? [.. listed.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
+                : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        // Only names a metadata file can have: nothing with a folder, another case, or a name the list made up.
+        return Ordered([.. names.Where(IsName).Distinct(StringComparer.Ordinal).Select(name => Read(context.ClientDist, name)).OfType<MetadataFile>()]);
+    }
+
+    /// <summary>favicon.ico, the icons, the apple icons, then the manifests; each kind by name.</summary>
+    private static List<MetadataFile> Ordered(List<MetadataFile> files) =>
+        [.. files.OrderBy(f => f.Name == "favicon.ico" ? 0 : f.Rel switch { "icon" => 1, "apple-touch-icon" => 2, _ => 3 })
+            // manifest.webmanifest before manifest.json: the head links the first.
+            .ThenBy(f => f.Name == "manifest.json" ? 1 : 0)
+            .ThenBy(f => f.Name, StringComparer.Ordinal)];
+
+    private static MetadataFile? Read(string directory, string name)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(Path.Combine(directory, name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var rel = name.StartsWith("apple-icon", StringComparison.Ordinal) ? "apple-touch-icon"
+            : name.StartsWith("manifest.", StringComparison.Ordinal) ? "manifest"
+            : "icon";
+        var sizes = rel == "manifest" ? null : ImageHeader.SizesOf(bytes, Path.GetExtension(name));
+        return new MetadataFile(name, rel, ContentTypeOf(name), sizes, Convert.ToHexStringLower(SHA256.HashData(bytes))[..16]);
+    }
+
+    /// <summary>
+    /// The development file provider over the app directory: it has the metadata files at its root and nothing else,
+    /// never a page, a layout, a nested folder or a file whose name is a metadata file's in another case.
+    /// </summary>
+    public IFileProvider DevelopmentFiles() => new RootNamesOnly(AppRoot(context));
+
+    /// <summary>
+    /// Whether the request names a metadata file as it is written: a percent-encoded name (<c>/%69con.svg</c>) is not
+    /// served from the app directory, so that no other spelling reaches it.
+    /// </summary>
+    public static bool IsPlainRequest(HttpContext http)
+    {
+        var raw = http.Features.Get<IHttpRequestFeature>()?.RawTarget;
+        return raw is null || !raw.Split('?', 2)[0].Contains('%');
+    }
+
+    /// <summary>The content type of each metadata file, whatever the app's own static file mappings say.</summary>
+    public sealed class ContentTypes : Microsoft.AspNetCore.StaticFiles.IContentTypeProvider
+    {
+        public bool TryGetContentType(string subpath, out string contentType)
+        {
+            contentType = ContentTypeOf(Path.GetFileName(subpath));
+            return true;
+        }
+    }
+
+    private sealed class RootNamesOnly(string root) : IFileProvider
+    {
+        private readonly PhysicalFileProvider _files = new(root);
+
+        public IFileInfo GetFileInfo(string subpath)
+        {
+            var name = subpath.StartsWith('/') ? subpath[1..] : subpath;
+            // Listed rather than looked up: on a file system that ignores case, a lookup would find Icon.SVG for icon.svg.
+            return IsName(name) && NamesIn(root).Contains(name, StringComparer.Ordinal) ? _files.GetFileInfo(name) : new NotFoundFileInfo(name);
+        }
+
+        public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
+
+        public IChangeToken Watch(string filter) => NullChangeToken.Singleton;
+    }
+}
+
+/// <summary>A metadata file: its name at the root, the link's rel, its content type, its sizes and its content hash.</summary>
+internal sealed record MetadataFile(string Name, string Rel, string ContentType, string? Sizes, string Hash);
