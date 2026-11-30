@@ -107,9 +107,12 @@ async function keepHomeAndDocs(page: Page) {
   await kept(page, 'document:/docs/introduction');
 }
 
+// The Blog posts its Web Vitals to /_netjes/vitals, and that beacon fails while the browser is offline.
+const vitalsBeacon = (url: URL) => url.pathname === '/_netjes/vitals';
+
 test.describe('offline pages', () => {
   test('a client navigation to a stored page renders it, in the same window', async ({ page, context }) => {
-    const errors = watchForErrors(page);
+    const errors = watchForErrors(page, vitalsBeacon);
     const violations = await watchForViolations(page);
     await keepHomeAndDocs(page);
     await page.goto('/');
@@ -127,7 +130,7 @@ test.describe('offline pages', () => {
   });
 
   test('a hard reload of a stored page hydrates, under the nonce-based policy', async ({ page, context }) => {
-    const errors = watchForErrors(page);
+    const errors = watchForErrors(page, vitalsBeacon);
     const violations = await watchForViolations(page);
     await keepHomeAndDocs(page);
 
