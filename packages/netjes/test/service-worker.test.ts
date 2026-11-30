@@ -1386,8 +1386,13 @@ describe('storage that fails', () => {
     const finished = new Promise<void>((resolve) => (finish = resolve));
     let startedUnder: number | undefined;
     let endedUnder: number | undefined;
+    let refused = false;
     vi.spyOn(storage, 'delete').mockImplementation(async (name) => {
-      if (name === failing) throw new Error('cannot delete A');
+      if (name === failing && !refused) {
+        refused = true;
+        throw new Error('cannot delete A');
+      }
+      if (name !== slow) return drop(name);
       startedUnder = locks.holders.get(LOCK);
       entered();
       await finished;
