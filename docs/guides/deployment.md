@@ -97,6 +97,8 @@ Both images run the published app as a non-root user under tini and check `/heal
 
 Pass `--compose` to `netjes new` for a standalone pnpm app to include the three Compose files and a `dev` stage. Use the same Compose commands and `APP_PORT` and `VITE_PORT` settings as above. The `dev` stage runs `pnpm dev` with frozen dependencies from the image and the source bind-mounted from the host. The production Compose file uses the `production` stage and mounts the Data Protection volume. In a pnpm workspace, use `pnpm dev` on the host and build the production image from the workspace root.
 
+Why the scaffold follows the package manager, and builds a workspace app's image from the workspace root: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
+
 ### A crash in a container
 
 The production image starts the app with `tini -s -- dotnet MyApp.dll`. tini is the container's first process, PID 1, and the app runs as its child. tini passes the signals it gets on to the app, so `docker stop` stops the app at once; it reaps processes left without a parent; and it exits with the app's exit code, or 128 plus the number of the signal that ended the app. A crash then ends the container with code 134, and `restart: always` starts it again.
