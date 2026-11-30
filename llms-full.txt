@@ -5909,6 +5909,36 @@ function useLocale(): string | null;
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales).
 
+### Offline pages
+
+#### `registerServiceWorker`
+
+```ts
+function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined>;
+```
+
+Call from browser code to register the worker from the [Vite build](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
+
+`keepOffline()` and `clearOffline()` still use an existing registration for the app's scope in development.
+
+#### `keepOffline`
+
+```ts
+function keepOffline(href: Href | readonly Href[]): Promise<void>;
+```
+
+Ask the app's active worker to fetch and store one or more pages. Pass URLs as you would to `Link`, for example `await keepOffline(['/news', '/saved'])`. The promise resolves once the worker acknowledges the request, or immediately when the app has no registration. It rejects if the worker fails or its acknowledgement times out.
+
+#### `clearOffline`
+
+```ts
+function clearOffline(): Promise<void>;
+```
+
+Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker fails or times out, the page advances the stored generation and clears the registration's default offline caches itself. Use the default cache name when relying on this fallback. A browser storage error rejects the promise.
+
+The worker and the page-side clear share the state entry for the default cache. Its key is `new URL('__netjes-offline-state', registration.scope).href` in the `netjes-offline:${registration.scope}:state` cache, and its JSON contains `scope` and `generation`. The page advances that generation before deleting the caches so a worker request that started under the previous generation cannot restore a cleared page.
+
 ### Forms and server actions
 
 #### `Form`
@@ -7869,6 +7899,7 @@ The plugin returns a list of plugins: `@vitejs/plugin-react`, the Netjes plugin 
 netjes({
   appDir: 'app',
   basePath: '/docs',
+  serviceWorker: 'sw.ts',
   tailwind: true,
   query: { defaultOptions: { queries: { staleTime: 5 * 60_000 } } },
   test: true,
@@ -7880,6 +7911,7 @@ netjes({
 |---|---|---|---|
 | `appDir` | `string` | `'app'` | The folder of page files, relative to the Vite root. It must match `Netjes:AppDirectory` in the .NET app. |
 | `basePath` | `string` | none | The path the app is mounted under with `app.UsePathBase(...)`, such as `'/docs'`. Built asset URLs get it (Vite's `base`); links, forms, redirects and router calls get it from the server at runtime. It must match the base path in `Program.cs`. |
+| `serviceWorker` | `string` | none | The entry for the app's [service worker](#service-worker), relative to the Vite root. |
 | `tailwind` | `boolean` | `true` | Adds `@tailwindcss/vite`. Import Tailwind with `@import "tailwindcss";` in a stylesheet that a layout imports. With `false`, `tailwindcss` and `@tailwindcss/vite` need not be installed. |
 | `query` | `boolean \| { defaultOptions?: DefaultOptions }` | `true` | The built-in TanStack Query client, which loaders seed with `.WithQuery(key, data)`. `false` removes it, and TanStack Query with it, from the bundle. An object configures the client; its `defaultOptions` are merged over the Netjes defaults (`staleTime` of one minute, so seeded data is not fetched again at once). Under Vitest, unless `test` is `false`, the plugin hands the same `defaultOptions` to `createTestApp()`, which keeps all of them but `retryDelay` and the queries' `gcTime` ([Vitest defaults](#vitest-defaults)). |
 | `test` | `boolean` | `true` | Vitest defaults, below. `false` adds none. |
@@ -7970,6 +8002,12 @@ In development, when the .NET app renders a page of an installed page package th
 Both builds stop on a route handler in `appDir` or in a page package's folder of pages: a file named `route` plus one extension (`route.ts`, `route.js`; a test such as `route.test.ts` is not one), outside private folders (`_lib/`) and slots (`@modal/`). The error names the first in ordinal order, with the message the app stops with in development: route handlers are C# in Netjes, and an API is a minimal API endpoint (`app.MapGet`, `app.MapPost`; [What is not there](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#what-is-not-there)).
 
 `netjes build` runs both, after regenerating `generated/netjes.ts`, and `dotnet publish` runs `npm run build`, which the template defines as `vite build && vite build --ssr`.
+
+### Service worker
+
+Set `netjes({ serviceWorker: 'sw.ts' })` to compile the app's worker after the client build. Vite bundles the entry and its imports into one classic script at `dist/client/sw.js`. The fixed filename lets browsers check the same URL for updates across deploys. The worker can use `__NETJES_BUILD__`, a string with the first 12 hexadecimal digits of the client manifest's SHA-256 hash. To use it in TypeScript, add `declare const __NETJES_BUILD__: string;` to the worker source.
+
+Register the worker from browser code with [`registerServiceWorker()`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#registerserviceworker). For an app under `/docs`, the script URL is `/docs/sw.js` and its scope is `/docs/`. The dev server skips the worker build.
 
 ### Resolution and dependencies
 
@@ -8806,6 +8844,7 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0069 – A page keeps values with its history entry, and hears when Back shows it from memory](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0069-a-page-keeps-values-with-its-history-entry-and-hears-when-back-shows-it-from-memory.md): `useHistoryState` keeps values by name in `history.state`, carried over while the page stays on screen and set by a navigation's `historyState`, initial while hydrating; the router keeps the keys of others; `useHistoryRestore` calls back when Back or Forward shows a page from memory.
 - [0070 – A page can hold a navigation and ask, Back and Forward included](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0070-a-page-can-hold-a-navigation-and-ask-back-and-forward-included.md): `useNavigationGuard` asks before links, forms that navigate, the router's calls and the browser's Back and Forward; for Back and Forward the router keeps each entry's place in `history.state`, puts the entry back, then asks; `proceed()` always works, a newer navigation takes the place of one waiting, and what unloads the document goes through `beforeunload` alone.
 - [0071 – A navigation that fails keeps the page, and a redirect to no page loads a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md): a navigation, a refresh or a form post that gets no answer while the browser is online, or a server error that is no page, keeps the page and sets `useNavigation().error` (`kind`, `status`, `location`); `refresh()` does not reject; Back and Forward step back; an offline browser and a redirect `fetch` cannot follow load the document; the request a redirect leads to carries `X-Netjes-Redirected`, and where no page answers the URL the server says to load it as a document, so its endpoint runs once.
+- [0076 – Build service workers as a classic script](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0076-build-service-workers-as-a-classic-script.md). The Vite client build emits one unhashed worker with the client manifest's hash, and registration uses the app's base path.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -8816,6 +8855,14 @@ A decision that a newcomer would not guess, or that was chosen over a real alter
 All notable changes to Netjes are recorded here: the `netjes` npm package and the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages, which are released together under one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a new version can change the API; its entry says what to do.
 
 ## [Unreleased]
+
+### Added
+
+- `netjes({ serviceWorker: 'sw.ts' })` builds the app's worker as a classic script at `dist/client/sw.js`, with `__NETJES_BUILD__` set to the client build ID. Set the option and call `registerServiceWorker()` in the browser to install the worker under the app's base path. Use `await keepOffline(href)` to request a stored copy and `await clearOffline()` before signing out. A stored copy keeps its query timestamps on client navigation and hard reload. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#service-worker), [React API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#offline-pages).
+
+### Fixed
+
+- The page-side `clearOffline()` fallback advances the generation the worker reads, preventing pending writes from restoring cleared pages. In development, `clearOffline()` and `keepOffline()` use an existing registration for the app's scope. App code can keep calling the same helpers. [React API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#offline-pages).
 
 ## [0.0.5] - 2026-11-23
 

@@ -248,6 +248,8 @@ function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration 
 
 Call from browser code to register the worker from the [Vite build](vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
 
+`keepOffline()` and `clearOffline()` still use an existing registration for the app's scope in development.
+
 #### `keepOffline`
 
 ```ts
@@ -263,6 +265,8 @@ function clearOffline(): Promise<void>;
 ```
 
 Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker fails or times out, the page advances the stored generation and clears the registration's default offline caches itself. Use the default cache name when relying on this fallback. A browser storage error rejects the promise.
+
+The worker and the page-side clear share the state entry for the default cache. Its key is `new URL('__netjes-offline-state', registration.scope).href` in the `netjes-offline:${registration.scope}:state` cache, and its JSON contains `scope` and `generation`. The page advances that generation before deleting the caches so a worker request that started under the previous generation cannot restore a cleared page.
 
 ### Forms and server actions
 
