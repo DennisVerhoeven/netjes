@@ -86,6 +86,8 @@ const STORED_TIMING = 'netjes-stored';
 const UNKNOWN_SCOPE = 'unknown';
 /** A scope the worker can put in a cache name; any other value counts as `unknown`. */
 const SCOPE_VALUE = /^[A-Za-z0-9_-]{1,64}$/;
+/** What follows `netjes-offline:<registration scope>:pages:` in a page cache's name: `<scope>:<32 hex digits>`. */
+const PAGE_CACHE_REST = /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/;
 
 type PageKind = 'document' | 'payload';
 /** What handling a response did: stored it (in `cache`), opened a cache for its visitor, or nothing. */
@@ -141,9 +143,12 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   // stores and serves nothing, since it cannot know whose pages are there. Every listing sets it when it fails.
   let broken = false;
 
+  // A page cache by its whole name: the prefix, then a scope and an id and nothing else. A prefix alone would take the
+  // caches of a nested app whose path goes on with `:pages:` (`/docs/:pages:x/` under `/docs/`).
+  const isPageCache = (name: string) => name.startsWith(pagesPrefix) && PAGE_CACHE_REST.test(name.slice(pagesPrefix.length));
   const pageCaches = async () => {
     try {
-      return (await caches.keys()).filter((name) => name.startsWith(pagesPrefix));
+      return (await caches.keys()).filter(isPageCache);
     } catch (error) {
       broken = true;
       throw error;

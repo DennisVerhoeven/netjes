@@ -111,10 +111,13 @@ const payloadKey = (path: string) => `${ORIGIN}/__netjes-offline/payload?url=${e
 /** Every cache, reachable by name, that holds the document or the payload of `path`. */
 const storedIn = (path: string) => [...new Set([...storage.holding(documentKey(path)), ...storage.holding(payloadKey(path)), ...storage.holding(ORIGIN + path)])];
 
+/** Whether `name` is, as a whole, a page cache of the registration whose page caches start with `prefix`. */
+const isPageCache = (name: string, prefix = PAGES) => name.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/.test(name.slice(prefix.length));
+
 /** What `clearOffline()` does in the page: deletes the app's page caches by name until a listing shows none. */
 async function clearByThePage(prefix = PAGES) {
   for (;;) {
-    const names = (await storage.keys()).filter((name) => name.startsWith(prefix));
+    const names = (await storage.keys()).filter((name) => isPageCache(name, prefix));
     if (names.length === 0) return;
     await Promise.all(names.map((name) => storage.delete(name)));
   }
@@ -1371,6 +1374,29 @@ describe('registrations', () => {
     expect(pageCaches(`netjes-offline:${ORIGIN}/:pages:`)).toEqual([]);
     expect(pageCaches(`netjes-offline:${ORIGIN}/docs/:pages:`)).toEqual([]);
     expect(pageCaches(`netjes-offline:${ORIGIN}/docs/v2/:pages:`)).toHaveLength(1);
+  });
+
+  it('takes no cache of a nested app whose path begins as its page caches do', async () => {
+    const apps: OfflinePages[] = [];
+    for (const base of ['/docs', '/docs/:pages:x']) {
+      vi.stubGlobal('registration', { scope: `${ORIGIN}${base}/` });
+      servePage(`${base}/page`);
+      const worker = await start({ basePath: base, fallback: undefined });
+      await open(worker, `${base}/page`);
+      apps.push(worker);
+    }
+    const [parent, nested] = apps as [OfflinePages, OfflinePages];
+    const nestedCaches = () => [...storage.caches.keys()].filter((name) => name.startsWith(`netjes-offline:${ORIGIN}/docs/:pages:x/:`));
+    const before = nestedCaches();
+    expect(before).toEqual(expect.arrayContaining([`netjes-offline:${ORIGIN}/docs/:pages:x/:assets`, expect.stringMatching(/\/docs\/:pages:x\/:pages:anon:[0-9a-f]{32}$/)]));
+
+    network.state = 'down';
+    expect((await open(parent, '/docs/page')).text).toContain('<h1>/docs/page for anon</h1>');
+    await parent.clear();
+    await clearByThePage(`netjes-offline:${ORIGIN}/docs/:pages:`);
+    expect(nestedCaches()).toEqual(before);
+    expect((await open(parent, '/docs/page')).response.type).toBe('error');
+    expect((await open(nested, '/docs/:pages:x/page')).text).toContain('<h1>/docs/:pages:x/page for anon</h1>');
   });
 });
 
