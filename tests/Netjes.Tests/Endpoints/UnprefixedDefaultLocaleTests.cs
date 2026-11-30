@@ -711,32 +711,40 @@ public class UnprefixedDefaultLocaleTests
         Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)prefixed["page"]);
     }
 
-    public static TheoryData<string, string[], bool, string> ShortCircuitEndpointsAPreflightMayReach => new()
+    public static TheoryData<string, string[], bool, string?> ShortCircuitEndpointsAPreflightMayReach => new()
     {
         // Routing gives a CORS preflight to an endpoint that takes preflights for the method it asks about, in any case.
         { "for GET, taking preflights", [HttpMethods.Get], true, "GET" },
         { "for GET, taking preflights, asked in mixed case", [HttpMethods.Get], true, "gEt" },
         // Where nothing for the path takes preflights, routing treats a preflight as a plain OPTIONS.
         { "for OPTIONS, taking none", [HttpMethods.Options], false, "GET" },
+        // An OPTIONS with Origin that asks about no method, or an empty one, is no preflight: routing treats it as a plain OPTIONS.
+        { "for OPTIONS, taking preflights, asked about no method", [HttpMethods.Delete, HttpMethods.Options], true, null },
+        { "for OPTIONS, taking preflights, asked about an empty method", [HttpMethods.Delete, HttpMethods.Options], true, "" },
     };
 
     [Theory]
     [MemberData(nameof(ShortCircuitEndpointsAPreflightMayReach))]
     public async Task AShortCircuitEndpointAPreflightMayReach_IsNeverRunToAskWhereAPreflightGoes(
-        string name, string[] methods, bool takesPreflights, string asked)
+        string name, string[] methods, bool takesPreflights, string? asked)
     {
         var runs = 0;
+        // Through Kestrel: the test server drops a header with an empty value.
         await using var app = await StartAsync(
             files: ["app/[lang]/reports/page.tsx"],
+            kestrel: true,
             map: a => a.Map("/en/reports", (HttpContext http) =>
             {
                 runs++;
                 return Handled(http);
             }).WithMetadata(new HttpMethodMetadata(methods, acceptCorsPreflight: takesPreflights)).ShortCircuit());
+        string[] headers = asked is null
+            ? ["Origin: https://app.example"]
+            : ["Origin: https://app.example", $"Access-Control-Request-Method: {asked}"];
 
-        await app.Client.SendAsync(Options("/reports", origin: true, asked), Ct);
+        await RawRequests.SendAsync(app, "OPTIONS", "/reports", headers);
         var askedRuns = runs;
-        await app.Client.SendAsync(Options("/en/reports", origin: true, asked), Ct);
+        await RawRequests.SendAsync(app, "OPTIONS", "/en/reports", headers);
 
         Assert.True(askedRuns == 0, $"{name}: run {askedRuns} times to ask where /reports goes");
         Assert.True(runs == 1, $"{name}: the preflight for /en/reports did not reach it");
