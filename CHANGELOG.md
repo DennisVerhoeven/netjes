@@ -6,11 +6,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Added
 
-- `netjes({ serviceWorker: 'sw.ts' })` builds the app's worker as a classic script at `dist/client/sw.js`, with `__NETJES_BUILD__` set to the client build ID. Set the option and call `registerServiceWorker()` in the browser to install the worker under the app's base path. Use `await keepOffline(href)` to request a stored copy and `await clearOffline()` before signing out. A stored copy keeps its query timestamps on client navigation and hard reload. [Vite plugin](docs/reference/vite-plugin.md#service-worker), [React API](docs/reference/react-api.md#offline-pages).
-
-### Fixed
-
-- The page-side `clearOffline()` fallback clears page caches published for the app's registration, including workers with a custom `cacheName`. It updates the generation under the worker's Web Lock when available and preserves public asset and shell caches. In development, `clearOffline()` and `keepOffline()` use an existing registration for the app's scope. App code can keep calling the same helpers. [React API](docs/reference/react-api.md#offline-pages).
+- `netjes({ serviceWorker: 'sw.ts' })` builds the app's worker as a classic script at `dist/client/sw.js`, with `__NETJES_BUILD__` set to the client build ID. Set the option and call `registerServiceWorker()` in the browser to install the worker under the app's base path. Use `await keepOffline(href)` to request a stored copy. On a shared device, sign the visitor out, then `await clearOffline()`, which deletes the app's stored pages by their cache names in the page, without the worker. A stored copy keeps its query timestamps on client navigation and hard reload. [Vite plugin](docs/reference/vite-plugin.md#service-worker), [React API](docs/reference/react-api.md#offline-pages).
 
 ## [0.0.5] - 2026-11-23
 

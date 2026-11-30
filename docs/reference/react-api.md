@@ -248,7 +248,7 @@ function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration 
 
 Call from browser code to register the worker from the [Vite build](vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
 
-`keepOffline()` and `clearOffline()` still use an existing registration for the app's scope in development.
+`keepOffline()` still uses an existing registration for the app's scope in development.
 
 #### `keepOffline`
 
@@ -264,11 +264,11 @@ Ask the app's active worker to fetch and store one or more pages. Pass URLs as y
 function clearOffline(): Promise<void>;
 ```
 
-Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker replies `netjes:failed` or times out, the page clears the stored pages itself. A browser storage error rejects the promise.
+Deletes the app's stored pages from the page itself. It deletes, with `caches.delete`, every cache whose name starts with `netjes-offline:<scope>:pages:`, where `<scope>` is the absolute URL of the base path with a trailing `/` (`https://example.com/docs/`), the scope `registerServiceWorker()` registers the worker under. Then it lists the caches again and deletes any that appeared meanwhile, until a listing shows none, and resolves. The worker keeps one such cache per visitor, so this deletes every visitor's pages. It keeps the fallback page and the built assets (`:shell` and `:assets`), the caches of an app under another base path on the same origin, and any other cache.
 
-The page checks every cache whose name ends in `:state` for the entry at `new URL('__netjes-offline-state', registration.scope).href`. When Web Locks are available, it takes the lock named after each state cache before reading the entry and holds it through the clear. For every matching entry, the page writes a new generation and marks the entry as dropping, then deletes the document and payload caches listed in it. Public asset and shell caches stay available.
+It sends the worker no message, needs no registration and no Web Locks, and works in development too. Without Cache Storage it resolves at once. A listing or a delete that throws rejects the promise.
 
-After the deletes succeed, the page marks the clear complete. If a delete fails, the dropping marker stays in place so the worker can finish the clear. Apps using a custom `cacheName` use the same `clearOffline()` call.
+On a device people share, sign the visitor out first, then `await clearOffline()`: once it resolves, nothing of that visitor is stored, and no answer that was on its way is stored afterwards. A page the server still answers for the signed-in visitor after a clear is stored again, until a page for the next visitor arrives. A sign-out by a form post, where the page's code stops, calls `clearOffline()` before posting, and leaves the rest to the next page, which the server renders for the signed-out visitor.
 
 ### Forms and server actions
 
