@@ -60,6 +60,10 @@
       "types": "./dist/zod.d.ts",
       "default": "./dist/zod.js"
     },
+    "./service-worker": {
+      "types": "./dist/service-worker.d.ts",
+      "default": "./dist/service-worker.js"
+    },
     "./client-entry": {
       "types": "./dist/client-entry.d.ts",
       "default": "./dist/client-entry.js"
@@ -88,10 +92,10 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.service-worker.json",
     "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-src.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-src.json && tsc -p tsconfig.service-worker.json --noEmit && tsc -p test/fixtures/service-worker/tsconfig.json"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.1.2"

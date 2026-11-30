@@ -12,6 +12,7 @@ This is the reference for the npm package `netjes`: every export of every entry 
 | [`netjes/testing/setup`](#netjestestingsetup) | A Vitest setup file that unmounts what each test rendered |
 | [`netjes/testing/vitest`](#netjestestingvitest) | A Vitest setup file for fake timers and the app's query defaults |
 | [`netjes/vitals`](#netjesvitals) | Core Web Vitals: `useReportWebVitals()` and `<WebVitals />` |
+| [`netjes/service-worker`](#netjesservice-worker) | `offlinePages()`, offline pages for the app's own service worker |
 | [`netjes/vite`](#netjesvite) | The `netjes()` Vite plugin |
 | [`netjes/client-entry`, `netjes/server-entry`, `netjes/sidecar`](#internal-entry-points) | Used by the plugin and the .NET app, not by app code |
 
@@ -827,6 +828,42 @@ function WebVitals(): null;
 ```
 
 Sends the page load's Core Web Vitals to the server with `navigator.sendBeacon`, which records them as `netjes.web_vitals.*` histograms when `NetjesOptions.CollectWebVitals` is on; without it, it sends nothing. Each measurement is sent once, even when the component unmounts and mounts again. Render it once, in the root layout. See [Deployment](../guides/deployment.md).
+
+## `netjes/service-worker`
+
+Offline pages for the app's own service worker: a module with no dependencies and no framework code, for a worker type-checked with the `WebWorker` library. The main entry never imports it. How it works, what it stores and for whom are in [Offline pages](../guides/offline.md).
+
+#### `offlinePages`
+
+```ts
+function offlinePages(options?: OfflinePagesOptions): OfflinePages;
+
+type OfflinePagesOptions = {
+  fallback?: string;        // a page for a page load with no stored copy while offline, from the app's root: '/offline'
+  networkTimeout?: number;  // milliseconds before a stored copy is shown; default 3000, 0 waits for the network
+  basePath?: string;        // the app's base path, as netjes({ basePath }) sets it; default ''
+};
+
+type OfflinePages = {
+  install(event: OfflineExtendableEvent): void;
+  activate(event: OfflineExtendableEvent): void;
+  handle(event: OfflineFetchEvent): boolean;
+  message(event: OfflineMessageEvent): boolean;
+  keep(urls: string | readonly string[]): Promise<void>;
+  clear(): Promise<void>;
+};
+```
+
+Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; ... })`, and the same for `install`, `activate` and `message`. The event types (`OfflineExtendableEvent`, `OfflineFetchEvent`, `OfflineMessageEvent`) are the parts of the browser's `ExtendableEvent`, `FetchEvent` and `ExtendableMessageEvent` it uses, so the browser's events fit them.
+
+- `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
+- `activate` drops the assets no stored page and not the fallback lists.
+- `handle` answers page loads, the client router's payload requests and the files under `/assets/` named as Vite names its built files (with their content hash, without a query; the worker goes by the name alone), same-origin `GET`s below the base path, and returns `true`. A page goes network first, then the stored copy, then the fallback for a page load, then a network error; a built asset comes from the cache first, then the network, without cookies. It stores what the server marked with `X-Netjes-Offline: 1` in one cache per visitor, named `netjes-offline:<registration scope>:pages:<X-Netjes-Offline-Scope>:<random id>`, only into the cache that existed, alone, when the request began; a page for another visitor deletes every page cache first. A marked page whose visitor had no cache as its request began is not stored; when that answer is otherwise storable (a marked 200, not reached through a redirect) and its body was received in full, and its visitor has a cache once it arrives (the first after a change, or one still on its way when another page opened the cache), the worker makes one more request for the page in the background; an answer whose body failed, or that is not storable, gets none. That request is an ordinary one: its answer is stored only when it is a marked 200 with a complete body and its visitor's cache existed, alone, as the request began and was not deleted on its way, and it is never asked for again. A visitor whose cache existed as the original request began (even one deleted on the way by a clear) gets no second request. Its steps on the page caches run one at a time under a Web Lock, network requests outside it. A page cache is known by its whole name, so a nested app's caches are never taken for its own. Without Web Locks it stores and serves no pages. Anything else, event streams included, it leaves alone and returns `false`.
+- `message` handles `{ type: 'netjes:keep', urls }`, the message `keepOffline()` sends, and answers on `event.ports[0]` with `{ type: 'netjes:done' }` once the pages are stored or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored, or the pages did not all land in one visitor's cache that is still the only one at the end (the visitor changed or the pages were cleared meanwhile).
+- `clear()` deletes every page cache, not the fallback and not the assets. The client's `clearOffline()` does the same from the page, by name, without the worker.
+
+What the worker promises, and what it leaves to the app, are in [Offline pages](../guides/offline.md#what-it-promises).
 
 ## `netjes/vite`
 

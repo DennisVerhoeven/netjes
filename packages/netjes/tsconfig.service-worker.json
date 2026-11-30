@@ -1,0 +1,12 @@
+{
+  // Builds src/service-worker.ts (netjes/service-worker) into dist/ under the globals a service worker has: the
+  // WebWorker library, without the DOM's or Node's, so the module cannot reach for `document`, `window` or `process`.
+  // tsconfig.build.json leaves the file out; `npm run build` runs both.
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src/service-worker.ts"],
+  "exclude": []
+}
