@@ -489,7 +489,7 @@ describe('viewport', () => {
         manifest: '/app.webmanifest',
         appleWebApp: {
           capable: true,
-          title: 'Recipes',
+          title: 'Field notes',
           statusBarStyle: 'black-translucent',
           startupImage: ['/startup.png', { url: '/startup-768.png', media: '(device-width: 768px)' }],
         },
@@ -498,7 +498,7 @@ describe('viewport', () => {
 
     expect(html).toContain('<link rel="manifest" href="/app.webmanifest"/>');
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"/>');
-    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Recipes"/>');
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Field notes"/>');
     expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>');
     expect(html).toContain('<link rel="apple-touch-startup-image" href="/startup.png"/>');
     expect(html).toContain('<link rel="apple-touch-startup-image" href="/startup-768.png" media="(device-width: 768px)"/>');

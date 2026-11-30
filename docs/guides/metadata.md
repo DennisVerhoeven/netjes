@@ -115,8 +115,8 @@ An installable web app needs `manifest.webmanifest`, an `icon.svg` or PNG icons,
 ```tsx
 // app/layout.tsx
 export const metadata: Metadata = {
-  title: { default: 'Recipes', template: '%s · Recipes' },
-  appleWebApp: { capable: true, title: 'Recipes', statusBarStyle: 'black-translucent' },
+  title: { default: 'Field notes', template: '%s · Field notes' },
+  appleWebApp: { capable: true, title: 'Field notes', statusBarStyle: 'black-translucent' },
 };
 export const viewport: Viewport = { themeColor: '#b4441f' };
 ```
