@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Netjes.Rendering;
 
@@ -28,8 +30,9 @@ internal static class LocaleNegotiation
     public static string Negotiate(HttpContext http, NetjesLocalizationOptions options)
     {
         var supported = options.SupportedCultures;
+        // The cookie holds a choice the app wrote, a supported culture's name: nothing else in it is followed.
         if (options.LocaleCookie is { Length: > 0 } name && http.Request.Cookies[name] is { Length: > 0 } chosen
-            && Match(supported, chosen) is { } fromCookie)
+            && supported.FirstOrDefault(culture => string.Equals(culture, chosen, StringComparison.OrdinalIgnoreCase)) is { } fromCookie)
         {
             return fromCookie;
         }
@@ -51,11 +54,13 @@ internal static class LocaleNegotiation
         }
     }
 
-    /// <summary>The supported culture a name asks for: the same name in any case, else its language (<c>nl-BE</c> asks for <c>nl</c>).</summary>
+    /// <summary>
+    /// The supported culture a name asks for: the same name in any case, else its language (<c>nl-BE</c> asks for
+    /// <c>nl</c>). The same name wins over a language that comes first in the list.
+    /// </summary>
     private static string? Match(string[] supported, string name) =>
-        supported.FirstOrDefault(culture =>
-            string.Equals(culture, name, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(culture, name.Split('-')[0], StringComparison.OrdinalIgnoreCase));
+        supported.FirstOrDefault(culture => string.Equals(culture, name, StringComparison.OrdinalIgnoreCase))
+        ?? supported.FirstOrDefault(culture => string.Equals(culture, name.Split('-')[0], StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
@@ -88,7 +93,14 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     {
         if (http.Features.Get<UnprefixedLocaleFeature>() is { } rewritten)
         {
-            return rewritten.Restored ? next(http) : RestoreAsync(http, rewritten, next);
+            if (!rewritten.Restored)
+            {
+                return RestoreAsync(http, rewritten, next);
+            }
+
+            // Routing ran again after the request went on: something ran the pipeline again for another path (a status
+            // code page, an exception handler). That path is decided anew.
+            http.Features.Set<UnprefixedLocaleFeature>(null);
         }
 
         var path = http.Request.Path.HasValue ? http.Request.Path.Value! : "/";
@@ -98,7 +110,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             return next(http);
         }
 
-        var locale = options.SupportedCultures.FirstOrDefault(c => string.Equals(c, first, StringComparison.OrdinalIgnoreCase));
+        var locale = Locale(first);
         return options.PrefixDefaultLocale
             ? PrefixedAsync(http, next, path, locale)
             : UnprefixedAsync(http, next, path, first, locale);
@@ -132,8 +144,11 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
                 && LocalizedPageMatcher.StartsWithLocale(endpoint.RoutePattern, options.RouteParameter))
             {
                 var rest = path[(1 + first.Length)..];
-                var location = SafeLocation.Escape(http.Request.PathBase.Value + (rest.Length == 0 ? "/" : rest)) + http.Request.QueryString.Value;
-                if (SafeLocation.StaysOnTheSite(location))
+                rest = rest.Length == 0 ? "/" : rest;
+                var location = SafeLocation.Escape(http.Request.PathBase.Value + rest) + http.Request.QueryString.Value;
+                // Only where the URL without the prefix leads back to this page: not when it starts with a locale
+                // (/en/nl, the page for the slug "nl", is not /nl, the Dutch home), nor when another endpoint takes it.
+                if (SafeLocation.StaysOnTheSite(location) && !IsLocale(FirstSegment(rest)) && !matcher.IsTakenByAnother(rest))
                 {
                     return Renderer(http).RedirectToAsync(http, location, permanent: true);
                 }
@@ -192,6 +207,12 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         _ => true,
     };
 
+    /// <summary>The supported culture a segment names, in any case, as configured.</summary>
+    private string? Locale(string segment) =>
+        options.SupportedCultures.FirstOrDefault(c => string.Equals(c, segment, StringComparison.OrdinalIgnoreCase));
+
+    private bool IsLocale(string segment) => Locale(segment) is not null;
+
     private static string WithLocale(string culture, string path) => path == "/" ? "/" + culture : "/" + culture + path;
 
     private static string? LocationWithLocale(HttpContext http, string culture, string path)
@@ -217,4 +238,43 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         || http.Features.Get<IExceptionHandlerFeature>() is not null;
 
     private static PageRenderer Renderer(HttpContext http) => http.RequestServices.GetRequiredService<PageRenderer>();
+}
+
+/// <summary>
+/// Without the default locale's prefix, a localized page answers its URL without the locale too, unless a page outside
+/// the locale parameter has that URL: routing gives it to that page. Startup refuses such a pair, once every page is
+/// mapped, a page package's mounted ones included (<c>MapPagePackage</c> runs after <c>UseNetjes</c>).
+/// </summary>
+internal sealed class UnprefixedLocaleCheck(IRouteTableProvider routes, IOptions<NetjesLocalizationOptions> options) : IHostedLifecycleService
+{
+    public Task StartingAsync(CancellationToken cancellationToken)
+    {
+        if (options.Value is not { PrefixDefaultLocale: false } localization)
+        {
+            return Task.CompletedTask;
+        }
+
+        var collisions = RouteDiagnostics.UnprefixedCollisions(routes.Current, localization.RouteParameter)
+            .Select(c => $"{c.Page.File} answers {c.Page.Pattern}, where {c.Localized.File} renders the default locale")
+            .ToList();
+        if (collisions.Count > 0)
+        {
+            throw new RouteConflictException(
+                "With NetjesLocalizationOptions.PrefixDefaultLocale = false, a localized page answers its URL without the locale, " +
+                $"and a page outside the locale folder takes it: {string.Join("; ", collisions)}. " +
+                "Move or rename one of each pair, or keep the default locale's prefix (PrefixDefaultLocale = true).");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

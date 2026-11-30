@@ -1293,9 +1293,22 @@ internal sealed class PageRenderer(
         }
 
         var result = new JsonObject();
+        var unprefixed = http.Features.Get<UnprefixedLocaleFeature>() is not null
+            ? http.RequestServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.RouteParameter
+            : null;
         foreach (var mounted in mounts)
         {
-            result[mounted.Name] = mounted.Mount.Prefix.Url(http.Request.RouteValues, out _);
+            var url = mounted.Mount.Prefix.Url(http.Request.RouteValues, out _);
+            // On a URL without the default locale, a mount below the locale is at its URL without it too.
+            if (unprefixed is not null && url is not null && mounted.Mount.Prefix.Parameters is [var first, ..]
+                && string.Equals(first, unprefixed, StringComparison.OrdinalIgnoreCase)
+                && mounted.Mount.Prefix.Pattern.StartsWith("/[" + first + "]", StringComparison.OrdinalIgnoreCase))
+            {
+                var below = url.IndexOf('/', 1);
+                url = below < 0 ? "/" : url[below..];
+            }
+
+            result[mounted.Name] = url;
         }
 
         return result;

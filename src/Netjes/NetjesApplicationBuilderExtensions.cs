@@ -131,33 +131,7 @@ public static class NetjesApplicationBuilderExtensions
             app.Use(new OtherSpellings(context).InvokeAsync);
         }
 
-        ThrowIfAPageTakesAnUnprefixedUrl(app.ApplicationServices);
         return app;
-    }
-
-    /// <summary>
-    /// Without the default locale's prefix, a localized page answers its URL without the locale too, unless a page
-    /// outside the locale parameter has that URL: routing gives it to that page, so startup refuses the pair.
-    /// </summary>
-    private static void ThrowIfAPageTakesAnUnprefixedUrl(IServiceProvider services)
-    {
-        if (services.GetService<LocalizationMarker>() is null
-            || services.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value is not { PrefixDefaultLocale: false } options)
-        {
-            return;
-        }
-
-        var table = services.GetRequiredService<IRouteTableProvider>().Current;
-        var collisions = RouteDiagnostics.UnprefixedCollisions(table, options.RouteParameter)
-            .Select(c => $"{c.Page.File} answers {c.Page.Pattern}, where {c.Localized.File} renders the default locale")
-            .ToList();
-        if (collisions.Count > 0)
-        {
-            throw new RouteConflictException(
-                $"With NetjesLocalizationOptions.PrefixDefaultLocale = false, a localized page answers its URL without the locale, " +
-                $"and a page outside the locale folder takes it: {string.Join("; ", collisions)}. " +
-                "Move or rename one of each pair, or keep the default locale's prefix (PrefixDefaultLocale = true).");
-        }
     }
 
     /// <summary>

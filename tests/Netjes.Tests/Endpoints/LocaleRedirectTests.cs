@@ -68,7 +68,7 @@ public class LocaleRedirectTests
     {
         await using var app = await StartAsync();
 
-        var about = await SendAsync(app, "/about");
+        var about = await SendAsync(app, "/about", acceptLanguage: "nl-BE");
         var slug = await SendAsync(app, "/docs/start", acceptLanguage: "de-DE,de;q=0.9");
 
         Assert.Equal(HttpStatusCode.TemporaryRedirect, about.StatusCode);
@@ -129,11 +129,13 @@ public class LocaleRedirectTests
     [Fact]
     public async Task TheAppsOwnEndpoints_AreLeftAlone()
     {
-        await using var app = await StartAsync();
+        // A localized catch-all answers /nl/api/ping too.
+        await using var app = await StartAsync(files: [.. Pages, "app/[lang]/[...rest]/page.tsx"]);
 
         var get = await SendAsync(app, "/api/ping");
         var post = await SendAsync(app, "/api/ping", method: HttpMethod.Post);
 
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         Assert.Equal("pong", await get.Content.ReadAsStringAsync(Ct));
         Assert.Equal("posted", await post.Content.ReadAsStringAsync(Ct));
     }
@@ -211,7 +213,8 @@ public class LocaleRedirectTests
     [Fact]
     public async Task ALocaleInAnotherCase_IsNormalised_NotRedirected()
     {
-        await using var app = await StartAsync();
+        // A localized catch-all answers /en/NL/about too.
+        await using var app = await StartAsync(files: [.. Pages, "app/[lang]/[...rest]/page.tsx"]);
 
         var response = await SendAsync(app, "/NL/about", acceptLanguage: "en", data: true);
         var payload = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!;
@@ -244,27 +247,101 @@ public class LocaleRedirectTests
         ];
         foreach (var target in targets)
         {
-            var answer = await RawRequests.SendAsync(app, "GET", target, "Accept-Language: nl");
-
-            RawRequests.AssertStaysOnTheSite(target, answer);
-            if (answer.Location is { } location)
+            // A document's Location, and the location of a client navigation's redirect payload.
+            foreach (var headers in new[] { new[] { "Accept-Language: nl" }, ["Accept-Language: nl", $"{NetjesHeaders.Data}: 1"] })
             {
-                Assert.StartsWith("/nl/", location);
+                var answer = await RawRequests.SendAsync(app, "GET", target, headers);
+
+                RawRequests.AssertStaysOnTheSite(target, answer);
+                if (answer.Location is { } location)
+                {
+                    Assert.StartsWith("/nl/", location);
+                }
             }
         }
 
-        // A base path from a header the app trusts from anyone, as X-Forwarded-Prefix is without known proxies.
+        // A base path from a header the app trusts from anyone, as X-Forwarded-Prefix is without known proxies: on a
+        // path the middleware redirects, and on the root, which MapLocaleRedirect's endpoint answers.
         foreach (var prefix in new[] { "//evil.example", "/\\evil.example", "/%5Cevil.example" })
         {
-            var answer = await RawRequests.SendAsync(app, "GET", "/about", "Accept-Language: nl", $"X-Prefix: {prefix}");
+            foreach (var target in new[] { "/about", "/" })
+            {
+                foreach (var headers in new[] { new[] { "Accept-Language: nl", $"X-Prefix: {prefix}" }, ["Accept-Language: nl", $"X-Prefix: {prefix}", $"{NetjesHeaders.Data}: 1"] })
+                {
+                    var answer = await RawRequests.SendAsync(app, "GET", target, headers);
 
-            RawRequests.AssertStaysOnTheSite(prefix, answer);
+                    RawRequests.AssertStaysOnTheSite(prefix + target, answer);
+                }
+            }
         }
 
-        // The control: a plain URL is redirected over the same connection kind.
+        // The controls: a plain URL, and the root, are redirected over the same connection kind, in both forms.
         var plain = await RawRequests.SendAsync(app, "GET", "/about", "Accept-Language: nl");
         Assert.Equal(307, plain.Status);
         Assert.Equal("/nl/about", plain.Location);
+        Assert.Equal("/nl/about", (await RawRequests.SendAsync(app, "GET", "/about", "Accept-Language: nl", $"{NetjesHeaders.Data}: 1")).Location);
+        Assert.Equal("/nl", (await RawRequests.SendAsync(app, "GET", "/", "Accept-Language: nl", $"{NetjesHeaders.Data}: 1")).Location);
+    }
+
+    [Fact]
+    public async Task TheRoot_KeepsTheQuery_AndAClientNavigationGetsTheRedirectPayload()
+    {
+        await using var app = await StartAsync(pathBase: "/base");
+
+        var document = await SendAsync(app, "/base/?tab=team");
+        var data = await SendAsync(app, "/base/?tab=team", data: true);
+        var payload = JsonNode.Parse(await data.Content.ReadAsStringAsync(Ct))!;
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, document.StatusCode);
+        Assert.Equal("/base/nl?tab=team", document.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, data.StatusCode);
+        Assert.Equal("redirect", (string?)payload["kind"]);
+        Assert.Equal("/base/nl?tab=team", (string?)payload["location"]);
+        Assert.Contains("Accept-Language", data.Headers.Vary);
+    }
+
+    [Theory]
+    [InlineData("nl-BE", "/nl-BE/about")]
+    [InlineData("nl", "/nl/about")]
+    [InlineData("nl-NL", "/nl/about")]
+    public async Task AnExactCulture_WinsOverItsLanguage_WhereverItIsListed(string acceptLanguage, string location)
+    {
+        await using var app = await TestApp.StartAsync(
+            Pages,
+            services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl", "nl-BE"]),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapLocaleRedirect());
+
+        var response = await SendAsync(app, "/about", acceptLanguage: acceptLanguage);
+
+        Assert.Equal(location, response.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task TheCookie_IsFollowedOnlyWhenItNamesASupportedCulture()
+    {
+        await using var app = await StartAsync(cookie: "locale");
+
+        // nl-BE is not supported: the cookie is no choice, and Accept-Language decides.
+        var regional = await SendAsync(app, "/about", acceptLanguage: "en", cookie: "locale=nl-BE");
+        var cased = await SendAsync(app, "/about", acceptLanguage: "en", cookie: "locale=NL");
+
+        Assert.Equal("/en/about", regional.Headers.Location?.OriginalString);
+        Assert.Equal("/nl/about", cased.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task APathAPagesConstraintRefuses_IsNotRedirected()
+    {
+        // A catch-all takes at least one segment: /en/docs is a 404, so /docs is one too.
+        await using var app = await StartAsync(files: ["app/[lang]/docs/[...rest]/page.tsx"]);
+
+        var bare = await SendAsync(app, "/docs");
+        var below = await SendAsync(app, "/docs/start");
+
+        Assert.Equal(HttpStatusCode.NotFound, bare.StatusCode);
+        Assert.Null(bare.Headers.Location);
+        Assert.Equal("/nl/docs/start", below.Headers.Location?.OriginalString);
     }
 
     internal static void TrustsAPrefixHeader(WebApplication app) =>

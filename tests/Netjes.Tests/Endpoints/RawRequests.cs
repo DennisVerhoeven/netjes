@@ -4,9 +4,35 @@ using System.Text;
 namespace Netjes.Tests.Endpoints;
 
 /// <summary>The status and headers of an answer to a request sent with <see cref="RawRequests.SendAsync"/>.</summary>
-internal sealed record RawAnswer(int Status, IReadOnlyDictionary<string, string> Headers)
+internal sealed record RawAnswer(int Status, IReadOnlyDictionary<string, string> Headers, string Body)
 {
-    public string? Location => Headers.GetValueOrDefault("Location");
+    /// <summary>The <c>Location</c> header, or a redirect payload's location, which the client router follows.</summary>
+    public string? Location => Headers.GetValueOrDefault("Location") ?? PayloadLocation;
+
+    private string? PayloadLocation
+    {
+        get
+        {
+            // Chunked or not, the payload is the one JSON object in the body.
+            var start = Body.IndexOf('{');
+            var end = Body.LastIndexOf('}');
+            if (start < 0 || end < start)
+            {
+                return null;
+            }
+
+            try
+            {
+                var payload = System.Text.Json.Nodes.JsonNode.Parse(Body[start..(end + 1)]);
+                return (string?)payload?["kind"] == "redirect" ? (string?)payload["location"] : null;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // A document, not a payload.
+                return null;
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -31,16 +57,19 @@ internal static class RawRequests
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head.Append("\r\n").ToString()), ct);
         using var reader = new StreamReader(stream, Encoding.ASCII);
         var text = await reader.ReadToEndAsync(ct);
-        var lines = text[..text.IndexOf("\r\n\r\n", StringComparison.Ordinal)].Split("\r\n");
+        var headEnd = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        var lines = text[..headEnd].Split("\r\n");
         // A header sent on several lines, such as Vary, is one value.
         return new RawAnswer(
             int.Parse(lines[0].Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture),
             lines.Skip(1).Select(line => line.Split(':', 2)).GroupBy(h => h[0], StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(h => h[1].Trim())), StringComparer.OrdinalIgnoreCase));
+                .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(h => h[1].Trim())), StringComparer.OrdinalIgnoreCase),
+            text[(headEnd + 4)..]);
     }
 
     /// <summary>
-    /// The answer is no redirect, or one to a path on this site: as sent, and as a client that decodes it would read it.
+    /// The answer is no redirect, or one to a path on this site, by its header or its payload: as sent, and as a client
+    /// that decodes it would read it.
     /// </summary>
     public static void AssertStaysOnTheSite(string sent, RawAnswer answer)
     {

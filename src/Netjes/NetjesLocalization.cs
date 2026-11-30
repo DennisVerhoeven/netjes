@@ -77,6 +77,7 @@ namespace Microsoft.Extensions.DependencyInjection
 
             services.AddSingleton<LocalizationMarker>();
             services.AddSingleton<LocalizedPageMatcher>();
+            services.AddHostedService<UnprefixedLocaleCheck>();
             services.AddOptions<RequestLocalizationOptions>().Configure<IOptions<NetjesLocalizationOptions>>((localization, netjes) =>
             {
                 var cultures = netjes.Value.SupportedCultures.Select(c => new CultureInfo(c)).ToList();
@@ -146,12 +147,12 @@ namespace Microsoft.AspNetCore.Builder
         }
 
         /// <summary>
-        /// Sends visitors to their locale where the URL names none. Their locale is the culture in the cookie
-        /// <see cref="NetjesLocalizationOptions.LocaleCookie"/> names, when it is set and supported, else the best
-        /// supported one for the browser's Accept-Language (an <c>nl-BE</c> browser gets <c>nl</c>), else the default.
+        /// Sends visitors to their locale where the URL names none. Their locale is the supported culture the cookie
+        /// <see cref="NetjesLocalizationOptions.LocaleCookie"/> names holds, else the best supported one for the
+        /// browser's Accept-Language (an <c>nl-BE</c> browser gets <c>nl-BE</c>, else <c>nl</c>), else the default.
         /// With <see cref="NetjesLocalizationOptions.PrefixDefaultLocale"/> (the default), it answers GET and HEAD for
-        /// <c>/</c> with a 307 to the locale, e.g. <c>/nl</c>, and every other GET or HEAD without a locale and without a
-        /// file extension that a localized page answers once the locale is in front (<c>/about</c> for
+        /// <c>/</c> with a 307 to the locale, e.g. <c>/nl</c>, and every other GET or HEAD without a locale and without
+        /// a file extension that a localized page answers once the locale is in front (<c>/about</c> for
         /// <c>app/[lang]/about/page.tsx</c>) with a 307 there, query string kept; a client navigation gets a redirect
         /// payload. Without the default prefix, it maps nothing at <c>/</c>, which is the default culture's home: a URL
         /// without a locale renders in the default culture, unless the visitor's locale is another, which gets a 307 to
@@ -178,7 +179,16 @@ namespace Microsoft.AspNetCore.Builder
             {
                 var preferred = LocaleNegotiation.Negotiate(http, options.Value);
                 LocaleNegotiation.Vary(http, options.Value);
-                return Results.Redirect($"{http.Request.PathBase}/{preferred}", permanent: false, preserveMethod: true);
+                // As every locale redirect: the query string kept, a client navigation answered with a redirect payload,
+                // and nothing sent that could lead off the site (a base path from a header, say).
+                var location = SafeLocation.Escape($"{http.Request.PathBase.Value}/{preferred}") + http.Request.QueryString.Value;
+                if (!SafeLocation.StaysOnTheSite(location))
+                {
+                    http.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return Task.CompletedTask;
+                }
+
+                return http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, location, permanent: false);
             }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance);
         }
 

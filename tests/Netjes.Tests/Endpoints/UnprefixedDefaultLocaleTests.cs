@@ -487,9 +487,9 @@ public class UnprefixedDefaultLocaleTests
             // The permanent redirect, which drops the default culture's prefix, and the 307 to another culture.
             foreach (var (target, language) in new[] { ("/en" + rest, "en"), ("/EN" + rest, "en"), (rest, "nl") })
             {
-                var answer = await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}");
-
-                RawRequests.AssertStaysOnTheSite(target, answer);
+                // A document's Location, and the location of a client navigation's redirect payload.
+                RawRequests.AssertStaysOnTheSite(target, await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}"));
+                RawRequests.AssertStaysOnTheSite(target, await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}", $"{NetjesHeaders.Data}: 1"));
             }
         }
 
@@ -497,16 +497,145 @@ public class UnprefixedDefaultLocaleTests
         {
             foreach (var (target, language) in new[] { ("/en/about", "en"), ("/en", "en"), ("/about", "nl") })
             {
-                var answer = await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}", $"X-Prefix: {prefix}");
-
-                RawRequests.AssertStaysOnTheSite(prefix + target, answer);
+                RawRequests.AssertStaysOnTheSite(
+                    prefix + target, await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}", $"X-Prefix: {prefix}"));
+                RawRequests.AssertStaysOnTheSite(
+                    prefix + target, await RawRequests.SendAsync(app, "GET", target, $"Accept-Language: {language}", $"X-Prefix: {prefix}", $"{NetjesHeaders.Data}: 1"));
             }
         }
 
         // The controls, over the same connection kind.
         Assert.Equal("/about", (await RawRequests.SendAsync(app, "GET", "/en/about", "Accept-Language: en")).Location);
+        Assert.Equal("/about", (await RawRequests.SendAsync(app, "GET", "/en/about", "Accept-Language: en", $"{NetjesHeaders.Data}: 1")).Location);
         Assert.Equal("/nl/about", (await RawRequests.SendAsync(app, "GET", "/about", "Accept-Language: nl")).Location);
         Assert.Equal("/caf%C3%A9/%2541", (await RawRequests.SendAsync(app, "GET", "/en/caf%C3%A9/%2541", "Accept-Language: en")).Location);
+    }
+
+    [Theory]
+    [InlineData("/en/nl", "app/[lang]/[slug]/page.tsx", "nl")]
+    [InlineData("/en/NL", "app/[lang]/[slug]/page.tsx", "NL")]
+    public async Task ThePrefixStays_WhereTheUrlWithoutItWouldBeAnotherLocale(string url, string page, string slug)
+    {
+        // /en/nl is the default locale's page for the slug "nl"; /nl is the Dutch home.
+        await using var app = await StartAsync(files: ["app/[lang]/page.tsx", "app/[lang]/[slug]/page.tsx"]);
+
+        var response = await SendAsync(app, url, data: true);
+        var payload = await JsonOf(response);
+
+        Assert.Equal("page", (string?)payload["kind"]);
+        Assert.Equal(page, (string?)payload["page"]);
+        Assert.Equal("en", (string?)payload["locale"]);
+        Assert.Equal(slug, (string?)payload["params"]!["slug"]);
+    }
+
+    [Fact]
+    public async Task ThePrefixStays_WhereAnotherEndpointTakesTheUrlWithoutIt()
+    {
+        // /api/ping is the app's own; /en/api/ping is the localized catch-all's.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/[...rest]/page.tsx"],
+            map: a => a.MapGet("/api/ping", () => "pong"));
+
+        var prefixed = await SendAsync(app, "/en/api/ping", data: true);
+        var own = await SendAsync(app, "/api/ping");
+
+        Assert.Equal("app/[lang]/[...rest]/page.tsx", (string?)(await JsonOf(prefixed))["page"]);
+        Assert.Equal("pong", await own.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task APathAPagesConstraintRefuses_IsNotRoutedWithTheDefaultLocale()
+    {
+        // A catch-all takes at least one segment: /en/docs is a 404, so /docs is one too.
+        await using var app = await StartAsync(files: ["app/[lang]/docs/[...rest]/page.tsx"], redirect: true);
+
+        var bare = await SendAsync(app, "/docs", acceptLanguage: "nl");
+        var below = await SendAsync(app, "/docs/start", acceptLanguage: "nl");
+
+        Assert.Equal(HttpStatusCode.NotFound, bare.StatusCode);
+        Assert.Null(bare.Headers.Location);
+        Assert.Equal("/nl/docs/start", below.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task TheGeneratedFile_HasTheUrlsWithoutTheLocale()
+    {
+        await using var app = await StartAsync(files: ["app/[lang]/page.tsx", "app/[lang]/about/page.tsx", "app/[lang]/blog/[slug]/page.tsx"]);
+
+        var file = app.App.Services.GetRequiredService<Netjes.TypeGen.TypeScriptGenerator>().Generate();
+
+        Assert.Contains("export const routePatterns = [\"/\", \"/[lang]\", \"/[lang]/about\", \"/[lang]/blog/[slug]\", \"/about\", \"/blog/[slug]\"] as const;", file);
+        Assert.Contains("  \"/about\": Record<string, never>;", file);
+        Assert.Contains("  \"/blog/[slug]\": { slug: string };", file);
+    }
+
+    [Fact]
+    public async Task AMountBelowTheLocale_IsAtItsUrlWithoutIt()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx", "x/page.tsx"]),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help"));
+
+        var unprefixed = await JsonOf(await SendAsync(app, "/help/x", data: true));
+        var dutch = await JsonOf(await SendAsync(app, "/nl/help/x", data: true));
+
+        Assert.Equal("/help/x", (string?)unprefixed["url"]);
+        Assert.Equal("/help", (string?)unprefixed["mounts"]![TestPagePackage.Name]);
+        Assert.Equal("/nl/help", (string?)dutch["mounts"]![TestPagePackage.Name]);
+    }
+
+    [Fact]
+    public async Task AMountedPageAtAPagesUrlWithoutTheLocale_StopsStartup()
+    {
+        var failure = await Assert.ThrowsAsync<Netjes.Routing.RouteConflictException>(() => TestApp.StartAsync(
+            ["app/help/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx"]),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help")));
+
+        Assert.Contains("app/help/page.tsx", failure.Message);
+        Assert.Contains(TestPagePackage.Name, failure.Message);
+    }
+
+    [Fact]
+    public async Task AStatusPageRunAgainForAUrlWithoutALocale_IsFoundWithTheDefaultLocale()
+    {
+        await using var app = await StartAsync(
+            files: ["app/[lang]/about/page.tsx", "app/[lang]/status/[code]/page.tsx"],
+            map: a => a.MapPageLoader("/[lang]/about", () => TypedResults.NoContent()),
+            beforeNetjes: a =>
+            {
+                a.UseStatusCodePagesWithReExecute("/status/{0}");
+                // An empty error from the app's own middleware, which the status code pages run again.
+                a.Use(async (http, next) =>
+                {
+                    await next(http);
+                    if (http.Response.StatusCode == StatusCodes.Status204NoContent)
+                    {
+                        http.Response.StatusCode = StatusCodes.Status410Gone;
+                    }
+                });
+            });
+
+        var unprefixed = await JsonOf(await SendAsync(app, "/about", data: true));
+        var prefixed = await JsonOf(await SendAsync(app, "/nl/about", data: true));
+
+        Assert.Equal("app/[lang]/status/[code]/page.tsx", (string?)prefixed["page"]);
+        Assert.Equal("app/[lang]/status/[code]/page.tsx", (string?)unprefixed["page"]);
+        Assert.Equal("410", (string?)unprefixed["params"]!["code"]);
+        Assert.Equal("en", (string?)unprefixed["locale"]);
     }
 
     [Fact]
