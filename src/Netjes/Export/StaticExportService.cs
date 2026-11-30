@@ -91,6 +91,12 @@ internal sealed class StaticExportService(
     private const string NotFoundProbe = "/__netjes_export_404";
     private const string LocalizedNotFoundProbe = "/_netjes/__netjes_export_404";
 
+    /// <summary>
+    /// The base path the client build was made for (<c>netjes({ basePath })</c>), which the <c>netjes()</c> Vite plugin
+    /// writes next to the manifest: <c>{ "basePath": "/docs" }</c>. No file means the root.
+    /// </summary>
+    internal const string BasePathFile = "base-path.json";
+
     /// <summary>Left in the output so a later export knows the directory is its own to replace.</summary>
     internal const string Marker = ".netjes-export";
 
@@ -135,6 +141,8 @@ internal sealed class StaticExportService(
     {
         using var client = services.GetRequiredService<ExportClient>().Create();
         var (pages, endpointFiles, problems, warnings) = await PlanAsync(client.BaseAddress);
+        // Requested under the base path, so app.UsePathBase sees it and every URL the app writes carries it, as served.
+        var mount = BuildBasePath(problems);
         List<OutputFile> files =
         [
             new("/" + Marker, "the export's marker"),
@@ -194,7 +202,7 @@ internal sealed class StaticExportService(
         foreach (var page in pages)
         {
             var url = page.Path;
-            var html = await RenderAsync(client, url, StatusCodes.Status200OK, cancellationToken);
+            var html = await RenderAsync(client, mount + url, StatusCodes.Status200OK, cancellationToken);
             if (html is null)
             {
                 failures++;
@@ -206,7 +214,7 @@ internal sealed class StaticExportService(
 
         // A localized slug page could answer or redirect an unprefixed probe. Locale routing leaves /_netjes alone.
         var notFoundProbe = services.GetService<LocalizationMarker>() is null ? NotFoundProbe : LocalizedNotFoundProbe;
-        if (await RenderAsync(client, notFoundProbe, StatusCodes.Status404NotFound, cancellationToken) is { } notFound)
+        if (await RenderAsync(client, mount + notFoundProbe, StatusCodes.Status404NotFound, cancellationToken) is { } notFound)
         {
             await WriteAsync(Path.Combine(output, "404.html"), notFound, cancellationToken);
         }
@@ -217,7 +225,7 @@ internal sealed class StaticExportService(
 
         foreach (var file in endpointFiles)
         {
-            if (await FetchAsync(client, file.Url, cancellationToken) is not { } bytes)
+            if (await FetchAsync(client, mount + file.Url, cancellationToken) is not { } bytes)
             {
                 failures++;
                 continue;
@@ -235,6 +243,42 @@ internal sealed class StaticExportService(
 
         logger.LogInformation("Exported {Count} pages and {Files} files to {Output}", pages.Count, endpointFiles.Count, output);
         return 0;
+    }
+
+    /// <summary>
+    /// The base path the client build was made for, as a URL path (<c>/docs</c>), or <c>""</c> for the root; a list
+    /// that is not one the plugin writes is a problem.
+    /// </summary>
+    private string BuildBasePath(List<string> problems)
+    {
+        var path = Path.Combine(context.ClientDist, ".vite", BasePathFile);
+        if (!File.Exists(path))
+        {
+            return "";
+        }
+
+        string? basePath = null;
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && json.RootElement.TryGetProperty("basePath", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                basePath = value.GetString();
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        // A path on this site: one leading '/', which a second would turn into a host.
+        if (basePath is null || !basePath.StartsWith('/') || basePath.StartsWith("//", StringComparison.Ordinal) || basePath.Contains('\\'))
+        {
+            problems.Add($"the client build's base path in {path} is not one the netjes() Vite plugin writes; build again: `npm run build`");
+            return "";
+        }
+
+        return PathString.FromUriComponent(basePath.TrimEnd('/')).ToUriComponent();
     }
 
     /// <summary>
