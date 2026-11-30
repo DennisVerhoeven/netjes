@@ -1,0 +1,11 @@
+{
+  // The service worker (sw.ts) runs where the page's globals do not exist: it is checked with the WebWorker library
+  // instead of the DOM's, which tsconfig.json uses for the pages.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": [],
+    "exactOptionalPropertyTypes": true
+  },
+  "include": ["sw.ts"]
+}
