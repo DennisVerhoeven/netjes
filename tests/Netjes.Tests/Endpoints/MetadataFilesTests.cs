@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Builder;
 using Netjes.Tests.Rendering;
 
 namespace Netjes.Tests.Endpoints;
@@ -227,7 +228,9 @@ public class MetadataFilesTests
             File.CreateSymbolicLink(link, target);
             return true;
         }
-        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        // Windows without the right to make links (ERROR_PRIVILEGE_NOT_HELD); any other failure is the test's.
+        catch (Exception ex) when (OperatingSystem.IsWindows()
+            && (ex is UnauthorizedAccessException || (ex is IOException && ex.HResult == unchecked((int)0x80070522))))
         {
             return false;
         }
@@ -254,6 +257,100 @@ public class MetadataFilesTests
 
         Assert.Equal([$"icon /icon.svg?{Hash(Svg)} image/svg+xml any"], before);
         Assert.Equal([$"icon /icon.svg?{Hash(edited)} image/svg+xml any"], after);
+    }
+
+    [Fact]
+    public async Task Development_AnIconThatIsAChainOfLinks_IsLinked_WithTheHashOfTheFileAtItsEnd()
+    {
+        var linked = false;
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, "shared"));
+            File.WriteAllText(Path.Combine(root, "shared", "icon.svg"), Svg);
+            linked = TryLink(Path.Combine(root, "shared", "current.svg"), Path.Combine(root, "shared", "icon.svg"))
+                && TryLink(Path.Combine(root, "app", "icon.svg"), Path.Combine(root, "shared", "current.svg"));
+        });
+        Assert.SkipUnless(linked, "This file system does not let the test make a link.");
+
+        await HeadOfAsync(app);
+        const string edited = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>end of the chain</title></svg>";
+        var target = Path.Combine(app.Root, "shared", "icon.svg");
+        await File.WriteAllTextAsync(target, edited, Ct);
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddMinutes(1));
+        var (after, _) = await HeadOfAsync(app);
+
+        Assert.Equal([$"icon /icon.svg?{Hash(edited)} image/svg+xml any"], after);
+    }
+
+    [Fact]
+    public async Task Development_ALinkThatGoesRoundInACircle_IsNoMetadataFile()
+    {
+        var linked = false;
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            linked = TryLink(Path.Combine(root, "app", "icon.svg"), Path.Combine(root, "loop.svg"))
+                && TryLink(Path.Combine(root, "loop.svg"), Path.Combine(root, "app", "icon.svg"));
+        });
+        Assert.SkipUnless(linked, "This file system does not let the test make a link.");
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    [Theory]
+    [InlineData("/icon.svg", HttpStatusCode.OK)]
+    [InlineData("/x/../icon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/%69con.svg", HttpStatusCode.NotFound)]
+    [InlineData("/./icon.svg", HttpStatusCode.NotFound)]
+    public async Task Development_AnAbsoluteFormRequest_IsServedOnlyAsWritten(string path, HttpStatusCode status)
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true);
+        var address = app.Client.BaseAddress!;
+
+        // As a proxy sends it: the request line holds the whole URL. HttpClient sends that form only through a proxy.
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(address.Host, address.Port, Ct);
+        await using var stream = tcp.GetStream();
+        var request = $"GET http://{address.Authority}{path} HTTP/1.1\r\nHost: {address.Authority}\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(request), Ct);
+        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+        var answer = await reader.ReadToEndAsync(Ct);
+
+        Assert.StartsWith($"HTTP/1.1 {(int)status} ", answer);
+        Assert.Equal(status == HttpStatusCode.OK, answer.Contains("icon-marker", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Development_UnderABasePathAProxyTookOff_ServesTheFile()
+    {
+        // A proxy forwards /proxy/icon.svg as /icon.svg and says where it was; the app puts the base path back.
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true, beforeNetjes: a => a.Use((Microsoft.AspNetCore.Http.HttpContext http, Microsoft.AspNetCore.Http.RequestDelegate next) =>
+        {
+            if (http.Request.Headers["X-Forwarded-Prefix"] is [{ } prefix])
+            {
+                http.Request.PathBase = new Microsoft.AspNetCore.Http.PathString(prefix);
+            }
+
+            return next(http);
+        }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/icon.svg");
+        request.Headers.Add("X-Forwarded-Prefix", "/proxy");
+
+        var response = await app.Client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Development_UnderABasePathWithAnEncodedSlash_ServesTheFile()
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, pathBase: "/a%2Fb", kestrel: true);
+        var root = app.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+
+        var response = await app.Client.GetAsync(new Uri(root + "/a%2Fb/icon.svg", new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

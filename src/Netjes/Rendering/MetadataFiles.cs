@@ -198,10 +198,11 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     public IFileProvider DevelopmentFiles() => new RootNamesOnly(AppRoot(context));
 
     /// <summary>
-    /// Whether the request names a metadata file as it is written: the request target as sent is the base path (which may
-    /// be percent-encoded, <c>/caf%C3%A9</c>) followed by the path below it exactly. So a percent-encoded name
-    /// (<c>/%69con.svg</c>), and a spelling the server normalizes to a name (<c>/x/../icon.svg</c>), are not served from
-    /// the app directory.
+    /// Whether the request names a metadata file as it is written: the path of the request target, as sent, ends with the
+    /// path below the base path exactly, and nothing before it is a dot segment. So a percent-encoded name
+    /// (<c>/%69con.svg</c>) and a spelling the server normalizes to a name (<c>/x/../icon.svg</c>, <c>/./icon.svg</c>),
+    /// in origin form or in absolute form, are not served from the app directory. What comes before the name is the base
+    /// path as the client sent it, encoded or not, or nothing when a proxy took it off and the app put it back.
     /// </summary>
     public static bool IsPlainRequest(HttpContext http)
     {
@@ -213,10 +214,18 @@ internal sealed partial class MetadataFiles(NetjesContext context)
         }
 
         var target = raw.Split('?', 2)[0];
-        // An absolute-form target (http://host/path) has its path after the authority.
-        if (!target.StartsWith('/') && Uri.TryCreate(target, UriKind.Absolute, out var absolute))
+        // An absolute-form target (http://host/path): its path is what follows the authority, as sent, not as a URI
+        // parser would normalize it.
+        if (!target.StartsWith('/'))
         {
-            target = absolute.GetComponents(UriComponents.Path | UriComponents.KeepDelimiter, UriFormat.UriEscaped);
+            var authority = target.IndexOf("://", StringComparison.Ordinal);
+            if (authority < 0)
+            {
+                return false;
+            }
+
+            var slash = target.IndexOf('/', authority + 3);
+            target = slash < 0 ? "/" : target[slash..];
         }
 
         var path = http.Request.Path.Value;
@@ -225,8 +234,8 @@ internal sealed partial class MetadataFiles(NetjesContext context)
             return false;
         }
 
-        var prefix = target[..^path.Length];
-        return Uri.UnescapeDataString(prefix) == (http.Request.PathBase.Value ?? "");
+        // A segment that decodes to . or .. was removed by the server's normalization: the name was reached another way.
+        return !target[..^path.Length].Split('/').Any(segment => Uri.UnescapeDataString(segment) is "." or "..");
     }
 
     /// <summary>The content type of each metadata file, whatever the app's own static file mappings say.</summary>
