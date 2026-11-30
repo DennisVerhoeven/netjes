@@ -7,11 +7,13 @@
 // temporary folder, and a worktree is removed once its branch merges. Unless the install skips that clean-up, a package
 // check can remove the Chromium that the examples' end-to-end suites launch.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../check-packages.sh', import.meta.url));
+const PNPM_SCRIPT = fileURLToPath(new URL('../check-packages-pnpm.sh', import.meta.url));
 
 describe('the package check', () => {
   it("installs the scaffolded app's Chromium without removing the browsers that other checkouts use", async () => {
@@ -25,5 +27,16 @@ describe('the package check', () => {
       [],
       'Run these with PLAYWRIGHT_SKIP_BROWSER_GC=1',
     );
+  });
+});
+
+describe('the pnpm package check', () => {
+  it('requires the feed and version together before starting the check', { skip: process.platform === 'win32' }, () => {
+    for (const args of [['--feed', '.'], ['--version', '0.0.5']]) {
+      const result = spawnSync('bash', [PNPM_SCRIPT, ...args], { encoding: 'utf8' });
+
+      assert.match(result.stderr, /--feed and --version must be given together/);
+      assert.equal(result.status, 2);
+    }
   });
 });
