@@ -170,8 +170,18 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     for (;;) {
       const found = await pageCaches();
       if (found.length === 0) return;
-      await Promise.all(found.map((name) => caches.delete(name)));
+      await deleteEach(found);
     }
+  }
+
+  /**
+   * Deletes the named caches and fails when one delete failed, only once every delete has settled: the lock is held
+   * until the last of them ends, so no other step runs while one is still on its way.
+   */
+  async function deleteEach(names: readonly string[]): Promise<void> {
+    const results = await Promise.allSettled(names.map((name) => caches.delete(name)));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
   /** The page caches as a request begins, after a recovery if storage failed; `undefined` without Web Locks or on a failure. */
@@ -251,7 +261,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         }
         // The caches changed since the request began: a late answer, which changes nothing.
         if (!sameNames(now, start)) return { outcome: 'none' };
-        await Promise.all(now.map((name) => caches.delete(name)));
+        await deleteEach(now);
         if (visitor === UNKNOWN_SCOPE) return { outcome: 'none' };
         const cache = await caches.open(`${pagesPrefix}${visitor}:${randomId()}`);
         await cache.put(markKey, new Response(''));
