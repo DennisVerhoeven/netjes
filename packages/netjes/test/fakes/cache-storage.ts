@@ -11,8 +11,19 @@ const keyOf = (request: RequestInfo | URL) => {
   return url.href;
 };
 
+/** What a write changed: an entry of a cache (`put`, `delete`) or a whole cache (`drop`). */
+export type Write = { op: 'put' | 'delete' | 'drop'; cache: string };
+
 export class FakeCache {
   readonly entries = new Map<string, Entry>();
+  readonly name: string;
+  private readonly onWrite: (write: Write) => void;
+
+  constructor(name: string, onWrite: (write: Write) => void) {
+    this.name = name;
+    this.onWrite = onWrite;
+  }
+
   /** Set by `FakeCacheStorage.pauseNextMatch`: the next `match` reads, then waits for it before it answers. */
   pause: Promise<void> | undefined;
   paused: (() => void) | undefined;
@@ -21,6 +32,7 @@ export class FakeCache {
     if (response.bodyUsed) throw new TypeError('FakeCache.put: the response body is already used');
     // The browser reads the whole body before the entry exists; a body that never ends never stores.
     const body = await response.arrayBuffer();
+    this.onWrite({ op: 'put', cache: this.name });
     this.entries.set(keyOf(request), { status: response.status, statusText: response.statusText, headers: [...response.headers], body });
   }
 
@@ -37,6 +49,7 @@ export class FakeCache {
   }
 
   async delete(request: RequestInfo | URL, _options?: CacheQueryOptions): Promise<boolean> {
+    this.onWrite({ op: 'delete', cache: this.name });
     return this.entries.delete(keyOf(request));
   }
 
@@ -51,6 +64,14 @@ export class FakeCacheStorage {
   ignoreDeletes = false;
   /** Set to make every call fail, as a browser does when storage is unavailable. */
   broken = false;
+  /** Called on every write, before it happens. */
+  onWrite: (write: Write) => void = () => {};
+
+  private create(name: string): FakeCache {
+    const cache = new FakeCache(name, (write) => this.onWrite(write));
+    this.caches.set(name, cache);
+    return cache;
+  }
 
   /**
    * Makes the next `match` on the cache `name` read what is stored, then wait until the returned `resume` is called
@@ -61,11 +82,7 @@ export class FakeCacheStorage {
     let read!: () => void;
     const reading = new Promise<void>((resolve) => (read = resolve));
     const pause = new Promise<void>((resolve) => (resume = resolve));
-    let cache = this.caches.get(name);
-    if (!cache) {
-      cache = new FakeCache();
-      this.caches.set(name, cache);
-    }
+    const cache = this.caches.get(name) ?? this.create(name);
     cache.pause = pause;
     cache.paused = read;
     return { reading, resume };
@@ -73,12 +90,7 @@ export class FakeCacheStorage {
 
   async open(name: string): Promise<FakeCache> {
     if (this.broken) throw new DOMException('storage unavailable', 'UnknownError');
-    let cache = this.caches.get(name);
-    if (!cache) {
-      cache = new FakeCache();
-      this.caches.set(name, cache);
-    }
-    return cache;
+    return this.caches.get(name) ?? this.create(name);
   }
 
   async has(name: string): Promise<boolean> {
@@ -89,6 +101,7 @@ export class FakeCacheStorage {
   async delete(name: string): Promise<boolean> {
     if (this.broken) throw new DOMException('storage unavailable', 'UnknownError');
     if (this.ignoreDeletes) return this.caches.has(name);
+    this.onWrite({ op: 'drop', cache: name });
     return this.caches.delete(name);
   }
 
