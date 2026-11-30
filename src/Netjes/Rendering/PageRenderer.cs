@@ -1095,7 +1095,7 @@ internal sealed class PageRenderer(
         }
 
         Interlocked.Increment(ref _checkedPolicyCount);
-        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin);
+        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin, offline.AnyOptedIn);
         foreach (var finding in CspChecks.Check(policies, document))
         {
             CspChecks.Warn(logger, finding);

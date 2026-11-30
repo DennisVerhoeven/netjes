@@ -8,8 +8,8 @@ namespace Netjes.Rendering;
 
 /// <summary>
 /// What a document needs that its Content-Security-Policy refuses, for a warning: Netjes's inline bootstrap, the
-/// document's module scripts and, in Development, the Vite dev server's scripts, its HMR socket and the styles inlined
-/// from it. The policy goes out as written either way. Sources are matched as browsers match them (CSP Level 3, and
+/// document's module scripts, the service worker of an app with pages available offline and, in Development, the Vite
+/// dev server's scripts, its HMR socket and the styles inlined from it. The policy goes out as written either way. Sources are matched as browsers match them (CSP Level 3, and
 /// as Chromium and Firefox do where it differs), and a source that may allow what the document needs counts: the
 /// checks warn about what no source of the list can allow, not about everything that could go wrong.
 /// </summary>
@@ -29,6 +29,11 @@ internal static partial class CspChecks
         foreach (var policy in CspDirectives.Policies(policies))
         {
             CheckScripts(policy, document, self, devServer, findings);
+            if (document.Workers)
+            {
+                CheckWorkers(policy, findings);
+            }
+
             if (devServer is { } server)
             {
                 CheckSocket(policy, server, self, findings);
@@ -102,6 +107,30 @@ internal static partial class CspChecks
             findings.AddRange(refused);
         }
     }
+
+    /// <summary>
+    /// The service worker that keeps pages for offline use is a script the app serves, registered without a nonce or an
+    /// integrity attribute. Workers follow <c>worker-src</c>, else <c>child-src</c>, else <c>script-src</c>, else
+    /// <c>default-src</c>. Refused when that list allows neither <c>'self'</c> nor a source that may name the app's own
+    /// origin (a host source, <c>*</c>, <c>http:</c> or <c>https:</c>; <c>self</c> without its quotes is a host named
+    /// self), and when it is the list of scripts and holds <c>'strict-dynamic'</c>, next to which browsers ignore
+    /// <c>'self'</c> and host sources and which allows no script that is not loaded by one with a nonce.
+    /// </summary>
+    private static void CheckWorkers(string policy, List<CspFinding> findings)
+    {
+        if (Governing(policy, "worker-src", "child-src", "script-src", "default-src") is not { } directive)
+        {
+            return;
+        }
+
+        var strictDynamic = directive.Name is "script-src" or "default-src" && directive.Sources.Any(source => Is(source, "'strict-dynamic'"));
+        if (strictDynamic || !directive.Sources.Any(MayAllowTheAppsOwnWorker))
+        {
+            findings.Add(new(CspProblem.WorkerScripts, directive.Name));
+        }
+    }
+
+    private static bool MayAllowTheAppsOwnWorker(string source) => !Is(source, "self") && MayAllowTheAppsOwnScripts(source);
 
     /// <summary>
     /// Vite's client opens its HMR socket on the origin it was loaded from, ws for http and wss for https, unless
@@ -369,6 +398,15 @@ internal static partial class CspChecks
                     "outside Development.",
                     finding.Directive, finding.Directive == "default-src" ? "style-src" : finding.Directive);
                 break;
+            case CspProblem.WorkerScripts:
+                logger.LogWarning(
+                    "A page is available offline (AvailableOffline()), which needs the app's service worker, a script the app " +
+                    "serves, but the Content-Security-Policy's {Directive} does not allow it: it allows neither 'self' nor a " +
+                    "host, or it is the list of scripts and holds 'strict-dynamic', next to which browsers ignore 'self'. " +
+                    "Browsers refuse to register the worker, and no page is kept for offline use. Add worker-src 'self' to the " +
+                    "policy.",
+                    finding.Directive);
+                break;
             case CspProblem.OtherNonce:
                 logger.LogWarning(
                     "The Content-Security-Policy's {Directive} holds a nonce, but not the one on the scripts and styles Netjes " +
@@ -392,7 +430,8 @@ internal static partial class CspChecks
 /// <param name="Host">The request's host, with its port when it has one.</param>
 /// <param name="Nonce">The nonce Netjes puts on the scripts and styles it writes into the document; null when it has none.</param>
 /// <param name="DevServer">In Development, the origin of the Vite dev server, which serves the scripts there; otherwise null.</param>
-internal sealed record CspDocument(IReadOnlyList<string> Scripts, string Scheme, string Host, string? Nonce, string? DevServer);
+/// <param name="Workers">A page of the app is available offline, so it registers a service worker that the app serves.</param>
+internal sealed record CspDocument(IReadOnlyList<string> Scripts, string Scheme, string Host, string? Nonce, string? DevServer, bool Workers = false);
 
 /// <summary>What a Content-Security-Policy refuses of what a document needs.</summary>
 internal enum CspProblem
@@ -414,6 +453,9 @@ internal enum CspProblem
 
     /// <summary>In Development, the inlined styles and those Vite's client writes.</summary>
     DevStyles,
+
+    /// <summary>A page is available offline, and the list that governs workers refuses the app's service worker.</summary>
+    WorkerScripts,
 
     /// <summary>
     /// A nonce that is not the document's, in a list that refuses some of its scripts or, in Development, its styles:
