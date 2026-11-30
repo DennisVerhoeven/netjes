@@ -239,6 +239,38 @@ function useLocale(): string | null;
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](../guides/routing.md#locales).
 
+### Offline pages
+
+#### `registerServiceWorker`
+
+```ts
+function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined>;
+```
+
+Call from browser code to register the worker from the [Vite build](vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
+
+`keepOffline()` still uses an existing registration for the app's scope in development.
+
+#### `keepOffline`
+
+```ts
+function keepOffline(href: Href | readonly Href[]): Promise<void>;
+```
+
+Ask the app's active worker to fetch and store one or more pages. Pass URLs as you would to `Link`, for example `await keepOffline(['/news', '/saved'])`. The promise resolves once the worker acknowledges the request, or immediately when the app has no registration. It rejects if the worker fails or its acknowledgement times out.
+
+#### `clearOffline`
+
+```ts
+function clearOffline(): Promise<void>;
+```
+
+Deletes the app's stored pages from the page itself. It deletes, with `caches.delete`, every cache the worker named as a page cache: `netjes-offline:<scope>:pages:<visitor>:<id>`, where `<scope>` is the absolute URL of the base path with a trailing `/` (`https://example.com/docs/`), the scope `registerServiceWorker()` registers the worker under, `<visitor>` is the `X-Netjes-Offline-Scope` value (1 to 64 letters, digits, `-` and `_`) and `<id>` is 32 lowercase hexadecimal digits. It goes by the whole name, not its start: the caches of an app nested at `/docs/:pages:x` start with `netjes-offline:https://example.com/docs/:pages:` too, and it keeps them. Then it lists the caches again and deletes any that appeared meanwhile, until a listing shows none, and resolves. The worker keeps one such cache per visitor, so this deletes every visitor's pages. It keeps the fallback page and the built assets (`:shell` and `:assets`), the caches of an app under another base path on the same origin, and any other cache.
+
+It sends the worker no message, needs no registration and no Web Locks, and works in development too. Without Cache Storage it resolves at once. A listing or a delete that throws rejects the promise.
+
+On a device people share, sign the visitor out first, then `await clearOffline()`: once it resolves, nothing of that visitor is stored, and no answer to a request that was on its way when it was called is stored afterwards, the worker's second request for such a page included. A page the server still answers for the signed-in visitor after a clear is stored again, until a page for the next visitor arrives; so is the worker's second request for a page whose visitor had no cache as it began, when that request begins after the clear, but only if the original answer's body was received in full, and only if the second answer itself qualifies for storage: a marked 200 with a complete body, and its visitor's cache there, alone, as the request began and still there when its answer is stored. A sign-out by a form post, where the page's code stops, calls `clearOffline()` before posting, and leaves the rest to the next page, which the server renders for the signed-out visitor.
+
 ### Forms and server actions
 
 #### `Form`

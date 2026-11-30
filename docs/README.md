@@ -130,6 +130,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0073 – SiteUrl is the metadata base, and every document has one viewport tag](decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md)
 - [0074 – Paths without a locale redirect to the visitor's locale, and the default locale can go without a prefix](decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md)
 - [0075 – Pages opt in to offline storage, and the server marks what may be stored and whose it is](decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)
+- [0076 – Build service workers as a classic script](decisions/0076-build-service-workers-as-a-classic-script.md)
 - [0077 – The app supplies Vite and Tailwind](decisions/0077-the-app-supplies-vite-and-tailwind.md)
 
 ## The project
