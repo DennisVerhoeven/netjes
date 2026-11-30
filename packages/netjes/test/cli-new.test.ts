@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { run } from '../cli/main.mjs';
 import { terminalPrompt } from '../cli/process-io.mjs';
 import { namesFor } from '../cli/scaffold.mjs';
@@ -301,14 +302,16 @@ describe('netjes new with pnpm', () => {
       .toEqual(['Dockerfile', 'docker-compose.override.yml', 'docker-compose.prod.yml', 'docker-compose.yml']);
 
     const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
-    const devStage = dockerfile.match(/^FROM .* AS dev\n([\s\S]*?)(?=^FROM )/m)?.[1];
+    const devStage = dockerfile.match(/^FROM .* AS dev\n([\s\S]*?)(?=^FROM )/m)?.[1] ?? '';
     expect(dockerfile).toContain('RUN pnpm install --frozen-lockfile');
     expect(dockerfile).not.toMatch(/package-lock\.json|npm ci\b/);
     expect(devStage).toContain('COPY --from=deps /src ./');
     expect(devStage).toContain('COPY --from=deps /usr/local/lib/node_modules/pnpm');
     expect(devStage).toContain('ASPNETCORE_URLS=http://+:8080');
     expect(devStage).toContain('NETJES_VITE_HOST=0.0.0.0');
-    expect(devStage).toContain('CMD ["pnpm", "dev"]');
+    const cmd = [...devStage.matchAll(/^CMD[ \t]+(.+)$/gim)].at(-1)?.[1];
+    const imageCommand: unknown = JSON.parse(cmd ?? 'null');
+    expect(imageCommand).toEqual(['pnpm', 'dev']);
 
     const override = await readFile(path.join(app, 'docker-compose.override.yml'), 'utf8');
     expect(override).toContain('target: dev');
@@ -317,9 +320,21 @@ describe('netjes new with pnpm', () => {
     for (const mount of ['.:/src', '/src/node_modules', '/src/bin', '/src/obj']) {
       expect(override.split('\n')).toContain(`      - ${mount}`);
     }
-    expect(await readFile(path.join(app, 'docker-compose.yml'), 'utf8')).toContain('target: production');
+    const base = await readFile(path.join(app, 'docker-compose.yml'), 'utf8');
+    expect(base).toContain('target: production');
     expect(await readFile(path.join(app, 'docker-compose.prod.yml'), 'utf8'))
       .toContain('dataprotection:/home/app/.aspnet/DataProtection-Keys');
+
+    const baseService: { command?: unknown } = parse(base).services.app;
+    const devService: { command?: unknown; volumes: string[] } = parse(override).services.app;
+    const sourceMountTarget = devService.volumes.find((mount) => mount.startsWith('.:/'))?.split(':')[1];
+    const workdir = [...devStage.matchAll(/^WORKDIR[ \t]+(.+)$/gim)].at(-1)?.[1]?.trim();
+    expect(sourceMountTarget, 'Compose source mount target').toBeDefined();
+    expect(workdir, 'dev WORKDIR must match the Compose source mount target').toBe(sourceMountTarget);
+
+    const command = { ...baseService, ...devService }.command ?? imageCommand;
+    expect(typeof command === 'string' ? command.trim().split(/\s+/) : command, 'effective Compose dev command')
+      .toEqual(['pnpm', 'dev']);
 
     const readme = await readFile(path.join(app, 'README.md'), 'utf8');
     expect(readme).toContain('Develop on the host with `pnpm dev`.');
