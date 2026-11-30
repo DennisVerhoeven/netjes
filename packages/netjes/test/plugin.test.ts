@@ -977,6 +977,22 @@ describe('vite build with page packages', () => {
     }
   });
 
+  it('builds a linked page package that extends a conditionally exported tsconfig', async () => {
+    const configPackage = 'node_modules/@netjes-test/shared-config';
+    await app.write('tsconfig.json', '{"extends":"@netjes-test/shared-config/strict"}\n', app.linked);
+    await app.write(`${configPackage}/package.json`, JSON.stringify({
+      exports: { './strict': { types: './strict.json', import: './strict.json' } },
+    }), app.linked);
+    await app.write(`${configPackage}/strict.json`, '{"compilerOptions":{"strict":true}}\n', app.linked);
+
+    try {
+      await expect(buildWith([LINKED])).resolves.toBeUndefined();
+    } finally {
+      await rm(path.join(app.linked, 'tsconfig.json'));
+      await rm(path.join(app.linked, configPackage), { recursive: true });
+    }
+  });
+
   it('writes no record without packages, and none in the server build', async () => {
     await buildWith([]);
     expect(await readdir(path.join(app.root, 'dist/client/.vite'))).toEqual(['manifest.json']);

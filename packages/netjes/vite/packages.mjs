@@ -3,8 +3,9 @@
 // The Vite plugin, the development sidecar (through the plugin's api) and the CLI read them from here.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { satisfies } from '../cli/info.mjs';
 import { findPackage } from '../cli/packages.mjs';
 
@@ -75,6 +76,25 @@ function isFile(file) {
   }
 }
 
+/** @param {string} file @param {string} specifier @param {'require' | 'import'} mode */
+function resolveConfigExport(file, specifier, mode) {
+  const parent = pathToFileURL(file);
+  // Node can cache by parent URL and specifier, so give each set of conditions its own parent URL.
+  parent.searchParams.set('netjes-tsconfig', mode);
+  const conditions = ['node', 'types', mode];
+  const hooks = registerHooks({
+    resolve: (name, context, nextResolve) => nextResolve(name, { ...context, parentURL: parent.href, conditions }),
+  });
+  try {
+    const target = fileURLToPath(import.meta.resolve(specifier));
+    if (path.extname(target) === '.json' && isFile(target)) return target;
+  } catch {
+    // The caller tries the next config filename or mode.
+  } finally {
+    hooks.deregister();
+  }
+}
+
 /** @param {string} file @param {string} specifier */
 function resolveExtendedConfig(file, specifier) {
   const dir = path.dirname(file);
@@ -95,6 +115,9 @@ function resolveExtendedConfig(file, specifier) {
   }
   const requireFromConfig = createRequire(file);
   for (const name of [specifier, `${specifier}.json`, `${specifier}/tsconfig.json`]) {
+    // TypeScript looks up base configs with `require` and `types`. Also accept import entries for Vite.
+    const exported = resolveConfigExport(file, name, 'require') ?? resolveConfigExport(file, name, 'import');
+    if (exported) return exported;
     try {
       const target = requireFromConfig.resolve(name);
       if (path.extname(target) === '.json') return target;
