@@ -543,6 +543,103 @@ public class UnprefixedDefaultLocaleTests
         Assert.Equal("pong", await own.Content.ReadAsStringAsync(Ct));
     }
 
+    public static TheoryData<string, Action<WebApplication>> EndpointsBesideTheUrlWithoutTheLocale => new()
+    {
+        { "HEAD only", a => a.MapMethods("/reports", [HttpMethods.Head], (HttpContext http) => Handled(http)) },
+        { "an optional constrained value", a => a.MapGet("/reports/{id:int?}", (HttpContext http) => Handled(http)) },
+        { "an app fallback", a => a.MapFallback((HttpContext http) => Handled(http)) },
+        { "another host", a => a.MapGet("/reports", (HttpContext http) => Handled(http)).RequireHost("www.example") },
+        { "an endpoint of the app", a => a.MapGet("/reports", (HttpContext http) => Handled(http)) },
+    };
+
+    private static IResult Handled(HttpContext http)
+    {
+        http.Response.Headers["X-Handler"] = "app";
+        return Results.Ok();
+    }
+
+    [Theory]
+    [MemberData(nameof(EndpointsBesideTheUrlWithoutTheLocale))]
+    public async Task ThePermanentRedirect_LeadsOnlyWhereTheSamePageAnswers(string name, Action<WebApplication> map)
+    {
+        // Whatever routing gives the URL without the locale to, for the request's method and host: the redirect is sent
+        // only where that URL answers with the same page.
+        await using var app = await StartAsync(files: ["app/[lang]/reports/page.tsx"], map: map);
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            var prefixed = await SendAsync(app, "/en/reports", method: method);
+            if (prefixed.StatusCode == HttpStatusCode.PermanentRedirect)
+            {
+                Assert.Equal("/reports", prefixed.Headers.Location?.OriginalString);
+                var followed = await SendAsync(app, "/reports", method: method);
+                Assert.False(followed.Headers.Contains("X-Handler"), $"{name}: {method} /en/reports went to the app's endpoint");
+                Assert.Equal(HttpStatusCode.OK, followed.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.OK, prefixed.StatusCode);
+                Assert.False(prefixed.Headers.Contains("X-Handler"), $"{name}: {method} /en/reports");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ThePermanentRedirect_IsSent_WhereNoOtherEndpointTakesTheUrl()
+    {
+        // The control for the theory above: an endpoint for another host, or one for HEAD only, leaves GET /reports to the page.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            map: a =>
+            {
+                a.MapGet("/reports", (HttpContext http) => Handled(http)).RequireHost("www.example");
+                a.MapMethods("/reports", [HttpMethods.Head], (HttpContext http) => Handled(http));
+            });
+
+        var get = await SendAsync(app, "/en/reports");
+        var head = await SendAsync(app, "/en/reports", method: HttpMethod.Head);
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, get.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+    }
+
+    [Fact]
+    public async Task ThePrefixStays_BeforeNetjessOwnPaths()
+    {
+        await using var app = await StartAsync(files: ["app/[lang]/[...rest]/page.tsx"]);
+
+        var response = await SendAsync(app, "/en/_netjes/example", data: true);
+
+        Assert.Equal("app/[lang]/[...rest]/page.tsx", (string?)(await JsonOf(response))["page"]);
+    }
+
+    [Fact]
+    public async Task AnEndpointMappedThroughAMountBelowTheLocale_AnswersAtTheMountsUrlWithoutIt()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx"]),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a =>
+            {
+                var mount = a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help");
+                mount.MapPost("/messages", (string lang) => "sent in " + lang).DisableAntiforgery();
+            });
+
+        var unprefixed = await app.Client.PostAsync("/help/messages", null, Ct);
+        var dutch = await app.Client.PostAsync("/nl/help/messages", null, Ct);
+        var mounts = (await JsonOf(await SendAsync(app, "/help", data: true)))["mounts"]!;
+
+        Assert.Equal("sent in en", await unprefixed.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("sent in nl", await dutch.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("/help", (string?)mounts[TestPagePackage.Name]);
+    }
+
     [Fact]
     public async Task APathAPagesConstraintRefuses_IsNotRoutedWithTheDefaultLocale()
     {

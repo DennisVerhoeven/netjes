@@ -76,7 +76,7 @@ namespace Microsoft.Extensions.DependencyInjection
             }
 
             services.AddSingleton<LocalizationMarker>();
-            services.AddSingleton<LocalizedPageMatcher>();
+            services.AddSingleton<ShortCircuitRoutes>();
             services.AddHostedService<UnprefixedLocaleCheck>();
             services.AddOptions<RequestLocalizationOptions>().Configure<IOptions<NetjesLocalizationOptions>>((localization, netjes) =>
             {

@@ -117,7 +117,7 @@ public static class NetjesApplicationBuilderExtensions
         if (app.ApplicationServices.GetService<LocalizationMarker>() is { } localization)
         {
             var options = app.ApplicationServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
-            app.Use(new LocaleRouting(options, localization, app.ApplicationServices.GetRequiredService<LocalizedPageMatcher>(), reExecute).InvokeAsync);
+            app.Use(new LocaleRouting(options, localization, app.ApplicationServices.GetRequiredService<ShortCircuitRoutes>(), reExecute).InvokeAsync);
         }
 
         app.Use(ReExecute.PagesOnly);

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -10,18 +11,16 @@ using Netjes.Rendering;
 namespace Netjes.Routing;
 
 /// <summary>
-/// On a request whose path routing saw with the default locale in front (<see cref="NetjesLocalizationOptions.PrefixDefaultLocale"/>
-/// false): the path the visitor sent, which everything after routing sees as the request's path, and the one routing
-/// matched, which Netjes's own pattern matching after routing reads (<see cref="LocaleRouting.RoutedPath"/>).
+/// On a request without a locale that the endpoint of its path with the default locale in front answers
+/// (<see cref="NetjesLocalizationOptions.PrefixDefaultLocale"/> false): the path the visitor sent, which stays the
+/// request's path, and the one routing matched, which Netjes's own pattern matching after routing reads
+/// (<see cref="LocaleRouting.RoutedPath"/>).
 /// </summary>
 internal sealed class UnprefixedLocaleFeature(PathString visitorPath, PathString routedPath)
 {
     public PathString VisitorPath { get; } = visitorPath;
 
     public PathString RoutedPath { get; } = routedPath;
-
-    /// <summary>Routing has run for <see cref="RoutedPath"/>, and the request's path is the visitor's again.</summary>
-    public bool Restored { get; set; }
 }
 
 /// <summary>The locale a visitor gets where the URL names none: the locale cookie, then <c>Accept-Language</c>, then the default.</summary>
@@ -66,46 +65,66 @@ internal static class LocaleNegotiation
 /// <summary>
 /// Right after routing in <c>UseNetjes</c>, with <c>AddNetjesLocalization</c>: the locale redirects and the unprefixed
 /// default locale. Both act only on a path routing gave to no endpoint of the app's own: nothing, the not-found
-/// fallback, a 405, or a localized page whose locale value is no supported culture (<c>/about</c> on
-/// <c>app/[lang]/page.tsx</c>); and only when a localized page answers the path with a locale in front
-/// (<see cref="LocalizedPageMatcher"/>). Paths below <c>/_netjes/</c> are left alone.
+/// fallback, a rejection such as a 405, or a localized page whose locale value is no supported culture (<c>/about</c>
+/// on <c>app/[lang]/page.tsx</c>); and only when routing gives the path with a locale in front, for the request's own
+/// method and host, to a localized endpoint. Paths below <c>/_netjes/</c> are left alone. Routing is asked by running
+/// it for the other path inside the request (<see cref="RouteAsync"/>), so its order, precedence, constraints, methods,
+/// hosts and fallbacks decide, as for any request.
 /// <list type="bullet">
-/// <item>Prefix mode, with <c>MapLocaleRedirect</c>: a <c>GET</c> or <c>HEAD</c> without a file extension gets a 307 to
-/// the visitor's locale in front of it.</item>
-/// <item>Unprefixed mode: routing runs again for the path with the default locale in front, so the page's own
-/// endpoints answer it (its loader, its actions, their authorization and conventions); the request's path is the
-/// visitor's again before anything after routing runs. With <c>MapLocaleRedirect</c>, a visitor whose locale is another
-/// culture gets a 307 there instead. A <c>GET</c> or <c>HEAD</c> for a localized page with the default culture in the
-/// URL, as sent, gets a permanent redirect to the URL without it.</item>
+/// <item>Prefix mode, with <c>MapLocaleRedirect</c>: a <c>GET</c> or <c>HEAD</c> without a file extension that a
+/// localized page answers with the visitor's locale in front gets a 307 there.</item>
+/// <item>Unprefixed mode: the endpoint routing chose for the path with the default locale in front answers the request
+/// (a localized page's own endpoints, its loader, its actions, their authorization and conventions, or an endpoint
+/// mapped through a page package's mount below the locale), with its route values, and the request keeps the
+/// visitor's path. With <c>MapLocaleRedirect</c>, a visitor of a page whose locale is another culture gets a 307 there
+/// instead. A <c>GET</c> or <c>HEAD</c> for a localized page with the default culture in the URL, as sent, gets a
+/// permanent redirect to the URL without it, where that URL would be routed back to it.</item>
 /// </list>
 /// Every location is built from the path the server read, escaped to read the same again, and checked to stay on the
 /// site (<see cref="SafeLocation"/>).
 /// </summary>
-internal sealed class LocaleRouting(NetjesLocalizationOptions options, LocalizationMarker marker, LocalizedPageMatcher matcher, ReExecute reExecute)
+internal sealed class LocaleRouting(NetjesLocalizationOptions options, LocalizationMarker marker, ShortCircuitRoutes shortCircuits, ReExecute reExecute)
 {
     private readonly string _default = options.SupportedCultures[0];
+
+    /// <summary>
+    /// Set while routing runs for another path inside the request: <see cref="InvokeAsync"/>, right after routing, keeps
+    /// what it chose and ends the run there.
+    /// </summary>
+    private sealed class Probe
+    {
+        public Endpoint? Endpoint { get; set; }
+
+        public RouteValueDictionary Values { get; set; } = [];
+
+        public bool Done { get; set; }
+    }
 
     /// <summary>The path routing matched: the one with the default locale in front for an unprefixed URL, else the request's.</summary>
     public static PathString RoutedPath(HttpContext http) =>
         http.Features.Get<UnprefixedLocaleFeature>() is { } rewritten ? rewritten.RoutedPath : http.Request.Path;
 
+    /// <summary>Whether the route's first segment is the locale parameter alone: <c>/{lang}/about</c>.</summary>
+    public static bool StartsWithLocale(RoutePattern pattern, string parameter) =>
+        pattern.PathSegments is [{ IsSimple: true, Parts: [RoutePatternParameterPart { IsCatchAll: false } first] }, ..]
+        && string.Equals(first.Name, parameter, StringComparison.OrdinalIgnoreCase);
+
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.Features.Get<UnprefixedLocaleFeature>() is { } rewritten)
+        if (http.Features.Get<Probe>() is { Done: false } probe)
         {
-            if (!rewritten.Restored)
-            {
-                return RestoreAsync(http, rewritten, next);
-            }
-
-            // Routing ran again after the request went on: something ran the pipeline again for another path (a status
-            // code page, an exception handler). That path is decided anew.
-            http.Features.Set<UnprefixedLocaleFeature>(null);
+            probe.Endpoint = http.GetEndpoint();
+            probe.Values = new RouteValueDictionary(http.Request.RouteValues);
+            probe.Done = true;
+            return Task.CompletedTask;
         }
 
+        // From an earlier run of the pipeline in this request: something ran it again for another path (a status code
+        // page, an exception handler), which is decided anew.
+        http.Features.Set<UnprefixedLocaleFeature>(null);
         var path = http.Request.Path.HasValue ? http.Request.Path.Value! : "/";
         var first = FirstSegment(path);
-        if (string.Equals(first, "_netjes", StringComparison.OrdinalIgnoreCase))
+        if (IsReserved(first))
         {
             return next(http);
         }
@@ -116,78 +135,123 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             : UnprefixedAsync(http, next, path, first, locale);
     }
 
-    private Task PrefixedAsync(HttpContext http, RequestDelegate next, string path, string? locale)
+    private async Task PrefixedAsync(HttpContext http, RequestDelegate next, string path, string? locale)
     {
-        if (!marker.Redirects || locale is not null || !IsRead(http) || IsRunAgain(http) || HasExtension(path) || !IsLeftOver(http))
+        if (!marker.Redirects || locale is not null || !IsRead(http) || IsRunAgain(http) || HasExtension(path) || !IsLeftOver(http.GetEndpoint()))
         {
-            return next(http);
+            await next(http);
+            return;
         }
 
         var culture = LocaleNegotiation.Negotiate(http, options);
-        if (!matcher.Matches(WithLocale(culture, path)) || LocationWithLocale(http, culture, path) is not { } location)
+        if (!IsLocalizedPage((await RouteAsync(http, WithLocale(culture, path))).Endpoint)
+            || LocationWithLocale(http, culture, path) is not { } location)
         {
-            return next(http);
+            await next(http);
+            return;
         }
 
         LocaleNegotiation.Vary(http, options);
-        return Renderer(http).RedirectToAsync(http, location, permanent: false);
+        await Renderer(http).RedirectToAsync(http, location, permanent: false);
     }
 
-    private Task UnprefixedAsync(HttpContext http, RequestDelegate next, string path, string first, string? locale)
+    private async Task UnprefixedAsync(HttpContext http, RequestDelegate next, string path, string first, string? locale)
     {
         if (locale is not null)
         {
-            // The default culture's prefix, as the visitor typed it: one URL per page, so a permanent redirect.
             if (string.Equals(locale, _default, StringComparison.Ordinal) && IsRead(http) && !IsRunAgain(http)
-                && http.GetEndpoint() is RouteEndpoint endpoint
-                && endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null }
-                && LocalizedPageMatcher.StartsWithLocale(endpoint.RoutePattern, options.RouteParameter))
+                && IsLocalizedPage(http.GetEndpoint())
+                && await WithoutTheDefaultLocaleAsync(http, path[(1 + first.Length)..]) is { } location)
             {
-                var rest = path[(1 + first.Length)..];
-                rest = rest.Length == 0 ? "/" : rest;
-                var location = SafeLocation.Escape(http.Request.PathBase.Value + rest) + http.Request.QueryString.Value;
-                // Only where the URL without the prefix leads back to this page: not when it starts with a locale
-                // (/en/nl, the page for the slug "nl", is not /nl, the Dutch home), nor when another endpoint takes it.
-                if (SafeLocation.StaysOnTheSite(location) && !IsLocale(FirstSegment(rest)) && !matcher.IsTakenByAnother(rest))
-                {
-                    return Renderer(http).RedirectToAsync(http, location, permanent: true);
-                }
+                // The default culture's prefix, as the visitor typed it: one URL per page, so a permanent redirect.
+                await Renderer(http).RedirectToAsync(http, location, permanent: true);
+                return;
             }
 
-            return next(http);
+            await next(http);
+            return;
         }
 
         var routed = WithLocale(_default, path);
-        if (!IsLeftOver(http) || !matcher.Matches(routed))
+        if (!IsLeftOver(http.GetEndpoint()) || await RouteAsync(http, routed) is not { Endpoint: { } endpoint } target || !IsLocalized(endpoint))
         {
-            return next(http);
+            await next(http);
+            return;
         }
 
-        // Routing runs again for the page's own URL, and the request goes on from there (RestoreAsync).
+        // The endpoint of the page's own URL answers, with its route values; the request keeps the visitor's path.
         http.Features.Set(new UnprefixedLocaleFeature(http.Request.Path, routed));
-        http.Request.Path = routed;
-        http.Request.RouteValues.Clear();
-        http.SetEndpoint(null);
-        return reExecute.Next(http);
-    }
-
-    private Task RestoreAsync(HttpContext http, UnprefixedLocaleFeature rewritten, RequestDelegate next)
-    {
-        rewritten.Restored = true;
-        http.Request.Path = rewritten.VisitorPath;
-        if (marker.Redirects && IsRead(http) && !IsRunAgain(http))
+        http.SetEndpoint(endpoint);
+        http.Request.RouteValues = target.Values;
+        if (marker.Redirects && IsRead(http) && !IsRunAgain(http) && IsLocalizedPage(endpoint))
         {
             // Rendered or redirected, the answer depends on the visitor's locale.
             LocaleNegotiation.Vary(http, options);
             var culture = LocaleNegotiation.Negotiate(http, options);
-            var path = rewritten.VisitorPath.HasValue ? rewritten.VisitorPath.Value! : "/";
             if (!string.Equals(culture, _default, StringComparison.Ordinal) && LocationWithLocale(http, culture, path) is { } location)
             {
-                return Renderer(http).RedirectToAsync(http, location, permanent: false);
+                await Renderer(http).RedirectToAsync(http, location, permanent: false);
+                return;
             }
         }
 
-        return next(http);
+        await next(http);
+    }
+
+    /// <summary>
+    /// The location without the default culture's prefix, or null where that URL would not be routed back to this page:
+    /// it starts with another locale (<c>/en/nl</c>, the page for the slug <c>nl</c>, is not <c>/nl</c>, the Dutch home)
+    /// or with <c>_netjes</c>, or routing gives it to an endpoint of the app's own, or the location could lead off the site.
+    /// </summary>
+    private async Task<string?> WithoutTheDefaultLocaleAsync(HttpContext http, string rest)
+    {
+        rest = rest.Length == 0 ? "/" : rest;
+        var location = SafeLocation.Escape(http.Request.PathBase.Value + rest) + http.Request.QueryString.Value;
+        var first = FirstSegment(rest);
+        return SafeLocation.StaysOnTheSite(location) && !IsLocale(first) && !IsReserved(first)
+            && await RouteAsync(http, rest) is { Failed: false } target && IsLeftOver(target.Endpoint)
+            ? location
+            : null;
+    }
+
+    /// <summary>What routing chose for a path, with the request's method, host and headers.</summary>
+    private sealed record Routed(Endpoint? Endpoint, RouteValueDictionary Values, bool Failed);
+
+    /// <summary>
+    /// Runs routing for another path inside the request, from the position it has in the pipeline, and puts the request
+    /// back as it was. A short-circuit endpoint (<c>.ShortCircuit()</c>) runs inside routing itself, so a path one may
+    /// answer is not asked about: it counts as failed, as does a route routing cannot choose between.
+    /// </summary>
+    private async Task<Routed> RouteAsync(HttpContext http, string path)
+    {
+        if (shortCircuits.MayAnswer(path))
+        {
+            return new Routed(null, [], Failed: true);
+        }
+
+        var (savedPath, savedEndpoint, savedValues) = (http.Request.Path, http.GetEndpoint(), new RouteValueDictionary(http.Request.RouteValues));
+        var probe = new Probe();
+        http.Features.Set(probe);
+        http.Request.Path = path;
+        http.SetEndpoint(null);
+        http.Request.RouteValues = [];
+        try
+        {
+            await reExecute.Next(http);
+            return new Routed(probe.Endpoint, probe.Values, Failed: !probe.Done);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // AmbiguousMatchException: two endpoints tie for the path.
+            return new Routed(null, [], Failed: true);
+        }
+        finally
+        {
+            http.Features.Set<Probe>(null);
+            http.Request.Path = savedPath;
+            http.SetEndpoint(savedEndpoint);
+            http.Request.RouteValues = savedValues;
+        }
     }
 
     /// <summary>
@@ -195,17 +259,34 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     /// or of a mount), a rejection such as a 405 (which is no route endpoint), or a localized page, whose locale value
     /// the caller has found to be no supported culture.
     /// </summary>
-    private bool IsLeftOver(HttpContext http) => http.GetEndpoint() switch
+    private bool IsLeftOver(Endpoint? endpoint) => endpoint switch
     {
         null => true,
-        RouteEndpoint endpoint => endpoint.Metadata.GetMetadata<PageEndpointMetadata>() switch
+        RouteEndpoint route => route.Metadata.GetMetadata<PageEndpointMetadata>() switch
         {
-            { Pattern: null } => endpoint.Metadata.GetMetadata<ServerActionMetadata>() is null,
-            { } => LocalizedPageMatcher.StartsWithLocale(endpoint.RoutePattern, options.RouteParameter),
+            { Pattern: null } => route.Metadata.GetMetadata<ServerActionMetadata>() is null,
+            { } => StartsWithLocale(route.RoutePattern, options.RouteParameter),
             null => false,
         },
         _ => true,
     };
+
+    /// <summary>A localized page's endpoint: a page file's, a loader's or a page action's whose route starts with the locale.</summary>
+    private bool IsLocalizedPage(Endpoint? endpoint) =>
+        endpoint is RouteEndpoint route && route.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null }
+        && StartsWithLocale(route.RoutePattern, options.RouteParameter);
+
+    /// <summary>
+    /// An endpoint a URL without the default locale may reach: a localized page's, or one mapped through a page package's
+    /// mount below the locale, which the package's pages call at the mount's URL without it.
+    /// </summary>
+    private bool IsLocalized(Endpoint endpoint) =>
+        IsLocalizedPage(endpoint)
+        || (endpoint is RouteEndpoint route && route.Metadata.GetMetadata<PagePackageEndpointMetadata>() is not null
+            && route.Metadata.GetMetadata<PageEndpointMetadata>() is not { Pattern: null }
+            && StartsWithLocale(route.RoutePattern, options.RouteParameter));
+
+    private static bool IsReserved(string segment) => string.Equals(segment, "_netjes", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The supported culture a segment names, in any case, as configured.</summary>
     private string? Locale(string segment) =>

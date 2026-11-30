@@ -13,24 +13,15 @@ internal sealed record RawAnswer(int Status, IReadOnlyDictionary<string, string>
     {
         get
         {
-            // Chunked or not, the payload is the one JSON object in the body.
-            var start = Body.IndexOf('{');
-            var end = Body.LastIndexOf('}');
-            if (start < 0 || end < start)
+            // A client navigation's answer is JSON: a redirect payload, or a page's, which is no redirect. A body that
+            // does not parse fails the test rather than pass as no redirect.
+            if (Headers.GetValueOrDefault("Content-Type")?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) != true)
             {
                 return null;
             }
 
-            try
-            {
-                var payload = System.Text.Json.Nodes.JsonNode.Parse(Body[start..(end + 1)]);
-                return (string?)payload?["kind"] == "redirect" ? (string?)payload["location"] : null;
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                // A document, not a payload.
-                return null;
-            }
+            var payload = System.Text.Json.Nodes.JsonNode.Parse(Body);
+            return (string?)payload?["kind"] == "redirect" ? (string?)payload["location"] : null;
         }
     }
 }
@@ -64,7 +55,31 @@ internal static class RawRequests
             int.Parse(lines[0].Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture),
             lines.Skip(1).Select(line => line.Split(':', 2)).GroupBy(h => h[0], StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(h => h[1].Trim())), StringComparer.OrdinalIgnoreCase),
-            text[(headEnd + 4)..]);
+            Dechunked(lines, text[(headEnd + 4)..]));
+    }
+
+    /// <summary>The body as sent, its chunks joined when it came in chunks.</summary>
+    private static string Dechunked(string[] head, string body)
+    {
+        if (!head.Any(line => line.StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase) && line.Contains("chunked", StringComparison.OrdinalIgnoreCase)))
+        {
+            return body;
+        }
+
+        var result = new StringBuilder();
+        var at = 0;
+        while (true)
+        {
+            var sizeEnd = body.IndexOf("\r\n", at, StringComparison.Ordinal);
+            var size = Convert.ToInt32(body[at..sizeEnd].Split(';')[0].Trim(), 16);
+            if (size == 0)
+            {
+                return result.ToString();
+            }
+
+            result.Append(body, sizeEnd + 2, size);
+            at = sizeEnd + 2 + size + 2;
+        }
     }
 
     /// <summary>

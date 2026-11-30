@@ -298,6 +298,20 @@ public class LocaleRedirectTests
         Assert.Equal("redirect", (string?)payload["kind"]);
         Assert.Equal("/base/nl?tab=team", (string?)payload["location"]);
         Assert.Contains("Accept-Language", data.Headers.Vary);
+        // A document and a payload share the URL: caches keep them apart.
+        Assert.Contains(NetjesHeaders.Data, data.Headers.Vary);
+        Assert.Contains(NetjesHeaders.Segments, data.Headers.Vary);
+    }
+
+    [Fact]
+    public async Task TheRoot_EscapesTheBasePath_AsTheServerReadsIt()
+    {
+        await using var app = await StartAsync(pathBase: "/caf\u00e9 b");
+
+        var response = await SendAsync(app, "/caf%C3%A9%20b/");
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        Assert.Equal("/caf%C3%A9%20b/nl", response.Headers.Location?.OriginalString);
     }
 
     [Theory]
