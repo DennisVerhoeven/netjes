@@ -127,12 +127,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   const isAsset = (url: URL) =>
     url.search === '' && url.pathname.startsWith(`${basePath}/assets/`) && BUILT_ASSET.test(url.pathname.slice(basePath.length + '/assets/'.length));
 
-  // One change at a time in this worker: the state, the pages and the assets; and, where the browser has Web Locks, one
-  // at a time across every instance of the worker and the pages that take the same lock (named like the state cache).
-  // Without them another writer can still change the state meanwhile: every write reads it again first, and every
-  // change writes a generation no one wrote before, so a writer that acted on an old read cannot bring back a
-  // generation a request began in. What a read-then-write cannot rule out without a lock (another writer between the
-  // two) is handled where it matters: an answer that changed the scope is then not stored itself.
+  // Every change of the state and of the stored pages runs under a Web Lock named like the state cache, one at a time
+  // across every instance of the worker and the pages that take the same lock. The Cache API has no way to read and
+  // write in one step, so without Web Locks another writer could clear between a read and a write: the worker then
+  // stores no pages at all, and only clear() writes the state. Every change writes a generation no one wrote before.
   let chain: Promise<unknown> = Promise.resolve();
   const webLocks = () => (globalThis as unknown as { navigator?: { locks?: WebLocks } }).navigator?.locks;
   function serial<T>(work: () => Promise<T>): Promise<T> {
@@ -145,26 +143,30 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     return run;
   }
 
-  // A visitor this worker saw in a response while it could not read or write its state: until it has recorded them, the
-  // stored pages may be someone else's, so it shows none of them.
-  let unreconciled = false;
+  // The last generation this instance read or wrote, and a visitor it saw in a response but could not record (storage
+  // failed). While one is pending, no stored page is shown: they may be someone else's.
+  let known: number | undefined;
+  let pending: { scope: string; generation: number | undefined } | undefined;
 
   async function readState(): Promise<State> {
     const entry = await (await caches.open(names.state)).match(stateKey);
+    let state: State = { scope: null, generation: 0 };
     if (entry) {
       try {
         const value: unknown = await entry.json();
-        if (isState(value)) return value;
+        if (isState(value)) state = value;
       } catch {
         // An unreadable entry counts as none.
       }
     }
-    return { scope: null, generation: 0 };
+    known = state.generation;
+    return state;
   }
 
   async function writeState(state: State): Promise<void> {
     const body = JSON.stringify(state);
     await (await caches.open(names.state)).put(stateKey, new Response(body, { headers: { 'Content-Type': 'application/json' } }));
+    known = state.generation;
   }
 
   async function dropPages(): Promise<void> {
@@ -172,41 +174,67 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     await caches.delete(names.payloads);
   }
 
+  /** Writes a new scope and generation and drops every stored page; under the lock. */
+  async function changeScope(current: State, scope: string | null): Promise<State> {
+    const next = { scope, generation: nextGeneration(current.generation) };
+    await writeState(next);
+    await dropPages();
+    return next;
+  }
+
+  /**
+   * Records the visitor a response showed while storage failed, once storage works. A response begun in a generation
+   * that has moved since is too late to count. One begun when this instance knew no generation (it started while
+   * storage failed) cannot be placed: the worker then drops every stored page and forgets the scope.
+   */
+  async function settle(): Promise<void> {
+    if (!pending || !webLocks()) return;
+    await serial(async () => {
+      const seen = pending;
+      if (!seen) return;
+      const current = await readState();
+      if (seen.generation === undefined) await changeScope(current, null);
+      else if (seen.generation === current.generation && seen.scope !== current.scope) await changeScope(current, seen.scope);
+      if (pending === seen) pending = undefined;
+    });
+  }
+
   /**
    * Handles the scope of a response begun in `generation` and stores it when the server marked it. Resolves with the
    * generation the state holds after the response (another one when the response changed the scope) and whether it
    * stored the response and, for a document, the assets it lists; with `undefined` when the response began before a
-   * change or a clear. A response that changed the scope is stored only when `storeChange` is true and the change ran
-   * under a Web Lock: without one, another writer may have cleared between the read and the write.
+   * change or a clear. With `sameScope`, a response that changes the scope still drops the stored pages, but is not
+   * stored itself.
    */
   async function store(
     kind: PageKind,
     key: string,
     response: Response,
     generation: number,
-    storeChange: boolean,
+    sameScope = false,
   ): Promise<{ generation: number; stored: boolean } | undefined> {
     const scope = response.headers.get(SCOPE_HEADER);
-    const handled = await serial(async () => {
-      const current = await readState();
-      // Begun before the last change of visitor or the last clear: it may belong to the visitor before.
-      if (current.generation !== generation) return undefined;
-      if (scope !== null) unreconciled = false;
-      if (scope !== null && scope !== current.scope) {
-        const next = { scope, generation: nextGeneration(current.generation) };
-        await writeState(next);
-        await dropPages();
-        return { state: next, changed: true };
-      }
-      return { state: current, changed: false };
-    });
+    let handled: { state: State; changed: boolean } | undefined;
+    try {
+      handled = await serial(async () => {
+        const current = await readState();
+        // Begun before the last change of visitor or the last clear: it may belong to the visitor before.
+        if (current.generation !== generation) return undefined;
+        if (scope !== null && scope !== current.scope) return { state: await changeScope(current, scope), changed: true };
+        return { state: current, changed: false };
+      });
+    } catch (error) {
+      // The scope could not be recorded: show no stored page until it is.
+      if (scope !== null) pending = { scope, generation };
+      throw error;
+    }
     if (handled === undefined) {
       void response.body?.cancel().catch(() => {});
       return undefined;
     }
     const { state } = handled;
     const storable =
-      (!handled.changed || (storeChange && webLocks() !== undefined)) &&
+      !(sameScope && handled.changed) &&
       response.status === 200 &&
       !response.redirected &&
       response.headers.get(OFFLINE_HEADER) === '1' &&
@@ -226,7 +254,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       if (current.generation !== state.generation || current.scope !== scope) return false;
       const cache = await caches.open(names[kind]);
       await cache.put(key, new Response(body, { status: response.status, statusText: response.statusText, headers }));
-      // A clear by another worker or by the page between the read and the put: take the entry out again.
+      // A clear by the page between the read and the put, if it did not take the lock: take the entry out again.
       if ((await readState()).generation !== state.generation) {
         await cache.delete(key);
         return false;
@@ -235,18 +263,6 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     });
     const complete = stored && (kind !== 'documents' || (await keepAssets(key, new TextDecoder().decode(body))));
     return { generation: state.generation, stored: complete };
-  }
-
-  /** Records a visitor seen in a response while the state could not be read: drops the stored pages of another. */
-  async function reconcile(scope: string): Promise<void> {
-    await serial(async () => {
-      const current = await readState();
-      if (scope !== current.scope) {
-        await writeState({ scope, generation: nextGeneration(current.generation) });
-        await dropPages();
-      }
-      unreconciled = false;
-    });
   }
 
   /** Stores the built assets a document lists, then drops those no stored document lists. */
@@ -309,7 +325,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
 
   /** The stored copy of a page, served only under the scope it was stored with. */
   async function storedCopy(kind: PageKind, key: string): Promise<Response | undefined> {
-    if (unreconciled) return undefined;
+    await quietly(settle());
+    if (pending) return undefined;
     const entry = await (await caches.open(names[kind])).match(key, { ignoreVary: true });
     if (!entry) return undefined;
     const { scope } = await readState();
@@ -327,21 +344,28 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const key = withoutHash(request.url);
     // The generation when the request began: a response to it is stored only if no change came meanwhile. Storage
     // that fails leaves the page to the network, with nothing stored.
-    const started = readState().then(
-      (state) => state.generation,
-      () => undefined,
-    );
+    const started = (async () => {
+      if (!webLocks()) return undefined;
+      await quietly(settle());
+      try {
+        return (await readState()).generation;
+      } catch {
+        return undefined;
+      }
+    })();
+    // What this instance knew when the request began, for a scope it cannot record now.
+    const knownAtStart = started.then((generation) => generation ?? known);
     const fromNetwork = started.then(async (generation) => {
       const response = await fetch(request);
       return { response, copy: generation === undefined ? undefined : response.clone(), generation };
     });
     const background = fromNetwork
       .then(async ({ response, copy, generation }): Promise<unknown> => {
-        if (copy && generation !== undefined) return store(kind, key, copy, generation, true);
+        if (copy && generation !== undefined) return store(kind, key, copy, generation);
         const scope = response.headers.get(SCOPE_HEADER);
-        if (scope === null) return undefined;
-        unreconciled = true;
-        return reconcile(scope);
+        if (scope === null || !webLocks()) return undefined;
+        pending = { scope, generation: await knownAtStart };
+        return settle();
       })
       .catch(() => undefined);
     const offline = async () => (await quietly(storedCopy(kind, key))) ?? (kind === 'documents' ? await quietly(fallback()) : undefined) ?? Response.error();
@@ -382,9 +406,9 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const pages = (typeof urls === 'string' ? [urls] : [...urls]).map(pageUrl);
     const outside = pages.find((url) => !belowBase(url));
     if (outside) throw new Error(`netjes: ${outside.href} is not a page of this app`);
+    if (!webLocks()) throw new Error('netjes: this browser has no Web Locks, so the worker stores no pages');
     // One request after the other. The first response may change the scope (the first page a worker sees, or a visitor
-    // it had not seen yet): without a Web Lock that response is not stored, so the page is fetched once more under the
-    // new generation. After it, any change, by a response or a clear, fails the batch.
+    // it had not seen yet); after it, any change, by a response or a clear, fails the batch.
     let { generation } = await readState();
     let first = true;
     for (const url of pages) {
@@ -392,24 +416,17 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         ['documents', { Accept: 'text/html' }],
         ['payloads', { [DATA_HEADER]: '1', Accept: 'application/json' }],
       ] as const) {
-        for (let attempt = 0; ; attempt++) {
-          let response: Response;
-          try {
-            response = await fetch(url.href, { headers, credentials: 'same-origin' });
-          } catch (error) {
-            throw new Error(`netjes: could not keep ${url.href} offline: the network failed`, { cause: error });
-          }
-          const result = await store(kind, url.href, response, generation, first);
-          if (result?.stored) {
-            generation = result.generation;
-            break;
-          }
-          if (first && attempt === 0 && result !== undefined && result.generation !== generation) {
-            generation = result.generation;
-            continue;
-          }
+        let response: Response;
+        try {
+          response = await fetch(url.href, { headers, credentials: 'same-origin' });
+        } catch (error) {
+          throw new Error(`netjes: could not keep ${url.href} offline: the network failed`, { cause: error });
+        }
+        const result = await store(kind, url.href, response, generation, !first);
+        if (!result?.stored) {
           throw new Error(`netjes: could not keep ${url.href} offline: the server did not mark it, its assets failed, or the visitor changed`);
         }
+        generation = result.generation;
         first = false;
       }
     }

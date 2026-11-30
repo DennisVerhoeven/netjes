@@ -89,11 +89,18 @@ async function start(options: OfflinePagesOptions = {}): Promise<OfflinePages> {
   return worker;
 }
 
+/** The state the worker persisted: its scope and generation. */
+async function persisted(prefix = `netjes-offline:${ORIGIN}/`): Promise<{ scope: string | null; generation: number }> {
+  const cache = storage.caches.get(`${prefix}:state`);
+  const [key] = (await cache?.keys()) ?? [];
+  if (!cache || !key) return { scope: null, generation: 0 };
+  return (await cache.match(key))!.json();
+}
+
 async function storeAsEach(worker: OfflinePages, who: string, ...paths: string[]) {
   visitor = who;
   for (const path of paths) {
     servePage(path);
-    // Twice: without Web Locks the answer that changed the scope is not stored.
     await open(worker, path);
     await data(worker, path);
   }
@@ -502,41 +509,32 @@ describe("the visitor's scope", () => {
     expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
   });
 
-  it('without Web Locks, stores no answer that changed the scope while another worker cleared', async () => {
+  it('without Web Locks, stores no page, and only clear() writes the state', async () => {
     vi.stubGlobal('navigator', {});
-    const first = await start({ fallback: undefined });
-    const second = offlinePages({ fallback: undefined });
-    visitor = 'A';
+    servePage('/a');
+    const first = await start();
+    const second = offlinePages({ fallback: '/offline' });
+    await storeAsEach(first, 'A', '/a');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect((await persisted()).scope).toBeNull();
+    await expect(first.keep('/a')).rejects.toThrow(/Web Locks/);
+
+    // A late answer around another worker's clear leaves what the clear wrote.
+    visitor = 'B';
     servePage('/p');
     network.hold('/p');
     const late = navigation(`${ORIGIN}/p`);
     first.handle(late);
     await network.arrival('/p');
-    // The answer's scope check reads the state, then the other worker's clear lands before it writes the new scope.
-    const slow = storage.pauseNextMatch(`netjes-offline:${ORIGIN}/:state`);
+    const generation = await second.clear();
     network.release('/p');
-    await slow.reading;
-    await second.clear();
-    slow.resume();
     await (await late.answer()).text();
     await late.done();
+    expect(await persisted()).toEqual({ scope: null, generation });
     expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
-  });
 
-  it('without Web Locks, stores the next answer after a change of scope, and keep() fetches again', async () => {
-    vi.stubGlobal('navigator', {});
-    servePage('/a');
-    servePage('/b');
-    const worker = await start({ fallback: undefined });
-    await open(worker, '/a');
-    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
-    await open(worker, '/a');
-    expect(storage.holding(`${ORIGIN}/a`)).toEqual([`netjes-offline:${ORIGIN}/:documents`]);
-
-    visitor = 'B';
-    await worker.keep('/b');
-    expect(storage.holding(`${ORIGIN}/b`).sort()).toEqual([`netjes-offline:${ORIGIN}/:documents`, `netjes-offline:${ORIGIN}/:payloads`]);
-    expect(network.requestsFor('/b').filter((r) => r.headers.get('X-Netjes-Data') === null)).toHaveLength(2);
+    network.state = 'down';
+    expect((await open(first, '/a')).text).toContain('<h1>You are offline</h1>');
   });
 
   it('writes the state and the stored pages only under the Web Lock', async () => {
@@ -570,6 +568,78 @@ describe("the visitor's scope", () => {
     const page = await open(worker, '/a');
     expect(page.text).toContain('<h1>You are offline</h1>');
     expect((await data(worker, '/a')).response.type).toBe('error');
+    expect((await persisted()).scope).toBe('anon');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    const restarted = offlinePages({ fallback: '/offline' });
+    expect((await open(restarted, '/a')).text).toContain('<h1>You are offline</h1>');
+  });
+
+  it('serves no stored page when writing the new scope failed, until it wrote it', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    let failures = 1;
+    storage.onWrite = (write) => {
+      if (write.op === 'put' && write.cache.endsWith(':state') && failures-- > 0) throw new DOMException('quota', 'QuotaExceededError');
+    };
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(worker, '/signed-out');
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await persisted()).scope).toBe('anon');
+    expect((await open(offlinePages({ fallback: '/offline' }), '/a')).text).toContain('<h1>You are offline</h1>');
+  });
+
+  it('serves no stored page while the new scope cannot be written at all', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    storage.onWrite = (write) => {
+      if (write.op === 'put' && write.cache.endsWith(':state')) throw new DOMException('quota', 'QuotaExceededError');
+    };
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(worker, '/signed-out');
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await data(worker, '/a')).response.type).toBe('error');
+  });
+
+  it('drops every stored page for a visitor seen while storage failed in a worker that never read its state', async () => {
+    const first = await start();
+    await storeAs(first, 'A', '/a');
+    const restarted = offlinePages({ fallback: '/offline' });
+    storage.broken = true;
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(restarted, '/signed-out');
+    storage.broken = false;
+    network.state = 'down';
+    expect((await open(restarted, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect((await persisted()).scope).toBeNull();
+  });
+
+  it('lets no answer begun while storage failed replace a visitor recorded after it', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    storage.broken = true;
+    visitor = 'A';
+    servePage('/p', { offline: false });
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    worker.handle(late);
+    await network.arrival('/p');
+    storage.broken = false;
+    await storeAs(worker, 'B', '/b');
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+
+    expect((await persisted()).scope).toBe('B');
+    network.state = 'down';
+    expect((await open(worker, '/b')).text).toContain('<h1>/b for B</h1>');
   });
 
   it('reads the scope it stored under after a restart', async () => {
@@ -621,7 +691,9 @@ describe('storage that fails', () => {
     worker.handle(event);
     await vi.advanceTimersByTimeAsync(5000);
     const response = await event.answer();
+    expect(response.status).toBe(200);
     expect(response.headers.get('Server-Timing')).toBeNull();
+    expect(await response.text()).toContain('<h1>/page for anon</h1>');
     await event.done();
   });
 
@@ -855,14 +927,21 @@ describe('assets', () => {
   });
 
   it('fetches assets without cookies and stores none the server marked private or not to store', async () => {
-    servePage('/page', { assets: { scripts: ['/assets/mine-AAAA0005.js', '/assets/never-AAAA0006.js', '/assets/app-AAAA0001.js'] } });
+    const listed = ['/assets/mine-AAAA0005.js', '/assets/never-AAAA0006.js', '/assets/later-AAAA0007.js', '/assets/field-AAAA0008.js', '/assets/sub%2Fapp-AAAA0001.js', '/assets/app-AAAA0001.js'];
+    servePage('/page', { assets: { scripts: listed } });
     serveAsset('/assets/app-AAAA0001.js');
+    serveAsset('/assets/sub%2Fapp-AAAA0001.js');
+    network.route('/assets/later-AAAA0007.js', () => new Response('personal', { headers: { 'Cache-Control': 'max-age=60, private' } }));
+    network.route('/assets/field-AAAA0008.js', () => new Response('personal', { headers: { 'Cache-Control': 'private="Set-Cookie", max-age=60' } }));
     network.route('/assets/mine-AAAA0005.js', () => new Response('personal', { headers: { 'Cache-Control': 'private, max-age=60' } }));
     network.route('/assets/never-AAAA0006.js', () => new Response('personal', { headers: { 'Cache-Control': 'No-Store' } }));
     const worker = await start({ fallback: undefined });
     await open(worker, '/page');
     expect(storage.holding(`${ORIGIN}/assets/mine-AAAA0005.js`)).toEqual([]);
     expect(storage.holding(`${ORIGIN}/assets/never-AAAA0006.js`)).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/assets/later-AAAA0007.js`)).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/assets/field-AAAA0008.js`)).toEqual([]);
+    expect(network.requestsFor('/assets/sub%2Fapp-AAAA0001.js')).toEqual([]);
     expect(storage.holding(`${ORIGIN}/assets/app-AAAA0001.js`)).toHaveLength(1);
     for (const request of network.requests.filter((r) => r.url.includes('/assets/'))) expect(request.credentials, request.url).toBe('omit');
   });
