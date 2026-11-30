@@ -35,7 +35,12 @@ export function Document({ info, lang = info.lang, dataJson, children }: Documen
     <html lang={lang} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        {/* The app's metadata files at the root of app/, which the server found. The route tree writes the viewport tag
+            and the rest of the head: it knows the page's viewport and metadata. */}
+        {info.head?.icons.map((icon) => (
+          <link key={`${icon.rel}:${icon.href}`} rel={icon.rel} href={icon.href} type={icon.type} sizes={icon.sizes} />
+        ))}
+        {info.head?.manifest && <link rel="manifest" href={info.head.manifest} />}
         {/* Vite reads the nonce from here for the styles it injects. */}
         {nonce && <meta property="csp-nonce" nonce={nonce} />}
         {/* Collects Page.Defer values streamed in before the client script runs. A client render finds it in the

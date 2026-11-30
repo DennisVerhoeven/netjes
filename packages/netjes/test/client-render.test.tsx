@@ -38,7 +38,9 @@ afterEach(() => {
 function clientRenderShell(payload: unknown) {
   document.documentElement.lang = 'en';
   document.head.innerHTML =
-    `<meta charset="utf-8"><script>${DEFERRED_BOOTSTRAP}</script><title>From C#</title>` +
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<link rel="icon" href="/icon.svg?0123456789abcdef" type="image/svg+xml" sizes="any"><link rel="manifest" href="/manifest.webmanifest">' +
+    `<script>${DEFERRED_BOOTSTRAP}</script><title>From C#</title>` +
     '<link rel="stylesheet" href="/assets/entry.css"><script type="module" src="/assets/entry.js" async></script>';
   document.body.innerHTML =
     `<script id="__NETJES_DATA__" type="application/json">${JSON.stringify(payload)}</script>` +
@@ -58,7 +60,13 @@ it('renders the page of a client-render shell in the browser, with no errors, ma
     url: '/',
     version: 'v1',
     metadata: { title: 'Hello' },
-    document: { lang: 'en', assets: { stylesheets: ['/assets/entry.css'], modulePreloads: [], scripts: ['/assets/entry.js'] }, errorPage: null, clientRender: true },
+    document: {
+      lang: 'en',
+      assets: { stylesheets: ['/assets/entry.css'], modulePreloads: [], scripts: ['/assets/entry.js'] },
+      errorPage: null,
+      clientRender: true,
+      head: { icons: [{ rel: 'icon', href: '/icon.svg?0123456789abcdef', type: 'image/svg+xml', sizes: 'any' }], manifest: '/manifest.webmanifest' },
+    },
   });
   // A value that streamed in before the client entry ran, as the bootstrap collects it.
   globals.__netjes_v = { d0: ['first', undefined] };
@@ -81,6 +89,10 @@ it('renders the page of a client-render shell in the browser, with no errors, ma
     // React's own title replaced the one .NET wrote.
     expect(document.title).toBe('Hello');
     expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    // And one viewport tag, the route's, in place of the shell's; the metadata links once each.
+    expect(document.querySelectorAll('meta[name="viewport"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="icon"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
     expect(errors).not.toHaveBeenCalled();
     expect(reported).toEqual([]);
   } finally {
