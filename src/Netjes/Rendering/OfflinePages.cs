@@ -27,6 +27,12 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     /// <summary>Set on a request whose response gets the scope callback: the renderer marks its response then.</summary>
     private const string ScopedKey = "Netjes.OfflineScoped";
 
+    /// <summary>Set on a request Netjes answers ahead of authentication and authorization.</summary>
+    private const string AheadKey = "Netjes.AheadOfAuthentication";
+
+    /// <summary>The value of <see cref="PageResponseHeader"/> on a redirect the renderer wrote.</summary>
+    private const string RedirectMark = "redirect";
+
     /// <summary>
     /// On a response the renderer wrote, while the scope callback runs for it, which takes it off before the headers go
     /// out. The output cache keeps it among a stored entry's headers, so an answer from the cache is known as a page
@@ -70,12 +76,27 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     /// The renderer wrote this response, so it is a page response whatever endpoint it came from, also when the output
     /// cache answers with it later (<see cref="PageResponseHeader"/>).
     /// </summary>
-    public static void MarkPageResponse(HttpContext http)
+    public static void MarkPageResponse(HttpContext http) => Mark(http, "1");
+
+    /// <summary>
+    /// <see cref="MarkPageResponse"/> for a redirect, a 3xx or a redirect payload. One that has no <c>Cache-Control</c>
+    /// as it starts goes out <c>no-store, private</c>, as a page without one of its own does: a 308 and a 200 payload may
+    /// otherwise be kept by a shared cache and handed to another visitor, scope and all.
+    /// </summary>
+    public static void MarkRedirect(HttpContext http) => Mark(http, RedirectMark);
+
+    /// <summary>
+    /// Netjes answers this request ahead of authentication and authorization (a redirect to the URL's own spelling, the
+    /// client router's hand-off): its scope is that of the user they would find.
+    /// </summary>
+    public static void MarkAheadOfAuthentication(HttpContext http) => http.Items[AheadKey] = true;
+
+    private static void Mark(HttpContext http, string value)
     {
         http.Items[PageResponseKey] = true;
         if (http.Items.ContainsKey(ScopedKey))
         {
-            http.Response.Headers[PageResponseHeader] = "1";
+            http.Response.Headers[PageResponseHeader] = value;
         }
     }
 
@@ -104,6 +125,7 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
             http.Response.OnStarting(static async state =>
             {
                 var (pages, http) = ((OfflinePages, HttpContext))state;
+                var mark = http.Response.Headers[PageResponseHeader];
                 var rendered = http.Response.Headers.Remove(PageResponseHeader);
                 if (!IsPageResponse(http, rendered))
                 {
@@ -117,10 +139,8 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
                     http.Response.Headers.Remove(NetjesHeaders.Offline);
                 }
 
-                if (http.Response.Headers.CacheControl.Count == 0)
+                if (mark == RedirectMark && http.Response.Headers.CacheControl.Count == 0)
                 {
-                    // A redirect goes out without one, and a 308 or a 200 redirect payload may be kept by a shared cache
-                    // and handed to another visitor, scope and all. Pages have this default already.
                     http.Response.Headers.CacheControl = "no-store, private";
                 }
             }, (this, http));
@@ -130,15 +150,16 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     }
 
     /// <summary>
-    /// The request's user. In an app that authenticates, when the response starts before authentication ran (the
-    /// middleware sets <see cref="IAuthenticationFeature"/> first thing): a redirect to the URL's own spelling, the client
-    /// router's request for a URL no page answers, a failure ahead of it, the user authentication and the endpoint's
-    /// authorization would find, so the scope is the visitor's there too. <see cref="Unknown"/>'s principal when that
-    /// fails.
+    /// The request's user. For a response Netjes answers ahead of authentication and authorization (a redirect to the
+    /// URL's own spelling, the client router's hand-off) and, in an app that authenticates, any response that starts
+    /// before authentication ran (the middleware sets <see cref="IAuthenticationFeature"/> first thing; a failure ahead
+    /// of it), the user authentication and the endpoint's authorization would find, so the scope is the visitor's there
+    /// too. <see cref="Unknown"/>'s principal when a scheme throws.
     /// </summary>
     private async Task<ClaimsPrincipal?> VisitorAsync(HttpContext http)
     {
-        if (!_authenticates || http.Features.Get<IAuthenticationFeature>() is not null)
+        var ahead = http.Items.ContainsKey(AheadKey) || (_authenticates && http.Features.Get<IAuthenticationFeature>() is null);
+        if (!ahead)
         {
             return http.User;
         }
@@ -147,7 +168,7 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
         {
             return await ConventionAuthorization.UserAsync(http, http.GetEndpoint()?.Metadata ?? []);
         }
-        catch (Exception)
+        catch (Exception) when (!http.RequestAborted.IsCancellationRequested)
         {
             // Authentication fails the same way where it runs; here the visitor stays unknown (not signed out), and
             // nothing is stored.

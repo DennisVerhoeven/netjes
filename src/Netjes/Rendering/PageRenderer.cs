@@ -545,7 +545,7 @@ internal sealed class PageRenderer(
     /// </summary>
     internal async Task RedirectToAsync(HttpContext http, string location, bool permanent)
     {
-        OfflinePages.MarkPageResponse(http);
+        OfflinePages.MarkRedirect(http);
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         if (http.RequestServices.GetService<IDraftMode>()?.IsEnabled ?? false)
         {

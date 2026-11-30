@@ -59,6 +59,7 @@ internal sealed class OtherSpellings(NetjesContext context)
 
         if (page)
         {
+            OfflinePages.MarkAheadOfAuthentication(http);
             return http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, location, permanent: true);
         }
 

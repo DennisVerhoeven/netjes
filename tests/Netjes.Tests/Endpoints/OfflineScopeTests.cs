@@ -75,14 +75,15 @@ public class OfflineScopeTests
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "carol")], "Carol")), Scheme.Name)));
     }
 
-    /// <summary>An app's own policy evaluator, which signs in the user <c>dave</c> whatever the policy names.</summary>
+    /// <summary>
+    /// An app's own policy evaluator, which signs in the user <c>dave</c> whatever the policy names. It only returns its
+    /// ticket: the authorization middleware puts the ticket's user on the request.
+    /// </summary>
     private sealed class DaveEvaluator(IAuthorizationService authorization) : Microsoft.AspNetCore.Authorization.Policy.PolicyEvaluator(authorization)
     {
-        public override Task<AuthenticateResult> AuthenticateAsync(AuthorizationPolicy policy, HttpContext context)
-        {
-            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "dave")], "Dave"));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(context.User, "Dave")));
-        }
+        public override Task<AuthenticateResult> AuthenticateAsync(AuthorizationPolicy policy, HttpContext context) =>
+            Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "dave")], "Dave")), "Dave")));
     }
 
     /// <summary>Caches every GET, signed in or not, as an app's own policy may.</summary>
@@ -526,6 +527,63 @@ public class OfflineScopeTests
 
         Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
         Assert.Equal(dave, Scope(spelling));
+    }
+
+    [Fact]
+    public async Task AheadOfAuthorization_InAnAppWithoutAuthentication_ItsPolicyEvaluatorFindsTheUser()
+    {
+        await using var app = await TestApp.StartAsync(
+            Files,
+            map: a => a.MapPageLoader("/staff", () => Page.Props()).RequireAuthorization().AvailableOffline(),
+            services: s =>
+            {
+                s.AddAuthorization();
+                s.AddSingleton<Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator, DaveEvaluator>();
+            },
+            configureApp: a => a.UseAuthorization(),
+            kestrel: true);
+        var dave = Personal(await ScopeAsync(app, "/staff"));
+
+        var spelling = await SendAsync(app, "/Staff");
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
+        Assert.Equal(dave, Scope(spelling));
+    }
+
+    [Fact]
+    public async Task OnlyARedirectWithoutACacheControlOfItsOwn_GoesOutPrivate()
+    {
+        await using var app = await TestApp.StartAsync(
+            Files,
+            map: a =>
+            {
+                a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline();
+                a.MapPageLoader("/plain", () => Page.Props()).CachePage(TimeSpan.FromMinutes(5));
+                a.MapPageLoader("/away", (HttpContext http) =>
+                {
+                    http.Response.Headers.CacheControl = "private, max-age=60";
+                    return Page.Redirect("/plain");
+                });
+            },
+            services: s => s.AddOutputCache(),
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+
+        // A CachePage page goes out as it would without offline pages: no Cache-Control, fresh or from the cache.
+        var plain = await SendAsync(app, "/plain");
+        var cachedPlain = await SendAsync(app, "/plain");
+        var away = await SendAsync(app, "/away");
+
+        Assert.Equal("anon", Scope(cachedPlain));
+        Assert.Null(plain.Headers.CacheControl);
+        Assert.Null(cachedPlain.Headers.CacheControl);
+        // The app's own Cache-Control on a redirect is its own, as on a page.
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, away.StatusCode);
+        Assert.Equal("anon", Scope(away));
+        Assert.True(away.Headers.CacheControl?.Private);
+        Assert.Equal(TimeSpan.FromSeconds(60), away.Headers.CacheControl?.MaxAge);
+        Assert.False(away.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
