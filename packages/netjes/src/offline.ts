@@ -63,7 +63,7 @@ async function send(worker: ServiceWorker | null, message: OfflineMessage, timeo
 async function clearCaches(scope: string): Promise<void> {
   const prefix = `netjes-offline:${scope}`;
   const state = await caches.open(`${prefix}:state`);
-  const key = new URL('__netjes_offline_state__', scope).href;
+  const key = new URL('__netjes-offline-state', scope).href;
   const stored = await state.match(key);
   let scopeValue: string | null = null;
   let generation = 0;

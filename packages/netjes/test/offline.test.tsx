@@ -4,7 +4,7 @@ import { DATA_ELEMENT_ID } from '../src/payload.ts';
 
 const scope = new URL('/base/', window.location.href).href;
 const prefix = `netjes-offline:${scope}`;
-const stateKey = new URL('__netjes_offline_state__', scope).href;
+const stateKey = new URL('__netjes-offline-state', scope).href;
 const done = { type: 'netjes:done', generation: 8 };
 const failed = { type: 'netjes:failed' };
 
@@ -32,7 +32,7 @@ function storage(savedGeneration: number | null = 7) {
   ]);
   const cacheStorage = {
     keys: vi.fn(async () => [...names]),
-    open: vi.fn(async () => ({
+    open: vi.fn(async (_name: string) => ({
       match: async (key: string) => state.get(key)?.clone(),
       put: async (key: string, response: Response) => void state.set(key, response),
     })),
@@ -170,6 +170,22 @@ describe('offline client helpers', () => {
     await clearing;
 
     await expect(state.get(stateKey)?.json()).resolves.toEqual({ scope: null, generation: 1 });
+  });
+
+  it('invalidates a pending worker write after a page-side clear', async () => {
+    vi.useFakeTimers();
+    const { cacheStorage } = storage();
+    const state = await cacheStorage.open(`${prefix}:state`);
+    const started = await (await state.match(stateKey))?.json();
+    const posted = messages();
+    const clearing = netjes.clearOffline();
+    await posted;
+    await vi.runAllTimersAsync();
+    await clearing;
+
+    // The worker checks the persisted generation again before storing its response.
+    const current = await (await state.match(stateKey))?.json();
+    expect(current.generation).toBeGreaterThan(started.generation);
   });
 
   it.each(['timeout', 'failed'])('rejects a keep request after %s without clearing any caches', async (failure) => {
