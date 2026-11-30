@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
-using Netjes.Routing;
 
 namespace Netjes.Rendering;
 
@@ -13,10 +12,11 @@ namespace Netjes.Rendering;
 /// while the first of them runs, so a second subscriber would otherwise wait for the first's stream to end, and a stream
 /// it may store is copied into memory as it is sent. A request is a stream's when its endpoint declares that it produces
 /// <c>text/event-stream</c> (<c>TypedResults.ServerSentEvents</c> does, and <c>.Produces(200, contentType:
-/// "text/event-stream")</c>) or, for an endpoint that is not a page, when its <c>Accept</c> asks for
-/// <c>text/event-stream</c> (an <c>EventSource</c> sends that). A page never streams events, so a visitor cannot skip
-/// its cache by asking for them. A <c>text/event-stream</c> response neither told is still never stored, once it has
-/// ended.
+/// "text/event-stream")</c>) or when its <c>Accept</c> asks for <c>text/event-stream</c> at any quality but 0 (an
+/// <c>EventSource</c> sends that). That holds for a page too: a page that only a base policy caches, asked for that
+/// way, is rendered, neither served from the cache nor stored, which gives a visitor nothing a query the page does not
+/// read would not. A
+/// <c>text/event-stream</c> response neither told is still never stored, once it has ended.
 /// <para>
 /// Added after the app's own base policies (<see cref="StreamedResponseCacheBasePolicySetup"/>): a policy that turns
 /// caching on, as ASP.NET Core's default one does, would otherwise turn it back on after this one.
@@ -29,7 +29,7 @@ internal sealed class StreamedResponseCachePolicy : IOutputCachePolicy
     public ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
-        if (Declared(http.GetEndpoint()) || (http.GetEndpoint()?.Metadata.GetMetadata<PageEndpointMetadata>() is null && Accepted(http.Request)))
+        if (Declared(http.GetEndpoint()) || Accepted(http.Request))
         {
             context.EnableOutputCaching = false;
             context.AllowCacheLookup = false;

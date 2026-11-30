@@ -303,6 +303,79 @@ public class StreamedResponseHeadersTests
         Assert.Equal(1, calls);
     }
 
+    /// <summary>
+    /// The request-stage rule reads <c>Accept</c> as a list of media ranges: any spelling of <c>text/event-stream</c>,
+    /// at any quality but 0, keeps the request out of the output cache, whatever its endpoint then answers. A JSON
+    /// endpoint shows it, since its response alone would be stored.
+    /// </summary>
+    [Theory]
+    [InlineData("TEXT/Event-Stream", 2)]
+    [InlineData("application/json;q=0.9, text/event-stream;q=0.5", 2)]
+    [InlineData("text/event-stream;q=0", 1)]
+    [InlineData("application/json", 1)]
+    public async Task RequestThatAcceptsAnEventStream_UnderACacheEveryGetPolicy_IsNotCached(string accept, int expectedCalls)
+    {
+        var calls = 0;
+        await using var app = await CachingEveryGetAsync(a => a.MapGet("/api/count", () => Interlocked.Increment(ref calls)));
+
+        for (var i = 0; i < 2; i++)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/count");
+            request.Headers.TryAddWithoutValidation("Accept", accept);
+            (await app.Client.SendAsync(request, Ct)).EnsureSuccessStatusCode();
+        }
+
+        Assert.Equal(expectedCalls, calls);
+    }
+
+    /// <summary>
+    /// A page asked for with <c>Accept: text/event-stream</c> is treated as any other endpoint: under a base policy that
+    /// caches every GET it is rendered, neither served from the cache nor stored, while the same page asked for as usual
+    /// is still cached. Skipping a page's cache this way gives a visitor nothing a query the page does not read would
+    /// not. A page's own <c>CachePage</c>, like any policy on the endpoint itself, runs after the base policies and
+    /// still applies.
+    /// </summary>
+    [Fact]
+    public async Task Page_AskedForAsAnEventStream_IsLeftOutOfTheBasePolicy_ButNotOutOfItsOwn()
+    {
+        var loads = new Dictionary<string, int>();
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/cached/page.tsx"],
+            map: a =>
+            {
+                a.MapPageLoader("/", () => Page.Props(new { Load = loads["/"] = loads.GetValueOrDefault("/") + 1 }));
+                a.MapPageLoader("/cached", () => Page.Props(new { Load = loads["/cached"] = loads.GetValueOrDefault("/cached") + 1 }))
+                    .CachePage(TimeSpan.FromMinutes(5));
+            },
+            services: s => s.AddOutputCache(o => o.AddBasePolicy(b => b.Cache())),
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+
+        async Task GetAsync(string path, bool eventStream)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add(NetjesHeaders.Data, "1");
+            if (eventStream)
+            {
+                request.Headers.Accept.ParseAdd("text/event-stream");
+            }
+
+            (await app.Client.SendAsync(request, Ct)).EnsureSuccessStatusCode();
+        }
+
+        foreach (var path in new[] { "/", "/cached" })
+        {
+            await GetAsync(path, eventStream: true);
+            await GetAsync(path, eventStream: true);
+            await GetAsync(path, eventStream: false);
+            await GetAsync(path, eventStream: false);
+        }
+
+        // "/": both event-stream requests rendered, then one render stored and served. "/cached": one render for all.
+        Assert.Equal((3, 1), (loads["/"], loads["/cached"]));
+    }
+
     public static TheoryData<string> Streams => ["typed", "declared", "undeclared"];
 
     /// <summary>
