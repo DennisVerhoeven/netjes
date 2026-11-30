@@ -897,6 +897,38 @@ describe('a clear', () => {
     }
   });
 
+  it("does not ask again for an answer that was on its way when the pages were cleared, when a later page opened the visitor's cache again", async () => {
+    for (const clear of [(worker: OfflinePages) => worker.clear(), () => clearByThePage()]) {
+      storage = new FakeCacheStorage();
+      vi.stubGlobal('caches', storage);
+      network = new FakeNetwork(ORIGIN);
+      vi.stubGlobal('fetch', network.fetch);
+      serveFallback();
+      answers = new Map();
+      const worker = await start();
+      await storeAs(worker, 'A', '/a');
+      // /p begins while A's cache is there; the clear deletes it, and /q, loaded after the clear, opens A's cache again.
+      const late = await heldOnItsWay(worker);
+      await clear(worker);
+      await storeAs(worker, 'A', '/q');
+      const names = pageCaches();
+      expect(names).toHaveLength(1);
+
+      network.release('/p');
+      await (await late.answer()).text();
+      const next = await Promise.race([late.done().then(() => 'done'), network.arrival('/p').then(() => 'asked again')]);
+      if (next === 'asked again') {
+        network.release('/p');
+        await late.done();
+      }
+
+      expect(next).toBe('done');
+      expect(network.requestsFor('/p')).toHaveLength(1);
+      expect(pageCaches()).toEqual(names);
+      expect(storedIn('/p')).toEqual([]);
+    }
+  });
+
   it('two clears at once leave nothing', async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a');
