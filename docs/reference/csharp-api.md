@@ -508,7 +508,7 @@ Lets a service worker keep the page for offline use (`netjes/service-worker`). O
 - A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker may store it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](../guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
 - Its payloads are always complete: it ignores `X-Netjes-Segments`, so every layout's props are in it and a stored payload works after any page. With `CachePage`, one payload entry is kept whatever that header says.
 - While any endpoint carries it, every page the renderer writes carries `X-Netjes-Offline-Scope`, whose visitor the worker keeps stored pages for ([`NetjesHeaders`](#netjesheaders)). A visitor whose scope is `unknown` gets no `X-Netjes-Offline`.
-- `Cache-Control` is unchanged: HTTP caches still must not keep the page ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
+- `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
 - The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](../guides/security.md#what-netjes-checks)).
 
 ### IPageCache
