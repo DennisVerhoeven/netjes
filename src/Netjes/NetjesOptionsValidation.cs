@@ -32,6 +32,12 @@ internal sealed class NetjesOptionsValidation : IValidateOptions<NetjesOptions>
         }
 
         const string Form = "Set it to the site's public URL, such as https://example.com or https://example.com/shop/.";
+        // First, and without the value: the message would otherwise put the password in the startup log.
+        if (url.IsAbsoluteUri && url.UserInfo.Length > 0)
+        {
+            return $"Netjes:SiteUrl has credentials (a name and a password before an @), which would be written into every page's head. {Form}";
+        }
+
         if (!url.IsAbsoluteUri)
         {
             return $"Netjes:SiteUrl is '{url.OriginalString}', which is not an absolute URL. {Form}";
@@ -42,9 +48,9 @@ internal sealed class NetjesOptionsValidation : IValidateOptions<NetjesOptions>
             return $"Netjes:SiteUrl is '{url.OriginalString}', which is not an http or https URL. {Form}";
         }
 
-        if (url.Query.Length > 0 || url.Fragment.Length > 0 || url.UserInfo.Length > 0)
+        if (url.Query.Length > 0 || url.Fragment.Length > 0)
         {
-            return $"Netjes:SiteUrl is '{url.OriginalString}', which has a query, a fragment or credentials. {Form}";
+            return $"Netjes:SiteUrl is '{url.OriginalString}', which has a query or a fragment. {Form}";
         }
 
         return null;

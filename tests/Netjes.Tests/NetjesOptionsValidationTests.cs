@@ -84,13 +84,26 @@ public class NetjesOptionsValidationTests
     [InlineData("file:///var/www/")]
     [InlineData("https://example.com/?ref=1")]
     [InlineData("https://example.com/#top")]
-    [InlineData("https://user:secret@example.com/")]
     public void ASiteUrl_ThatIsNotAPlainHttpUrl_IsRefused(string url)
     {
         var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url)));
 
         Assert.Contains("Netjes:SiteUrl", ex.Message);
         Assert.Contains("https://example.com", ex.Message); // the form that works
+    }
+
+    [Theory]
+    [InlineData("https://user:secret@example.com/")]
+    [InlineData("ftp://user:secret@example.com/")]
+    [InlineData("https://user:secret@example.com/?q=1")]
+    public void ASiteUrlWithCredentials_IsRefused_WithoutRepeatingThem(string url)
+    {
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url)));
+
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+        Assert.Contains("credentials", ex.Message);
+        Assert.DoesNotContain("secret", ex.Message);
+        Assert.DoesNotContain("user", ex.Message);
     }
 
     [Fact]
