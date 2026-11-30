@@ -80,5 +80,6 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0076 – Build service workers as a classic script](0076-build-service-workers-as-a-classic-script.md). The Vite client build emits one unhashed worker with the client manifest's hash, and registration uses the app's base path.
 - [0077 – The app supplies Vite and Tailwind](0077-the-app-supplies-vite-and-tailwind.md) records how the dev sidecar and the plugin resolve the app's tools and how linked page packages extend the exported strict TypeScript config.
 - [0078 – Netjes new follows the package manager](0078-netjes-new-follows-the-package-manager.md): the scaffold follows npm or pnpm, and a pnpm workspace app's Docker image builds from the workspace root.
+- [0079 – Locale alternates, sitemaps and exports follow the prefix mode](0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md). Localized pages carry alternate URLs, and the sitemap and export expand locale values using the configured prefix mode.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.

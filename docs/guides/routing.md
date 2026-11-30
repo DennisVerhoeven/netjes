@@ -651,9 +651,15 @@ builder.Services.AddNetjesLocalization(o =>
 - A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
 - With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`) where routing gives that URL to the same page; any other visitor, a crawler without `Accept-Language` included, gets the default locale's page, and so does that visitor where that culture's URL is another page's or an endpoint of the app's (`app.MapGet("/nl/reports", ...)` beside `app/[lang]/reports/page.tsx`). Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
 
+### Alternate locale URLs
+
+A successful localized page includes one `hreflang` link per supported culture, using the page's route values and dropping the query string. With a prefixed default locale, `x-default` points at the URL without the prefix where `MapLocaleRedirect` can redirect it. With an unprefixed default locale, `x-default` points at the default culture's unprefixed page where that URL is available. Set `Netjes:SiteUrl` or a [metadata base](metadata.md#the-metadata-base) for absolute URLs.
+
+An explicit `alternates.languages` in metadata replaces the generated list. Set it to `{}` to suppress the tags for a page. Set `NetjesLocalizationOptions.Alternates = false` to turn off generation for every page and the [sitemap](metadata.md#sitemap-and-robots).
+
 ### A language switcher
 
-To let a visitor choose, link to the other locale's URL and remember the choice in the cookie `LocaleCookie` names, so the redirect follows it next time:
+Use `useAlternateLocales()` to build a switcher that follows the current page on client navigations. Each `href` is relative to the app root and follows its prefix mode. Skip `x-default` when listing languages. If you use the locale redirect, remember the choice in the cookie `LocaleCookie` names so the redirect follows it next time.
 
 ```csharp
 builder.Services.AddNetjesLocalization(o =>
@@ -665,23 +671,26 @@ builder.Services.AddNetjesLocalization(o =>
 
 ```tsx
 'use client';
-import { Link, useLocale } from 'netjes';
+import { useAlternateLocales, useBasePath, useLocale } from 'netjes';
 
-export function LanguageSwitcher({ path }: { path: string }) {
+export function LanguageSwitcher() {
   const current = useLocale();
-  return ['en', 'nl'].filter((locale) => locale !== current).map((locale) => (
-    <Link
-      key={locale}
-      href={`/${locale}${path}`}
-      onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
-    >
-      {locale.toUpperCase()}
-    </Link>
-  ));
+  const basePath = useBasePath();
+  return useAlternateLocales()
+    .filter(({ locale }) => locale !== current && locale !== 'x-default')
+    .map(({ locale, href }) => (
+      <a
+        key={locale}
+        href={basePath + href}
+        onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
+      >
+        {locale.toUpperCase()}
+      </a>
+    ));
 }
 ```
 
-Netjes only reads the cookie; set it however suits the app, from a server action too. It matters only for URLs without a locale: a URL that names one always wins.
+Netjes reads the cookie. The app can set it from a server action as well. The hook uses the generated URLs even when metadata supplies its own language links.
 
 [Redirects, rewrites and headers](redirects-rewrites-headers.md) shows how to send translated strings to the client through shared props.
 
