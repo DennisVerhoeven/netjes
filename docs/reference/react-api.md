@@ -220,7 +220,7 @@ In a layout: every URL segment below it, decoded. Route groups do not appear, si
 function useBasePath(): string;
 ```
 
-The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<link rel="icon" href={`${basePath}/favicon.svg`}>`.
+The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<img src={`${basePath}/logo.svg`}>`.
 
 #### `useHref`
 
@@ -465,12 +465,38 @@ type Metadata = {
     images?: string | URL | MetadataImage | (string | URL | MetadataImage)[];
   };
   icons?: { icon?: string; apple?: string };
-  themeColor?: string;
+  themeColor?: string;                // viewport.themeColor wins over it
+  metadataBase?: string | URL | null; // default: NetjesOptions.SiteUrl; null turns resolution off
+  manifest?: string;                  // a manifest file at the root of app/ wins
+  appleWebApp?: {
+    capable?: boolean; title?: string; statusBarStyle?: 'default' | 'black' | 'black-translucent';
+    startupImage?: string | (string | { url: string; media?: string })[];
+  };
   other?: Record<string, string>;
 };
 ```
 
-The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes.
+The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](../guides/metadata.md#the-metadata-base)).
+
+#### `Viewport`
+
+```ts
+type Viewport = {
+  width?: string | number;          // default 'device-width'
+  height?: string | number;
+  initialScale?: number;            // default 1
+  minimumScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  viewportFit?: 'auto' | 'cover' | 'contain';
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content';
+  themeColor?: string | ThemeColorDescriptor | ThemeColorDescriptor[];
+  colorScheme?: string;
+};
+type ThemeColorDescriptor = { color: string; media?: string };
+```
+
+The type of `export const viewport` in pages and layouts, merged from the layouts down to the page, later fields winning. Every document has exactly one `<meta name="viewport">` from it, a `theme-color` tag per color and a `color-scheme` tag. See [The viewport](../guides/metadata.md#the-viewport).
 
 #### `MetadataTitle`
 

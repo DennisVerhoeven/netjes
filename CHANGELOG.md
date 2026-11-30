@@ -4,6 +4,19 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- Metadata files: `favicon.ico`, `icon.svg` (or `.png`, `.ico`, `.jpg`, `.jpeg`, and `icon1.png` and on), `apple-icon.png` (and on) and `manifest.webmanifest` or `manifest.json` at the root of `app/` are served at the site root and linked from every page, as in Next.js: icons with a content hash, their type and the `sizes` read from the file, under the base path too, also in the document .NET writes when no sidecar is ready. `npm run build` copies them into `dist/client` and lists them; production links only those. Nothing else in `app/` is served. A file of the same name in `public/` stops the app in development and fails the build, naming both; one below the root of `app/`, or in a page package, is a route warning and is ignored. An app that linked its icons by hand can move them into `app/` and drop the `<link>` tags and `metadata.icons`; one that does nothing keeps working ([Icons and the manifest](docs/guides/metadata.md#icons-and-the-manifest), [ADR 0072](docs/decisions/0072-metadata-files-are-served-and-linked-by-the-server.md)).
+- `export const viewport` in layouts and pages (`Viewport` from `netjes`), merged down to the page: `width`, `initialScale`, `maximumScale`, `userScalable`, `viewportFit`, `interactiveWidget` and the rest in the one viewport tag, `themeColor` (one color or one per `media`) as `theme-color` tags, winning over `metadata.themeColor`, and `colorScheme`. Every document has exactly one viewport tag, `width=device-width, initial-scale=1` by default ([The viewport](docs/guides/metadata.md#the-viewport), [ADR 0073](docs/decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md)).
+- `NetjesOptions.SiteUrl` (`Netjes:SiteUrl`), the site's public URL, and `metadata.metadataBase`: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against them, under the base path, so an app writes them relative. `metadataBase: null` turns that off. `SiteUrl` is validated at startup (an absolute `http` or `https` URL without a query, a fragment or credentials) and is never taken from the request. Without one, URLs stay as given and development warns once about a relative image ([The metadata base](docs/guides/metadata.md#the-metadata-base)).
+- `app.MapSitemap()` and `app.MapRobotsTxt()` without a URL use `SiteUrl`, and stop the app at startup when it is not set. `netjes export` warns when `SiteUrl` is a loopback address ([Sitemap and robots](docs/guides/metadata.md#sitemap-and-robots)).
+- `metadata.manifest` writes `<link rel="manifest">` (a manifest file in `app/` wins), and `metadata.appleWebApp` (`capable`, `title`, `statusBarStyle`, `startupImage`) writes the tags iOS reads for a page added to the home screen ([Fields](docs/guides/metadata.md#fields)).
+
+### Changed
+
+- The viewport tag moved from the document into the route tree, which writes it for every route, with or without metadata. A layout or page that rendered its own `<meta name="viewport">` now makes a second one: move its values to `export const viewport` ([The viewport](docs/guides/metadata.md#the-viewport)).
+- The template's icon is `app/icon.svg` instead of `public/favicon.svg`, and its root layout no longer sets `icons`. Existing apps need do nothing.
+
 ## [0.0.5] - 2026-11-23
 
 ### Added

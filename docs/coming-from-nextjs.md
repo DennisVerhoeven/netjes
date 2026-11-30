@@ -17,8 +17,9 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `route.ts` | A minimal API endpoint (`app.MapGet`, `app.MapPost`). A `route.ts` file in `app/` stops the app in development and fails the production build, saying so. `MapGet` answers `GET` only, where a route handler's `GET` also answers `HEAD`: map both with `MapMethods(pattern, [HttpMethods.Get, HttpMethods.Head], handler)` ([HEAD requests](guides/routing.md#head-requests)). An endpoint whose URLs a catch-all page matches too, such as `/docs/{**path:regex(\.md$)}` next to `app/docs/[...path]/page.tsx`, needs `.WithOrder(-1)` ([Endpoints next to pages](guides/routing.md#endpoints-next-to-pages)) |
 | `middleware.ts` | ASP.NET Core middleware, in `Program.cs` |
 | `public/` | `public/` |
-| `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](guides/metadata.md) |
-| `icon.png`, `opengraph-image.tsx`, `manifest.json` | Not yet: set icons and Open Graph images through the Metadata API |
+| `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, or without a URL under `Netjes:SiteUrl`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](guides/metadata.md) |
+| `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files at the root of `app/`: served at the site root and linked from every page, with a content hash and the sizes read from the file. Only at the root, not in nested folders ([Icons and the manifest](guides/metadata.md#icons-and-the-manifest)) |
+| `opengraph-image.tsx`, `twitter-image`, `manifest.ts` | Not yet: set Open Graph images through the Metadata API, and write `manifest.webmanifest` as a file |
 | `instrumentation.ts` | OpenTelemetry in `Program.cs`, with the `Netjes` ActivitySource and Meter. [Deployment](guides/deployment.md) |
 
 ### Data
@@ -72,6 +73,8 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 |---|---|
 | `export const metadata` | The same, on pages and layouts: title templates, description, Open Graph, Twitter, robots, canonical. Twitter tags that are not set fill in from Open Graph and the page's title and description, as in Next.js |
 | `generateMetadata` | `.WithMetadata(new PageMetadata { Title = post.Title })` on the loader's result, merged over the files' metadata |
+| `export const viewport` | The same, on pages and layouts, merged down the layouts to the page; every document has exactly one viewport tag ([The viewport](guides/metadata.md#the-viewport)). No `generateViewport` |
+| `metadataBase` | The same in `metadata`, or `Netjes:SiteUrl` on the server for every page, under the base path ([The metadata base](guides/metadata.md#the-metadata-base)) |
 | `<html lang>` in the root layout | `NetjesOptions.Lang`, or `PageMetadata.Lang` from a page's or a layout's loader, which a client navigation keeps up to date ([The `lang` attribute](guides/metadata.md#the-lang-attribute)) |
 | `next/head` | `metadata`, or React 19's own `<title>` and `<meta>` |
 | `next/script` | `<Script strategy="afterInteractive">`, `lazyOnload` or `beforeInteractive`. A `beforeInteractive` script can stand in any component the server renders in the shell, not only the root layout: inline code runs where it stands, before what follows it is painted, and external scripts run in order once the shell is parsed, before the page's code and hydration ([code that runs before the first paint](guides/metadata.md#code-that-runs-before-the-first-paint)) |
