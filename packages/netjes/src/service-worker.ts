@@ -91,8 +91,8 @@ const PAGE_CACHE_REST = /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/;
 
 type PageKind = 'document' | 'payload';
 /**
- * What handling a response did: stored it (in `cache`), opened a cache for its visitor or found that visitor's cache
- * without a page yet (`opened`: ask again), or nothing.
+ * What handling a response did: stored it (in `cache`), left it unstored only because its request began before its
+ * visitor's cache existed (`opened`: ask again), or nothing.
  */
 type Settled = { outcome: 'stored'; cache: string; complete: boolean } | { outcome: 'opened' | 'none' };
 
@@ -116,7 +116,6 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   const markKey = new URL('__netjes-offline/mark', scopeUrl).href;
   const keyPrefix = { document: new URL('__netjes-offline/document?url=', scopeUrl).href, payload: new URL('__netjes-offline/payload?url=', scopeUrl).href };
   const keyOf = (kind: PageKind, url: string) => keyPrefix[kind] + encodeURIComponent(url);
-  const isPageKey = (request: Request) => request.url.startsWith(keyPrefix.document) || request.url.startsWith(keyPrefix.payload);
   const networkTimeout = options.networkTimeout ?? 3000;
 
   const pageUrl = (href: string): URL => {
@@ -196,10 +195,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
    * Handles the visitor of a response whose request began when the page caches were `start`, and stores it when it may.
    * Into the one cache there is, only when it is the one the request saw and holds the response's visitor, and only
    * while storage has not failed. Another visitor, no cache or several: when nothing changed since the request began,
-   * every page cache is deleted and one is opened for the response's visitor (`opened`, for a storable response: ask
-   * again), without storing the response. A visitor's first page is always the answer to a second request: a storable
-   * response that finds the visitor's cache holding no page yet (an unmarked page opened it, before or while the request
-   * was on its way) is not stored either, and is `opened`, unless it is that second request's answer (`again`).
+   * every page cache is deleted and one is opened for the response's visitor, without storing the response. A storable
+   * response that is not stored only because its request began before its visitor's cache existed (it opened that cache,
+   * or another page did meanwhile) is `opened`: ask once more. The answer to that second request (`again`) is never
+   * `opened`, so it is not asked for a third time.
    */
   async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
@@ -221,25 +220,25 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         body = undefined;
       }
     }
+    const opened: Settled = { outcome: storable && !again ? 'opened' : 'none' };
     const settled = await exclusive(async (): Promise<Settled> => {
       try {
         const now = await pageCaches();
         const [only] = now;
         if (now.length === 1 && only !== undefined && visitorOf(only) === visitor) {
           if (body === undefined) return { outcome: 'none' };
+          // Begun before this cache existed: it may be someone else's answer, and is not stored. Asked for once more.
+          if (!start.includes(only)) return opened;
+          // Begun while it was not the only cache: not stored.
+          if (start.length !== 1) return { outcome: 'none' };
+          // Storage failed since the request began: nothing is stored until it recovered, which deletes this cache.
+          if (broken) return { outcome: 'none' };
           const cache = await caches.open(only);
           if (!(await cache.match(markKey))) {
             // Deleted since the listing: this open re-created it, empty. It is no one's.
             await caches.delete(only);
             return { outcome: 'none' };
           }
-          const first = !again && !(await cache.keys()).some(isPageKey);
-          // Begun before this cache existed, or before the one it saw was replaced: it may be someone else's, and is
-          // not stored. When the cache holds no page yet (another page opened it meanwhile), it is asked for again.
-          if (start.length !== 1 || start[0] !== only) return { outcome: first ? 'opened' : 'none' };
-          if (first) return { outcome: 'opened' };
-          // Storage failed since the request began: nothing is stored until it recovered, which deletes this cache.
-          if (broken) return { outcome: 'none' };
           try {
             await cache.put(keyOf(kind, url), stored(response, body));
           } catch {
@@ -253,7 +252,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         if (visitor === UNKNOWN_SCOPE) return { outcome: 'none' };
         const cache = await caches.open(`${pagesPrefix}${visitor}:${randomId()}`);
         await cache.put(markKey, new Response(''));
-        return { outcome: storable ? 'opened' : 'none' };
+        return opened;
       } catch {
         broken = true;
         return { outcome: 'none' };
@@ -379,8 +378,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const background = fromNetwork
       .then(async ({ copy, start }) => {
         if (copy === undefined) return;
-        // The first marked page after a sign-in, a clear or a first visit is not stored (it opened the visitor's cache,
-        // or found it without a page): ask for it once more, so the page the visitor opened is there offline.
+        // A marked page begun before its visitor's cache existed is not stored (after a sign-in, a clear or a first
+        // visit, whichever page opened the cache): ask for it once more, so the page the visitor opened is there offline.
         if ((await settle(kind, url, copy, start)).outcome === 'opened') await askAndSettle(kind, url, true);
       })
       .catch(() => undefined);
@@ -424,19 +423,16 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const outside = pages.find((url) => !belowBase(url));
     if (outside) throw new Error(`netjes: ${outside.href} is not a page of this app`);
     if (!locks()) throw new Error('netjes: this browser has no Web Locks, so the worker stores no pages');
-    // One request after the other. The first one that opens the visitor's cache, or finds it without a page, is asked
-    // again once; after that, every page must land in that one cache, and it must still be the only one at the end.
+    // One request after the other. The first answer, when it was not stored only because it began before its visitor's
+    // cache existed, is asked for once more. After that every page must land in that one cache (one that finds it gone
+    // fails the batch, unasked), and it must still be the only one at the end.
     let cache: string | undefined;
-    let askedAgain = false;
     for (const url of pages) {
       for (const kind of ['document', 'payload'] as const) {
         let settled: Settled;
         try {
           settled = await askAndSettle(kind, url.href);
-          if (settled.outcome === 'opened' && !askedAgain) {
-            askedAgain = true;
-            settled = await askAndSettle(kind, url.href, true);
-          }
+          if (settled.outcome === 'opened' && cache === undefined) settled = await askAndSettle(kind, url.href, true);
         } catch (error) {
           throw new Error(`netjes: could not keep ${url.href} offline: the network failed`, { cause: error });
         }

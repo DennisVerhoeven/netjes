@@ -464,7 +464,7 @@ describe('one visitor at a time', () => {
     expect(await (await storage.match(documentKey('/p'), { cacheName: name! }))?.text()).toContain('answer 2');
   });
 
-  it('asks once more for the first marked page also when an unmarked page opened the cache, and stores that answer', async () => {
+  it('stores the first marked page as it comes when an unmarked page opened the cache before its request began', async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a');
     visitor = 'B';
@@ -476,13 +476,11 @@ describe('one visitor at a time', () => {
 
     servePage('/m');
     await open(worker, '/m');
-    expect(network.requestsFor('/m')).toHaveLength(2);
-    expect(network.requestsFor('/m')[1]?.headers.get('Accept')).toContain('text/html');
+    expect(network.requestsFor('/m')).toHaveLength(1);
     expect(pageCaches()).toEqual([name]);
-    expect(await (await storage.match(documentKey('/m'), { cacheName: name! }))?.text()).toContain('answer 2');
-    // The cache holds a page now: the next marked answers are stored as they come.
+    expect(await (await storage.match(documentKey('/m'), { cacheName: name! }))?.text()).toContain('answer 1');
     await data(worker, '/m');
-    expect(network.requestsFor('/m')).toHaveLength(3);
+    expect(network.requestsFor('/m')).toHaveLength(2);
     expect(storage.holding(payloadKey('/m'))).toEqual([name]);
   });
 
@@ -507,6 +505,35 @@ describe('one visitor at a time', () => {
     expect(network.requestsFor('/first')).toHaveLength(2);
     expect(pageCaches()).toEqual([name]);
     expect(await (await storage.match(documentKey('/first'), { cacheName: name! }))?.text()).toContain('answer 2');
+  });
+
+  it('asks once more for a marked page begun before its visitor\'s cache existed when a second marked page opened it and was stored first', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/before');
+    await clearByThePage();
+    // /first begins with no cache, and its body stays open while /second opens A's cache and is stored.
+    let finish = () => {};
+    network.route('/first', () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(html('first')));
+        finish = () => controller.close();
+      },
+    }), { headers: { 'Content-Type': 'text/html', 'X-Netjes-Offline-Scope': 'A', 'X-Netjes-Offline': '1' } }));
+    const first = navigation(ORIGIN + '/first');
+    expect(worker.handle(first)).toBe(true);
+    const reader = (await first.answer()).body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('<h1>first</h1>');
+    servePage('/second');
+    await open(worker, '/second');
+    const [name] = pageCaches();
+    expect(storage.holding(documentKey('/second'))).toEqual([name]);
+
+    servePage('/first');
+    finish();
+    await first.done();
+    expect(network.requestsFor('/first')).toHaveLength(2);
+    expect(pageCaches()).toEqual([name]);
+    expect(await (await storage.match(documentKey('/first'), { cacheName: name! }))?.text()).toContain('answer 1');
   });
 
   it('asks again once, and not again when that answer opens a cache too', async () => {
@@ -617,17 +644,23 @@ describe('one visitor at a time', () => {
     expect((await open(worker, '/a')).text).toContain('<h1>/a for A</h1>');
   });
 
-  it("stores nothing whose request began before its visitor's cache existed", async () => {
+  it("stores no answer whose request began before its visitor's cache existed, and asks for that page once more", async () => {
     const worker = await start();
     visitor = 'A';
     const late = await heldOnItsWay(worker);
     await storeAs(worker, 'A', '/q');
     const names = pageCaches();
-    await release(late);
+    network.release('/p');
+    expect(await (await late.answer()).text()).toContain('answer 1');
+    // The answer that came is not stored: the worker asks again, and that request begins with A's cache there.
+    await network.arrival('/p');
+    expect(storedIn('/p')).toEqual([]);
+    network.release('/p');
+    await late.done();
 
     expect(pageCaches()).toEqual(names);
-    expect(storedIn('/p')).toEqual([]);
-    expect(network.requestsFor('/p')).toHaveLength(1);
+    expect(network.requestsFor('/p')).toHaveLength(2);
+    expect(await (await storage.match(documentKey('/p'), { cacheName: names[0]! }))?.text()).toContain('answer 2');
   });
 
   describe("leaves a newer visitor's pages when a late answer for the visitor before arrives", () => {
