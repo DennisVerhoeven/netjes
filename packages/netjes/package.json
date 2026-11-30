@@ -98,7 +98,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-src.json && tsc -p tsconfig.service-worker.json --noEmit && tsc -p test/fixtures/service-worker/tsconfig.json"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^6.1.2"
+    "@vitejs/plugin-react": "^6.1.2",
+    "yaml": "^2.9.1"
   },
   "peerDependencies": {
     "@tailwindcss/vite": "^4.0.0",

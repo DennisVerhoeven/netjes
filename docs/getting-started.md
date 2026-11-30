@@ -39,6 +39,8 @@ Next:
 
 The folder name gives the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` picks another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, since the two halves speak one protocol. [The netjes command](reference/cli.md#netjes-new) lists the options.
 
+For pnpm, run `pnpm dlx netjes new my-app`, then `cd my-app` and `pnpm dev`. For a standalone pnpm app, add `--compose` when scaffolding to get the Compose files and run `docker compose up`. See [pnpm images](guides/deployment.md#pnpm-images) for Docker.
+
 ## What is in it
 
 ```text
@@ -493,7 +495,7 @@ Outside Development the template sends HSTS on https responses, and redirects ht
 
 ## Run it in Docker
 
-The template's `Dockerfile` has a development target and a production target, and three Compose files use them:
+An npm app and a standalone pnpm app created with `--compose` have a `Dockerfile` with development and production targets and three Compose files:
 
 ```bash
 docker compose up                                                     # development: dotnet watch and Vite, http://localhost:8080
@@ -504,7 +506,7 @@ Both publish the app on port 8080 of the host. To use another port, set `APP_POR
 
 Development bind-mounts the source, so edits reload as they do outside Docker, and binds the app's port (`APP_PORT`, 8080 unless set) and Vite's (`VITE_PORT`, 5173 unless set) to localhost only, keeping the Data Protection keys on a volume. The production image builds the client in one stage and publishes the app in another, then runs it on the ASP.NET Core runtime image with a Node binary next to it, as a non-root user, under tini, a small init: it passes the signal of `docker stop` on to the app, and makes a crash end the container ([deployment](guides/deployment.md#a-crash-in-a-container)). The production Compose file makes the filesystem read-only, drops capabilities, limits CPU and memory, restarts the container, checks `/healthz`, and keeps ASP.NET Core's Data Protection keys, which sign antiforgery tokens, in a named volume. ASP.NET Core logs a warning that those keys are not encrypted at rest; configure one of its `ProtectKeysWith...` options to encrypt them.
 
-The image restores `Netjes` from NuGet and `netjes` from npm, so it needs the `package-lock.json` that `npm install` wrote. [Deployment](guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
+The image restores `Netjes` from NuGet and fetches `netjes` from the npm registry. Keep the lockfile your package manager wrote, `package-lock.json` for npm or `pnpm-lock.yaml` for pnpm. [Deployment](guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
 
 ## Add Netjes to an existing app
 

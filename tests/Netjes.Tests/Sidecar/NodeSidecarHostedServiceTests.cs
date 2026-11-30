@@ -178,7 +178,7 @@ public sealed class NodeSidecarHostedServiceTests : IDisposable
         Assert.Equal(LogLevel.Critical, failure.Level);
         Assert.Equal(
             $"Cannot find the netjes sidecar at '{Path.Combine(_root, "node_modules", "netjes", "sidecar", "server.mjs")}'. " +
-            $"Run `npm install` in '{_root}'.",
+            $"Run your package manager's install command (`npm install` or `pnpm install`) in '{_root}'.",
             failure.Message);
         Assert.Equal(1, failing.ExitCode);
     }

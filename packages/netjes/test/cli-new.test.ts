@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { run } from '../cli/main.mjs';
 import { terminalPrompt } from '../cli/process-io.mjs';
 import { namesFor } from '../cli/scaffold.mjs';
@@ -255,6 +256,231 @@ describe('netjes new output', () => {
     expect(err()).toBe(
       `netjes new: npm install failed (exit code 7). The app is in ${path.join(temp, 'my-shop')}: fix what npm reported, then run \`npm install\` there.\n`,
     );
+  });
+});
+
+describe('netjes new with pnpm', () => {
+  it('installs with pnpm when launched by pnpm dlx and writes an app-folder Dockerfile', async () => {
+    const { io, calls, out, err } = recordingIo(temp);
+    io.env.npm_config_user_agent = 'pnpm/10.28.2 npm/? node/v22.22.2 linux x64';
+
+    expect(await run(['new', 'my-shop'], io)).toBe(0);
+
+    expect(calls.map(({ command, args, cwd }) => ({ command, args, cwd }))).toEqual([
+      { command: 'pnpm', args: ['install'], cwd: path.join(temp, 'my-shop') },
+    ]);
+    expect(err()).toBe('');
+    expect(out()).toContain('pnpm dev    then open http://localhost:5080');
+    expect(out()).toContain('pnpm run build');
+    expect(out()).toContain('docker build .');
+    expect(out()).toContain('Compose files were omitted. Pass --compose to include them');
+    const app = path.join(temp, 'my-shop');
+    const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('COPY package.json pnpm-lock.yaml ./');
+    expect(dockerfile).toContain('pnpm install --frozen-lockfile');
+    expect(dockerfile).not.toContain('package-lock.json');
+    expect(dockerfile).not.toMatch(/^FROM .* AS dev$/m);
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile'))).toEqual(['Dockerfile']);
+    const readme = await readFile(path.join(app, 'README.md'), 'utf8');
+    expect(readme).toContain('pnpm dev');
+    expect(readme).toContain('`docker build .`');
+    expect(readme).toContain('Compose files are omitted');
+  });
+
+  it('includes Compose and a pnpm development stage when requested for a standalone app', async () => {
+    const { io, calls, out, err } = recordingIo(temp);
+    const code = await run(['new', 'my-shop', '--package-manager', 'pnpm', '--compose'], io);
+
+    expect(code, err()).toBe(0);
+    const app = path.join(temp, 'my-shop');
+    expect(calls.map(({ command, args, cwd }) => ({ command, args, cwd }))).toEqual([
+      { command: 'pnpm', args: ['install'], cwd: app },
+    ]);
+    expect(out()).toContain('`docker compose up` runs the dev stack. You can also develop on the host with `pnpm dev`.');
+    expect(out()).not.toContain('Compose files were omitted');
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+      .toEqual(['Dockerfile', 'docker-compose.override.yml', 'docker-compose.prod.yml', 'docker-compose.yml']);
+
+    const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
+    const devStage = dockerfile.match(/^FROM .* AS dev\n([\s\S]*?)(?=^FROM )/m)?.[1] ?? '';
+    expect(dockerfile).toContain('RUN pnpm install --frozen-lockfile');
+    expect(dockerfile).not.toMatch(/package-lock\.json|npm ci\b/);
+    expect(devStage).toContain('COPY --from=deps /src ./');
+    expect(devStage).toContain('COPY --from=deps /usr/local/lib/node_modules/pnpm');
+    expect(devStage).toContain('ASPNETCORE_URLS=http://+:8080');
+    expect(devStage).toContain('NETJES_VITE_HOST=0.0.0.0');
+    const cmd = [...devStage.matchAll(/^CMD[ \t]+(.+)$/gim)].at(-1)?.[1];
+    const imageCommand: unknown = JSON.parse(cmd ?? 'null');
+    expect(imageCommand).toEqual(['pnpm', 'dev']);
+
+    const override = await readFile(path.join(app, 'docker-compose.override.yml'), 'utf8');
+    expect(override).toContain('target: dev');
+    expect(override).toContain('Netjes__ViteDevPort: "${VITE_PORT:-5173}"');
+    expect(override).toContain('127.0.0.1:${VITE_PORT:-5173}:${VITE_PORT:-5173}');
+    for (const mount of ['.:/src', '/src/node_modules', '/src/bin', '/src/obj']) {
+      expect(override.split('\n')).toContain(`      - ${mount}`);
+    }
+    const base = await readFile(path.join(app, 'docker-compose.yml'), 'utf8');
+    expect(base).toContain('target: production');
+    expect(await readFile(path.join(app, 'docker-compose.prod.yml'), 'utf8'))
+      .toContain('dataprotection:/home/app/.aspnet/DataProtection-Keys');
+
+    const baseService: { command?: unknown } = parse(base).services.app;
+    const devService: { command?: unknown; volumes: string[] } = parse(override).services.app;
+    const sourceMountTarget = devService.volumes.find((mount) => mount.startsWith('.:/'))?.split(':')[1];
+    const workdir = [...devStage.matchAll(/^WORKDIR[ \t]+(.+)$/gim)].at(-1)?.[1]?.trim();
+    expect(sourceMountTarget, 'Compose source mount target').toBeDefined();
+    expect(workdir, 'dev WORKDIR must match the Compose source mount target').toBe(sourceMountTarget);
+
+    const command = { ...baseService, ...devService }.command ?? imageCommand;
+    expect(typeof command === 'string' ? command.trim().split(/\s+/) : command, 'effective Compose dev command')
+      .toEqual(['pnpm', 'dev']);
+
+    const readme = await readFile(path.join(app, 'README.md'), 'utf8');
+    expect(readme).toContain('Develop on the host with `pnpm dev`.');
+    expect(readme).toContain('`docker compose up`');
+    expect(readme).toContain('`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`');
+    expect(readme).not.toContain('Compose files are omitted');
+  });
+
+  it('installs in a workspace and writes a Dockerfile for the workspace root context', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['./{apps,packages}/*', '!apps/archived']\n`);
+    const { io, calls, out, err } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop'], io)).toBe(0);
+
+    const app = path.join(temp, 'apps', 'my-shop');
+    expect(calls.map(({ command, args, cwd }) => ({ command, args, cwd }))).toEqual([
+      { command: 'pnpm', args: ['install'], cwd: app },
+    ]);
+    expect(err()).toBe('');
+    expect(out()).toContain('docker build -f apps/my-shop/Dockerfile .');
+    expect(out()).toContain('Compose files were omitted');
+    const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('COPY . .');
+    expect(dockerfile).toContain('ARG APP_DIR="apps/my-shop"');
+    expect(dockerfile).toContain('pnpm install --frozen-lockfile --filter "{./${APP_DIR}}..."');
+    expect(dockerfile).not.toContain('__APP_DIR__');
+    const ignore = await readFile(path.join(app, 'Dockerfile.dockerignore'), 'utf8');
+    expect(ignore).toContain('**/node_modules');
+    expect(ignore).toContain('apps/my-shop/tests');
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+      .toEqual(['Dockerfile', 'Dockerfile.dockerignore']);
+    const readme = await readFile(path.join(app, 'README.md'), 'utf8');
+    expect(readme).toContain('`docker build -f apps/my-shop/Dockerfile .` from the workspace root');
+    expect(readme).toContain('Compose files are omitted');
+  });
+
+  it('rejects --compose in a pnpm workspace before creating files or installing packages', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*']\n`);
+
+    expect(await fails(['new', 'apps/my-shop', '--compose']))
+      .toBe('netjes new: --compose is supported only for standalone pnpm apps, not pnpm workspace apps');
+    expect(existsSync(path.join(temp, 'apps'))).toBe(false);
+  });
+
+  it('carries the root Docker ignore rules into the workspace app in order', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*']\n`);
+    await writeFile(path.join(temp, 'root-only.txt'), 'This fixture should stay outside the build context.');
+    await writeFile(path.join(temp, '.dockerignore'), '\uFEFFroot-only.txt\r\nfixtures/**\r\n!fixtures/keep.txt');
+    const { io } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop', '--skip-install'], io)).toBe(0);
+
+    const ignore = await readFile(path.join(temp, 'apps', 'my-shop', 'Dockerfile.dockerignore'), 'utf8');
+    expect(ignore).toContain('**/node_modules\n');
+    expect(ignore.trimEnd().split('\n').slice(-3)).toEqual(['root-only.txt', 'fixtures/**', '!fixtures/keep.txt']);
+  });
+
+  it('limits bin, obj and dist exclusions to the workspace app', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*', 'packages/*']\n`);
+    const { io } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop', '--skip-install'], io)).toBe(0);
+
+    const ignore = await readFile(path.join(temp, 'apps', 'my-shop', 'Dockerfile.dockerignore'), 'utf8');
+    expect(ignore.split('\n').filter((rule) => /\/(bin|obj|dist)$/.test(rule))).toEqual([
+      'apps/my-shop/bin', 'apps/my-shop/obj', 'apps/my-shop/dist',
+    ]);
+  });
+
+  it.each(['apps/archived', 'demos/my-shop'])('warns when the workspace packages globs omit %s', async (dir) => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages:\n  - 'apps/**'\n  - '!apps/archived'\n`);
+    const { io, calls, out, err } = recordingIo(temp);
+
+    expect(await run(['new', dir, '--skip-install'], io)).toBe(0);
+
+    expect(err()).toContain(`${dir} is not matched by the packages globs in pnpm-workspace.yaml`);
+    expect(out()).toContain('  pnpm install\n  pnpm dev');
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['a leading negated extglob', `packages: ['!(archive)/*']\n`],
+    ['a YAML merge', `defaults: &defaults\n  packages: ['apps/*']\n<<: *defaults\n`],
+  ])('counts an app matched by %s as part of the workspace', async (_description, manifest) => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), manifest);
+    const { io, err } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop', '--skip-install'], io)).toBe(0);
+
+    expect(err()).toBe('');
+  });
+
+  it('detects pnpm from an ancestor lockfile and keeps the app-folder Dockerfile', async () => {
+    await writeFile(path.join(temp, 'pnpm-lock.yaml'), '');
+    const { io, calls } = recordingIo(temp);
+
+    expect(await run(['new', 'apps/my-shop'], io)).toBe(0);
+
+    expect(calls[0]?.command).toBe('pnpm');
+    expect(await readFile(path.join(temp, 'apps', 'my-shop', 'Dockerfile'), 'utf8')).toContain('COPY package.json pnpm-lock.yaml ./');
+  });
+
+  it('uses npm and the original template when explicitly requested inside a pnpm workspace', async () => {
+    await writeFile(path.join(temp, 'pnpm-workspace.yaml'), `packages: ['apps/*']\n`);
+    const { io, calls, err } = recordingIo(temp);
+    io.env.npm_config_user_agent = 'pnpm/10.28.2';
+
+    expect(await run(['new', 'apps/my-shop', '--package-manager', 'npm'], io)).toBe(0);
+
+    expect(calls[0]?.command).toBe('npm');
+    expect(err()).toBe('');
+    const app = path.join(temp, 'apps', 'my-shop');
+    expect(await readFile(path.join(app, 'Dockerfile'), 'utf8')).toBe(
+      (await readFile(path.join(TEMPLATE, 'Dockerfile'), 'utf8')).replaceAll('__NAME__', 'MyShop'),
+    );
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+      .toEqual(['Dockerfile', 'docker-compose.override.yml', 'docker-compose.prod.yml', 'docker-compose.yml']);
+  });
+
+  it('generates the same npm scaffold with or without --compose', async () => {
+    const defaultRoot = path.join(temp, 'default');
+    const composeRoot = path.join(temp, 'compose');
+    await mkdir(defaultRoot);
+    await mkdir(composeRoot);
+    const baseline = recordingIo(defaultRoot);
+    const optedIn = recordingIo(composeRoot);
+    const args = ['new', 'my-shop', '--package-manager', 'npm', '--packages', '--skip-install'];
+
+    expect(await run(args, baseline.io), baseline.err()).toBe(0);
+    const code = await run([...args, '--compose'], optedIn.io);
+    expect(code, optedIn.err()).toBe(0);
+    expect(optedIn.out()).toBe(baseline.out());
+    const defaultApp = path.join(defaultRoot, 'my-shop');
+    const composeApp = path.join(composeRoot, 'my-shop');
+    const entries = await readdir(defaultApp, { recursive: true, withFileTypes: true });
+    expect((await readdir(composeApp, { recursive: true })).sort())
+      .toEqual((await readdir(defaultApp, { recursive: true })).sort());
+    for (const entry of entries.filter((entry) => entry.isFile())) {
+      const file = path.relative(defaultApp, path.join(entry.parentPath, entry.name));
+      expect((await readFile(path.join(composeApp, file))).equals(await readFile(path.join(defaultApp, file))), file).toBe(true);
+    }
+  });
+
+  it('rejects an unsupported package manager before creating files', async () => {
+    expect(await fails(['new', 'my-shop', '--package-manager', 'yarn'])).toBe('netjes new: --package-manager must be npm or pnpm');
+    expect(existsSync(path.join(temp, 'my-shop'))).toBe(false);
   });
 });
 

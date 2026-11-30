@@ -132,6 +132,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0075 – Pages opt in to offline storage, and the server marks what may be stored and whose it is](decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)
 - [0076 – Build service workers as a classic script](decisions/0076-build-service-workers-as-a-classic-script.md)
 - [0077 – The app supplies Vite and Tailwind](decisions/0077-the-app-supplies-vite-and-tailwind.md)
+- [0078 – Netjes new follows the package manager](decisions/0078-netjes-new-follows-the-package-manager.md)
 
 ## The project
 

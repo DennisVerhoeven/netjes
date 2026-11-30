@@ -87,9 +87,9 @@ export function processIo() {
         const stdio = ['inherit', stdout === 'stderr' ? 2 : 'inherit', 'inherit'];
         const notInstalled = () =>
           printError(io, `netjes: ${command} is not installed, or not on PATH. ${INSTALL.get(command) ?? ''}`.trimEnd());
-        // npm and npx are .cmd files on Windows, which Node starts only through cmd.exe. cmd.exe would report a missing
+        // Package manager shims can be .cmd files on Windows, which Node starts only through cmd.exe. cmd.exe reports a missing
         // one in a message of its own, with exit code 9009, so the CLI looks it up first, as cmd.exe does.
-        const shim = windows && command.startsWith('np') ? findOnWindowsPath(command, env) : undefined;
+        const shim = windows && (command.startsWith('np') || command === 'pnpm') ? findOnWindowsPath(command, env) : undefined;
         if (shim === null) {
           notInstalled();
           resolve(127);

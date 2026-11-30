@@ -106,7 +106,7 @@ public class ModeTests
     {
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => TestApp.StartAsync(["app/page.tsx"], environment: "Production"));
 
-        Assert.Contains("npm run build", ex.ToString());
+        Assert.Contains("your package manager's build command (`npm run build` or `pnpm run build`)", ex.ToString());
     }
 
     [Fact]
@@ -118,6 +118,7 @@ public class ModeTests
         var develop = ex.Message.IndexOf("npm run dev", StringComparison.Ordinal);
         var build = ex.Message.IndexOf("npm run build", StringComparison.Ordinal);
         Assert.True(develop >= 0 && develop < build, ex.Message);
+        Assert.Contains("`npm run dev` or `pnpm dev`", ex.Message);
         Assert.Contains("ASPNETCORE_ENVIRONMENT=Development", ex.Message);
     }
 

@@ -7,4 +7,6 @@ namespace Netjes.Sidecar;
 internal sealed class ViteDevServerFailedException(string reason, bool packageMissing, string root)
     : NetjesStartupException(
         $"The Vite dev server did not start: {reason.TrimEnd()}\n" +
-        (packageMissing ? $"Run `npm install` in '{root}', then start the app again." : "Fix it, then start the app again."));
+        (packageMissing
+            ? $"Run your package manager's install command (`npm install` or `pnpm install`) in '{root}', then start the app again."
+            : "Fix it, then start the app again."));
