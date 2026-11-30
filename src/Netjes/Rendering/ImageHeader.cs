@@ -25,8 +25,10 @@ internal static class ImageHeader
 
     private static string? Png(ReadOnlySpan<byte> bytes)
     {
-        // The signature, then the IHDR chunk first: its length, its type, the width and the height.
-        if (bytes.Length < 24 || !bytes[..8].SequenceEqual(PngSignature) || !bytes[12..16].SequenceEqual("IHDR"u8))
+        // The signature, then the IHDR chunk first: its length (13), its type, the width and the height, and the rest of
+        // its 13 bytes. A file cut short inside it is not read.
+        if (bytes.Length < 29 || !bytes[..8].SequenceEqual(PngSignature) || BinaryPrimitives.ReadInt32BigEndian(bytes[8..]) != 13
+            || !bytes[12..16].SequenceEqual("IHDR"u8))
         {
             return null;
         }
@@ -108,10 +110,11 @@ internal static class ImageHeader
                 return null;
             }
 
-            // A start of frame (SOF0-SOF15 but DHT, JPG and DAC): its precision, then the height and the width.
+            // A start of frame (SOF0-SOF15 but DHT, JPG and DAC): its length, its precision, the height, the width and the
+            // component count at least, all of it in the file.
             if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
             {
-                return at + 7 > bytes.Length
+                return length < 8 || at + length > bytes.Length
                     ? null
                     : Size(BinaryPrimitives.ReadUInt16BigEndian(bytes[(at + 5)..]), BinaryPrimitives.ReadUInt16BigEndian(bytes[(at + 3)..]));
             }
