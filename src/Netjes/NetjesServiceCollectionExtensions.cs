@@ -55,6 +55,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<ISsrRenderer>(sp => sp.GetRequiredService<SidecarPool>());
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PageRenderer>();
+        services.TryAddSingleton<OfflinePages>();
+        services.TryAddSingleton<MetadataFiles>();
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();
@@ -82,6 +84,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<CachedSegments>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.OutputCaching.OutputCacheOptions>, PageCacheBasePolicySetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.OutputCaching.OutputCacheOptions>, StreamedResponseCacheBasePolicySetup>());
         services.TryAddSingleton<IImageProcessor, PassThroughImageProcessor>();
         services.TryAddSingleton<ImageSlots>();
         services.TryAddSingleton<LocalImageFiles>();

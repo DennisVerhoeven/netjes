@@ -123,4 +123,42 @@ describe('the document', () => {
     expect(document.documentElement.getAttributeNames()).toEqual(['lang']);
     expect(document.body.getAttributeNames()).toEqual([]);
   });
+
+  it('links the metadata files the server sends, after the charset, and writes no viewport tag of its own', () => {
+    const html = renderToString(
+      <Document
+        info={{
+          ...info,
+          head: {
+            icons: [
+              { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
+              { rel: 'icon', href: '/icon.svg?0123456789abcdef', type: 'image/svg+xml', sizes: 'any' },
+              { rel: 'apple-touch-icon', href: '/apple-icon.png?fedcba9876543210', type: 'image/png', sizes: '180x180' },
+            ],
+            manifest: '/manifest.webmanifest',
+          },
+        }}
+        dataJson="{}"
+      >
+        <main>Hi</main>
+      </Document>,
+    );
+
+    const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>'));
+    // React moves async scripts to the front; the links follow the charset in the order the server sent them.
+    expect(head.startsWith('<head><meta charSet="utf-8"/>')).toBe(true);
+    expect(head).toContain(
+      '<link rel="icon" href="/favicon.ico" sizes="any"/><link rel="icon" href="/icon.svg?0123456789abcdef" type="image/svg+xml" sizes="any"/>' +
+        '<link rel="apple-touch-icon" href="/apple-icon.png?fedcba9876543210" type="image/png" sizes="180x180"/><link rel="manifest" href="/manifest.webmanifest"/>',
+    );
+    expect(head.indexOf('rel="manifest"')).toBeLessThan(head.indexOf('__netjes_d'));
+    expect(head).not.toContain('name="viewport"');
+  });
+
+  it('writes no viewport tag and no metadata links when the server sends none', () => {
+    const html = renderToString(page);
+
+    expect(html).not.toContain('name="viewport"');
+    expect(html).not.toContain('rel="icon"');
+  });
 });

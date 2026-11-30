@@ -4,7 +4,6 @@ import '../styles/global.css';
 
 export const metadata: Metadata = {
   title: { default: '__TITLE__', template: '%s · __TITLE__' },
-  icons: { icon: '/favicon.svg' },
 };
 
 const navLink = 'text-slate-500 no-underline hover:text-slate-900 aria-[current=page]:text-slate-900';

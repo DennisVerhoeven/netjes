@@ -25,6 +25,12 @@ The published folder runs without `node_modules`. Three MSBuild properties chang
 | `NetjesBuildCommand` | `npm run build` | The command that builds the client. |
 | `NetjesRoot` | the project's folder | Where `package.json` and `dist/` are. |
 
+For a pnpm app, set the build command when publishing from the host:
+
+```bash
+dotnet publish -c Release -o bin/publish -p:NetjesBuildCommand="pnpm run build"
+```
+
 `netjes build` does the client build on its own (it also writes the generated types first), and `netjes start` runs the app in Production from the project or a published `.dll` (run from the `.dll`'s folder). See the [CLI reference](../reference/cli.md).
 
 ## What the server needs
@@ -39,16 +45,20 @@ When the app finds no build, or cannot start Node.js, it says so in one line and
 
 ```text
 crit: Netjes.Rendering.ViteManifestProvider[0]
-      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, build first: `npm run build` in '/app'.
+      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev` or `pnpm dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, run your package manager's build command (`npm run build` or `pnpm run build`) in '/app'.
 ```
 
-For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.`, and for a build without the sidecar script `` Cannot find the netjes sidecar at '/app/dist/server/netjes-sidecar.mjs'. Run `npm run build` in '/app'. ``. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](testing.md#the-app-over-http)).
+For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.` For a build without the sidecar script, the message gives the missing path and the npm and pnpm build commands. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](testing.md#the-app-over-http)).
 
 Exit code 1 is for these failures only, and in Development for a Vite dev server that does not start ([the sidecar pool](rendering-and-streaming.md#the-sidecar-pool)). An exception that nothing catches, such as one thrown from `Program.cs` or on a thread the app starts itself, ends the app as .NET ends any process that crashes: it prints the exception with its stack and aborts, which is exit code 134 (SIGABRT) on Linux and macOS. That includes Netjes's other startup checks, such as page files in a `pages/` folder or two pages that match the same URLs: `UseNetjes()` and `MapPages()` throw their exception into `Program.cs`. `Environment.FailFast` and a stack overflow end it the same way. A request's exceptions do not end it: ASP.NET Core catches them, and Netjes renders a page's as its [error page](rendering-and-streaming.md#error-pages). The host catches one from a `BackgroundService`, logs it and stops the app with exit code 0. In a container, the abort ends the process only under an init; see [a crash in a container](#a-crash-in-a-container).
 
 ## Docker
 
-Every app made with `netjes new` has a `Dockerfile` and three Compose files. An app scaffolded from a Netjes checkout references that checkout instead of the packages, and the Docker build cannot see the checkout, so pass `--packages` there.
+An app scaffolded from a Netjes checkout references the checkout. Pass `--packages` when scaffolding an app to build with the generated Dockerfile so Docker can restore the published packages.
+
+### npm and Compose
+
+An npm app made with `netjes new` has a `Dockerfile` and three Compose files.
 
 ```bash
 docker compose up                                                     # development: dotnet watch + Vite HMR on http://localhost:8080
@@ -75,6 +85,19 @@ The Compose files:
 - `docker-compose.prod.yml` publishes the app on port 8080, or `APP_PORT`, and runs the container read-only, with a `tmpfs` at `/tmp`, `no-new-privileges`, every capability dropped, limits of one CPU and 512 MB, `restart: always`, and a named volume for ASP.NET Core's Data Protection keys, which sign antiforgery tokens and the draft mode cookie, so they survive restarts and new images.
 
 ASP.NET Core logs a warning at startup that those keys are not encrypted at rest. Encrypt them with one of the `ProtectKeysWith...` methods (a certificate, Azure Key Vault) if that matters where you run.
+
+### pnpm images
+
+Develop on the host with `pnpm dev`. Both pnpm scaffolds include a production Dockerfile. Run `pnpm install` and commit the lockfile before building.
+
+- For a standalone app, run `docker build .` from the app folder. The `deps` stage reads `package.json` and `pnpm-lock.yaml` and runs `pnpm install --frozen-lockfile`.
+- For an app in a workspace, include the app in the `packages` globs in `pnpm-workspace.yaml` and build from the workspace root with `docker build -f apps/my-app/Dockerfile .`. Use the actual app path for `-f`. The frozen install uses a directory filter such as `--filter "{./apps/my-app}..."` to include the app and its transitive workspace dependencies. The generated `Dockerfile.dockerignore` excludes `bin`, `obj` and `dist` in the app folder, leaving sibling packages' inputs available. At scaffold time, `netjes new` appends the workspace root's `.dockerignore` rules to that file. Keep the copied rules up to date when the root file changes, since Docker uses the app's `Dockerfile.dockerignore` for the build context.
+
+Both images run the published app as a non-root user under tini and check `/healthz` on port 8080. The client stage uses `pnpm run build` and the .NET stage publishes its output with `NetjesSkipClientBuild=true`. Mount persistent storage writable by the `app` user at `/home/app/.aspnet/DataProtection-Keys` to retain ASP.NET Core Data Protection keys across container replacements.
+
+Pass `--compose` to `netjes new` for a standalone pnpm app to include the three Compose files and a `dev` stage. Use the same Compose commands and `APP_PORT` and `VITE_PORT` settings as above. The `dev` stage runs `pnpm dev` with frozen dependencies from the image and the source bind-mounted from the host. The production Compose file uses the `production` stage and mounts the Data Protection volume. In a pnpm workspace, use `pnpm dev` on the host and build the production image from the workspace root.
+
+Why the scaffold follows the package manager, and builds a workspace app's image from the workspace root: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
 
 ### A crash in a container
 
@@ -303,8 +326,9 @@ A proxy in front of a Netjes app must pass these headers through unchanged:
 | `X-Netjes-Cookies` | response | Tells the client router that an action signed someone in or out, so it forgets the pages it keeps for Back and Forward and clears the query cache. |
 | `X-Netjes-Antiforgery` | response | Marks a 400 for a refused antiforgery token, the only one the client sends again. |
 | `X-Netjes-Now` | response | The server's clock, which the client uses to judge how fresh seeded data is. |
+| `X-Netjes-Offline`, `X-Netjes-Offline-Scope` | response | With a page marked `AvailableOffline()`: which page responses the app's service worker may store, and whose they are, so it drops what it stored when the visitor changes. Without them, the worker stores nothing. |
 
-A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies).
+A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies). `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others. Every rendered page carries the header while any endpoint opts in, so have the cache drop it from every page it keeps, or not keep pages; leaving a page out of `AvailableOffline()` does not remove it. Netjes's own pages stay `no-store, private`.
 
 A proxy that rewrites `Host` makes every action fail the same-origin check until the app sees its public host. Forward the host as well (`ForwardedHeaders.XForwardedHost`, with `ForwardedHeadersOptions.AllowedHosts` set to your host names), or list the public origin in `AllowedActionOrigins`; see [security](security.md#server-actions-and-page-actions).
 
@@ -321,3 +345,39 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 ```
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base; see [routing](routing.md).
+
+## Streamed responses through proxies
+
+A streamed document sends its shell before its slow parts, a client navigation's payload sends each `Page.Defer` value as it completes, and a server-sent event stream sends each event as it happens. A proxy that holds a response until it has ended undoes all three. Netjes tells proxies not to ([ADR 0080](../decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)):
+
+- A streamed document, an NDJSON payload with deferred values and the document .NET writes when no sidecar is ready, with deferred values, carry `X-Accel-Buffering: no`. A complete document (for a crawler, the export or with `StreamDocuments` off) does not.
+- Every `text/event-stream` response that passes through `UseNetjes`, `TypedResults.ServerSentEvents` and a hand-written one alike, gets `X-Accel-Buffering: no` and `no-transform` added to its `Cache-Control` (`no-cache, no-transform` when it has none).
+- A value the app sets wins: `X-Accel-Buffering: yes` lets a proxy buffer again.
+
+What proxies do with them:
+
+| Proxy | Without the headers | With them |
+|---|---|---|
+| nginx with `gzip on` (the type in `gzip_types`, `text/html` always) | Holds the response, headers included, until it ends | Passes each part on, still gzip-encoded |
+| nginx without gzip | Passes each part on | Passes each part on |
+| Caddy (`encode gzip zstd`) | Compresses and passes each part on | The same, but leaves an event stream uncompressed (`no-transform`) |
+| Traefik (`compress`) | Compresses and passes each part on | The same |
+
+Those were measured. For CDNs and tunnels in front of the app, check their documentation: most honour `no-transform`, and some buffer or compress whatever the origin says.
+
+- **Idle timeouts.** Proxies close a connection that sends nothing for a while: nginx after 60 seconds (`proxy_read_timeout`), many CDNs and tunnels after about 100. An event stream that can go quiet sends a comment line (`: keep-alive`, followed by a blank line) every 15 to 30 seconds.
+- **Request timeouts.** An app that uses ASP.NET Core's request timeouts (`AddRequestTimeouts`) takes them off its event streams with `.DisableRequestTimeout()`.
+- **Compression in the app.** ASP.NET Core's response compression leaves `text/event-stream` out of its default `MimeTypes`: keep it out of `ResponseCompressionOptions.MimeTypes`. `TypedResults.ServerSentEvents` sends `Content-Encoding: identity`, which keeps its stream uncompressed in the app and in nginx either way.
+- **Output caching.** An event stream is never output-cached, not even under a base policy that caches every GET: the output cache holds back the requests for one URL while the first runs, so a second subscriber would wait for the first stream to end. Netjes decides that before the endpoint runs, from the endpoint's metadata: `TypedResults.ServerSentEvents` declares its type, and a hand-written stream declares it with `.Produces(200, contentType: "text/event-stream")` (a handler that takes more than the `HttpContext`, so it maps as a route handler). A request whose `Accept` asks for `text/event-stream`, as `EventSource` sends, is treated the same, also for a page that only a base policy caches: the page is rendered, neither served from the cache nor stored. A policy on the endpoint itself (`CacheOutput`, `[OutputCache]`) still applies: don't put one on a stream.
+
+```csharp
+app.MapGet("/api/build-log", async (HttpContext http, CancellationToken cancellation) =>
+{
+    http.Response.ContentType = "text/event-stream";
+    await foreach (var line in BuildLog.FollowAsync(cancellation))
+    {
+        await http.Response.WriteAsync($"data: {line}\n\n", cancellation);
+        await http.Response.Body.FlushAsync(cancellation);
+    }
+}).Produces(StatusCodes.Status200OK, contentType: "text/event-stream");
+```

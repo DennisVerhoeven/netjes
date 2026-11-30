@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
+using Netjes.Export;
 using Netjes.Routing;
 using Netjes.Sidecar;
 
@@ -33,6 +35,8 @@ internal sealed class PageRenderer(
     LayoutLoaderRegistry layoutLoaders,
     IConfiguration configuration,
     RouteSources sources,
+    OfflinePages offline,
+    MetadataFiles metadataFiles,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -156,8 +160,10 @@ internal sealed class PageRenderer(
 
     internal static HashSet<string> ReusableKeys(HttpContext http)
     {
-        // Only client navigations reuse segments; documents, form posts and refreshes load everything.
-        if (!IsDataRequest(http) || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)))
+        // Only client navigations reuse segments; documents, form posts and refreshes load everything. So does a page a
+        // service worker may store: its payload has to work after any page, not only after one that holds those segments.
+        if (!IsDataRequest(http) || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            || OfflinePages.IsOptedIn(http))
         {
             return [];
         }
@@ -474,7 +480,7 @@ internal sealed class PageRenderer(
     /// </summary>
     private async Task<MountChain?> MountChainAsync(HttpContext http, RouteTable table, PageRoute? route)
     {
-        var path = http.Request.Path.Value ?? "";
+        var path = LocaleRouting.RoutedPath(http).Value ?? "";
         var (mounted, values) = sources.Mounts
             .Select(m => (Mounted: m, Values: m.Mount.Prefix.Match(path)))
             .Where(m => m.Values is not null)
@@ -634,8 +640,11 @@ internal sealed class PageRenderer(
                 ? [.. intercepts.Select(i => new InterceptPayload(i.Segment, i.Slot, i.Page, ParamsOrNull(SlotPattern.ParamsFor(PartsOf(i.Pattern), UrlSegments(http)))))]
                 : null,
             DraftMode: draftMode,
-            BasePath: http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null,
+            BasePath: http.Request.PathBase.HasValue ? http.Request.PathBase.ToUriComponent() : null,
             Locale: locale,
+            LocaleAlternates: status == StatusCodes.Status200OK && pageKind is null && route is not null
+                ? await LocaleAlternatesForAsync(http, route)
+                : null,
             Mounts: MountsFor(http),
             Document: documentAssets is null
                 ? null
@@ -647,12 +656,21 @@ internal sealed class PageRenderer(
                     PublicConfig.From(configuration, jsonOptions.Value.SerializerOptions.PropertyNamingPolicy),
                     ContentSecurityPolicyFor(http, frameAncestors, documentAssets.Scripts),
                     context.Options.CollectWebVitals ? UnderBasePath(http, WebVitalsEndpoint.Path) : null,
-                    clientRender));
+                    clientRender,
+                    metadataFiles.HeadFor(http),
+                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/')));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };
 
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
+        OfflinePages.MarkPageResponse(http);
+        if (Storable(http, pageKind, status, draftMode, clientRender))
+        {
+            // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
+            http.Response.Headers[NetjesHeaders.Offline] = "1";
+        }
+
         if (draftMode)
         {
             // A preview of unpublished content: never kept anywhere (and not stored by the output cache, above).
@@ -692,7 +710,7 @@ internal sealed class PageRenderer(
             // The payload first, then each deferred value as a line of its own once it completes, for at most
             // StreamTimeout: what has not arrived by then is reported as failed, so no boundary waits forever.
             http.Response.ContentType = "application/x-ndjson; charset=utf-8";
-            http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            StreamedResponses.Unbuffered(http);
             await WriteLineAsync(http, json);
             using var streamTimeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             streamTimeout.CancelAfter(context.Options.StreamTimeout);
@@ -737,7 +755,16 @@ internal sealed class PageRenderer(
             await using var html = await rendering;
             http.Response.StatusCode = status;
             http.Response.ContentType = "text/html; charset=utf-8";
-            http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            if (waitForAll)
+            {
+                // Complete before its first byte: nothing for a proxy to pass on early.
+                http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            }
+            else
+            {
+                StreamedResponses.Unbuffered(http);
+            }
+
             var buffer = new byte[16 * 1024];
             int read;
             while ((read = await html.ReadAsync(buffer, http.RequestAborted)) > 0)
@@ -765,6 +792,20 @@ internal sealed class PageRenderer(
             }
         }
     }
+
+    /// <summary>
+    /// Whether a service worker may store this response (<see cref="NetjesHeaders.Offline"/>): the page of an endpoint
+    /// marked <c>AvailableOffline()</c>, read with GET or HEAD and rendered with 200 (so not a failed form post's 422 or
+    /// 429, nor a page action's response), and none of a draft, a boundary (an error, not-found, forbidden or
+    /// unauthorized page) or a shell for the browser to render, which would go on showing after the sidecars are back.
+    /// </summary>
+    internal static bool Storable(HttpContext http, string? pageKind, int status, bool draftMode, bool clientRender) =>
+        OfflinePages.IsOptedIn(http)
+        && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+        && status == StatusCodes.Status200OK
+        && pageKind is null
+        && !draftMode
+        && !clientRender;
 
     /// <summary>
     /// The <c>lang</c> of a document's <c>&lt;html&gt;</c>: the page loader's, else the innermost layout loader's, else
@@ -805,7 +846,7 @@ internal sealed class PageRenderer(
             return;
         }
 
-        http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        StreamedResponses.Unbuffered(http);
         await WriteFlushedAsync(http, shell);
         using var streamTimeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         streamTimeout.CancelAfter(context.Options.StreamTimeout);
@@ -1070,7 +1111,7 @@ internal sealed class PageRenderer(
         }
 
         Interlocked.Increment(ref _checkedPolicyCount);
-        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin);
+        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin, offline.AnyOptedIn);
         foreach (var finding in CspChecks.Check(policies, document))
         {
             CspChecks.Warn(logger, finding);
@@ -1293,12 +1334,52 @@ internal sealed class PageRenderer(
         }
 
         var result = new JsonObject();
+        var unprefixed = http.Features.Get<UnprefixedLocaleFeature>() is not null
+            ? http.RequestServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.RouteParameter
+            : null;
         foreach (var mounted in mounts)
         {
-            result[mounted.Name] = mounted.Mount.Prefix.Url(http.Request.RouteValues, out _);
+            var url = mounted.Mount.Prefix.Url(http.Request.RouteValues, out _);
+            // On a URL without the default locale, a mount below the locale is at its URL without it too.
+            if (unprefixed is not null && url is not null && mounted.Mount.Prefix.Parameters is [var first, ..]
+                && string.Equals(first, unprefixed, StringComparison.OrdinalIgnoreCase)
+                && mounted.Mount.Prefix.Pattern.StartsWith("/[" + first + "]", StringComparison.OrdinalIgnoreCase))
+            {
+                var below = url.IndexOf('/', 1);
+                url = below < 0 ? "/" : url[below..];
+            }
+
+            result[mounted.Name] = url;
         }
 
         return result;
+    }
+
+    private async Task<JsonObject?> LocaleAlternatesForAsync(HttpContext http, string pattern)
+    {
+        var services = http.RequestServices;
+        if (LocaleRouteValues.Options(services) is not { Alternates: true } options || routes.Current.Find(pattern) is not { } route)
+        {
+            return null;
+        }
+
+        var localeValues = new LocaleRouteValues(route, options);
+        if (!localeValues.HasLocale || http.Request.RouteValues[options.RouteParameter] is not string)
+        {
+            return null;
+        }
+
+        var values = new RouteValueDictionary(http.Request.RouteValues);
+        values.Remove(options.RouteParameter);
+        var candidates = localeValues.Expand(values, row => LocaleRouteValues.PathFor(route, row, escapeLiterals: true));
+        var export = context.Command is { Name: "export" };
+        var entries = export
+            ? services.GetRequiredService<ExportPlan>().InGroup(candidates.FirstOrDefault()?.Group)
+            : await LocaleRouteValues.SelectPathsAsync([.. candidates], http, options, export: false);
+        var alternates = LocaleRouteValues.Alternates(entries, options, export);
+        return alternates.Count == 0
+            ? null
+            : new JsonObject(alternates.Select(link => KeyValuePair.Create<string, JsonNode?>(link.Key, JsonValue.Create(link.Value))));
     }
 
     private static IReadOnlyDictionary<string, object?>? ParamsOrNull(Dictionary<string, object?>? values) => values is { Count: > 0 } ? values : null;
@@ -1306,10 +1387,11 @@ internal sealed class PageRenderer(
     private static string[] PartsOf(string pattern) => pattern.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    /// The request's path segments below the base path, as routing sees them: ASP.NET Core has already decoded the
-    /// path, so decoding again would give slots different values than the page (and could put a slash in a segment).
+    /// The request's path segments below the base path, as routing sees them (with the default locale in front of an
+    /// unprefixed URL): ASP.NET Core has already decoded the path, so decoding again would give slots different values
+    /// than the page (and could put a slash in a segment).
     /// </summary>
-    private static string[] UrlSegments(HttpContext http) => (http.Request.Path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+    private static string[] UrlSegments(HttpContext http) => (LocaleRouting.RoutedPath(http).Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
     /// How many URL segments a layout's folder covers for this request, what <c>useSelectedLayoutSegment(s)</c> count

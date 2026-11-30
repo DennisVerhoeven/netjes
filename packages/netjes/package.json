@@ -1,6 +1,6 @@
 {
   "name": "netjes",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Build React apps and sites on ASP.NET Core: the Next.js App Router conventions, C# loaders and server actions, streaming SSR and types from C# to the browser",
   "keywords": [
     "react",
@@ -60,6 +60,10 @@
       "types": "./dist/zod.d.ts",
       "default": "./dist/zod.js"
     },
+    "./service-worker": {
+      "types": "./dist/service-worker.d.ts",
+      "default": "./dist/service-worker.js"
+    },
     "./client-entry": {
       "types": "./dist/client-entry.d.ts",
       "default": "./dist/client-entry.js"
@@ -68,7 +72,8 @@
       "types": "./dist/server-entry.d.ts",
       "default": "./dist/server-entry.js"
     },
-    "./sidecar": "./sidecar/server.mjs"
+    "./sidecar": "./sidecar/server.mjs",
+    "./tsconfig.strict-app.json": "./tsconfig.strict-app.json"
   },
   "bin": {
     "netjes": "./bin/netjes.mjs"
@@ -82,17 +87,19 @@
     "cli",
     "skills",
     "template",
+    "tsconfig.strict-app.json",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.service-worker.json",
     "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-app.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-src.json && tsc -p tsconfig.service-worker.json --noEmit && tsc -p test/fixtures/service-worker/tsconfig.json"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^6.1.2"
+    "@vitejs/plugin-react": "^6.1.2",
+    "yaml": "^2.9.1"
   },
   "peerDependencies": {
     "@tailwindcss/vite": "^4.0.0",

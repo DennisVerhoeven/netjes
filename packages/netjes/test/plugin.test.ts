@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, mergeConfig, normalizePath, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
+import { runInNewContext } from 'node:vm';
+import { build, createServer, mergeConfig, normalizePath, resolveConfig, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import netjes from '../vite/plugin.mjs';
 import { INSTALLED, LINKED, type PackagesApp, createPackagesApp } from './page-packages.ts';
@@ -535,7 +537,8 @@ describe("page packages in the app's Tailwind CSS", () => {
   });
 
   it("runs before Tailwind's plugins, which run before the others too, so the order in the list decides", async () => {
-    const { plugins } = await stylesPlugin([INSTALLED]);
+    const config = await resolveConfig({ root: app.root, configFile: false, plugins: [netjes({ packages: [INSTALLED] })] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
     const names = plugins.map((p) => p.name);
     const tailwind = names.filter((name) => name.startsWith('@tailwindcss/vite'));
 
@@ -584,15 +587,47 @@ describe('the netjes modules the plugin names', () => {
 });
 
 describe('netjes() defaults', () => {
+  it.each([
+    ['the app’s import-only Tailwind plugin when netjes is linked', true, 'app-tailwind'],
+    ['the linked netjes copy of Tailwind when the app entry file is missing', false, 'linked-tailwind'],
+  ] as const)('loads %s', async (_description, appEntryExists, expectedPlugin) => {
+    const app = await createPackagesApp();
+    try {
+      await cp(fileURLToPath(new URL('../vite', import.meta.url)), path.join(app.linked, 'vite'), { recursive: true });
+      await cp(fileURLToPath(new URL('../cli', import.meta.url)), path.join(app.linked, 'cli'), { recursive: true });
+      await app.write('package.json', JSON.stringify({ name: 'netjes', version: NETJES, exports: { './vite': './vite/plugin.mjs' } }), app.linked);
+      const modules = fileURLToPath(new URL('../../../node_modules', import.meta.url));
+      await mkdir(path.join(app.linked, 'node_modules', '@vitejs'), { recursive: true });
+      await symlink(path.join(modules, 'vite'), path.join(app.linked, 'node_modules', 'vite'), 'junction');
+      await symlink(path.join(modules, '@vitejs', 'plugin-react'), path.join(app.linked, 'node_modules', '@vitejs', 'plugin-react'), 'junction');
+      await symlink(app.linked, path.join(app.root, 'node_modules', 'netjes'), 'junction');
+      for (const [dir, name] of [[app.root, 'app-tailwind'], [app.linked, 'linked-tailwind']] as const) {
+        await app.write('node_modules/@tailwindcss/vite/package.json', '{"exports":{".":{"import":"./index.mjs"}}}\n', dir);
+        if (dir !== app.root || appEntryExists) {
+          await app.write('node_modules/@tailwindcss/vite/index.mjs', `export default () => [{ name: '${name}', enforce: 'pre' }];\n`, dir);
+        }
+      }
+      await app.write('vite.config.mjs', "import netjes from 'netjes/vite';\nexport default { plugins: [netjes()] };\n");
+
+      const config = await resolveConfig({ root: app.root }, 'serve');
+
+      expect(config.environments['client']?.plugins.map((plugin) => plugin.name)).toContain(expectedPlugin);
+    } finally {
+      await app.remove();
+    }
+  });
+
   it('includes React and Tailwind CSS', async () => {
-    const { plugins } = await core();
+    const config = await resolveConfig({ configFile: false, plugins: [netjes()] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
 
     expect(plugins.some((p) => p.name.startsWith('vite:react'))).toBe(true);
     expect(plugins.some((p) => p.name.startsWith('@tailwindcss/vite'))).toBe(true);
   });
 
   it('leaves Tailwind out with tailwind: false', async () => {
-    const { plugins } = await core({ tailwind: false });
+    const config = await resolveConfig({ configFile: false, plugins: [netjes({ tailwind: false })] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
 
     expect(plugins.some((p) => p.name.startsWith('@tailwindcss/vite'))).toBe(false);
   });
@@ -880,6 +915,66 @@ describe('vite build', () => {
   });
 });
 
+describe('the service worker build', () => {
+  async function withApp(action: (root: string) => Promise<void>) {
+    const root = await mkdtemp(path.join(tmpdir(), 'netjes-worker-'));
+    try {
+      await writeFile(path.join(root, 'worker.ts'), 'void import("./worker-module.ts").then(({ record }) => record(__NETJES_BUILD__));\n');
+      await writeFile(path.join(root, 'worker-module.ts'), 'export const record = (id: string) => self.recordBuild(id);\n');
+      await action(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('sets the client development signal from the command regardless of mode', async () => {
+    const { plugin } = await core();
+    expect(callConfig(plugin, {}, { command: 'serve', mode: 'production' })?.define?.['__NETJES_DEV__']).toBe('true');
+    expect(callConfig(plugin, {}, { command: 'build', mode: 'development' })?.define?.['__NETJES_DEV__']).toBe('false');
+  });
+
+  it('emits a single classic sw.js with the client manifest hash and keeps the client build', async () => {
+    await withApp(async (root) => {
+      await build({ root, configFile: false, logLevel: 'silent', plugins: [netjes({ tailwind: false, serviceWorker: 'worker.ts' })] });
+
+      const outDir = path.join(root, 'dist/client');
+      const manifest = await readFile(path.join(outDir, '.vite/manifest.json'), 'utf8');
+      const version = createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+      const script = await readFile(path.join(outDir, 'sw.js'), 'utf8');
+      expect((await readdir(outDir)).sort()).toEqual(['.vite', 'assets', 'sw.js']);
+      expect(script).not.toMatch(/\bimport\s*\(/);
+      const recorded: string[] = [];
+      runInNewContext(script, { self: { recordBuild: (id: string) => recorded.push(id) } }, { microtaskMode: 'afterEvaluate' });
+      expect(recorded).toEqual([version]);
+    });
+  });
+
+  it('leaves the worker source alone when the build has no option', async () => {
+    await withApp(async (root) => {
+      await build({ root, configFile: false, logLevel: 'silent', plugins: [netjes({ tailwind: false })] });
+
+      expect((await readdir(path.join(root, 'dist/client'))).sort()).toEqual(['.vite', 'assets']);
+    });
+  });
+
+  it('ignores the worker option in serve', async () => {
+    await withApp(async (root) => {
+      const server = await createServer({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [netjes({ tailwind: false, serviceWorker: 'worker.ts' })],
+        server: { middlewareMode: true, watch: null, ws: false },
+      });
+      try {
+        await expect(readFile(path.join(root, 'dist/client/sw.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+      } finally {
+        await server.close();
+      }
+    });
+  });
+});
+
 describe('vite build with page packages', () => {
   let app: PackagesApp;
   beforeAll(async () => {
@@ -931,6 +1026,40 @@ describe('vite build with page packages', () => {
     );
   });
 
+  it('names the linked page package and the tsconfig in its extends chain that needs a dependency', async () => {
+    const base = 'configs/base.json';
+    const missing = '@netjes-test/missing-config/tsconfig.json';
+    await app.write('tsconfig.json', '{\n  // The package owns its config and its bases.\n  "extends": ["./configs/valid", "./configs/base.json"],\n}\n', app.linked);
+    await app.write('configs/valid.json', '{}\n', app.linked);
+    await app.write(base, JSON.stringify({ extends: missing }), app.linked);
+
+    try {
+      await expect(buildWith([LINKED])).rejects.toThrow(
+        `netjes: ${LINKED}: ${path.join(app.linked, base)} extends "${missing}", which does not resolve. ` +
+        `Add the shared config as a devDependency of ${LINKED} or extend an installed config by its package name.`,
+      );
+    } finally {
+      await rm(path.join(app.linked, 'tsconfig.json'));
+      await rm(path.join(app.linked, 'configs'), { recursive: true });
+    }
+  });
+
+  it('builds a linked page package that extends a conditionally exported tsconfig', async () => {
+    const configPackage = 'node_modules/@netjes-test/shared-config';
+    await app.write('tsconfig.json', '{"extends":"@netjes-test/shared-config/strict"}\n', app.linked);
+    await app.write(`${configPackage}/package.json`, JSON.stringify({
+      exports: { './strict': { types: './strict.json', import: './strict.json' } },
+    }), app.linked);
+    await app.write(`${configPackage}/strict.json`, '{"compilerOptions":{"strict":true}}\n', app.linked);
+
+    try {
+      await expect(buildWith([LINKED])).resolves.toBeUndefined();
+    } finally {
+      await rm(path.join(app.linked, 'tsconfig.json'));
+      await rm(path.join(app.linked, configPackage), { recursive: true });
+    }
+  });
+
   it('writes no record without packages, and none in the server build', async () => {
     await buildWith([]);
     expect(await readdir(path.join(app.root, 'dist/client/.vite'))).toEqual(['manifest.json']);
@@ -961,5 +1090,133 @@ describe('vite build with page packages', () => {
     } finally {
       await rm(path.join(app.installed, 'app/api'), { recursive: true });
     }
+  });
+});
+
+describe('vite build with metadata files', () => {
+  /** Builds an app with a page and these files (path to contents), runs `inspect` on its root, and removes it again. */
+  async function buildWithFiles(
+    files: Record<string, string>,
+    inspect: (root: string) => Promise<void> = async () => {},
+    options: {
+      ssr?: boolean;
+      appDir?: string;
+      basePath?: string;
+      before?: (root: string) => Promise<boolean>;
+      inspect?: (root: string) => Promise<void>;
+    } = {},
+  ) {
+    const root = await mkdtemp(path.join(tmpdir(), 'netjes-plugin-'));
+    try {
+      const appDir = options.appDir ?? 'app';
+      for (const [file, contents] of Object.entries({ [`${appDir}/page.tsx`]: 'export default function Page() { return null; }\n', ...files })) {
+        await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+        await writeFile(path.join(root, file), contents);
+      }
+      if (options.before && !(await options.before(root))) return;
+      await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        build: { ssr: options.ssr ?? false },
+        plugins: [
+          netjes({
+            tailwind: false,
+            ...(options.appDir ? { appDir: options.appDir } : {}),
+            ...(options.basePath ? { basePath: options.basePath } : {}),
+          }),
+        ],
+      });
+      await inspect(root);
+      await options.inspect?.(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('copies the metadata files at the root of app/ into the client build, and lists them', async () => {
+    await buildWithFiles(
+      {
+        'app/icon.svg': '<svg>icon</svg>',
+        'app/icon1.png': 'png',
+        'app/apple-icon.png': 'apple',
+        'app/favicon.ico': 'ico',
+        'app/manifest.webmanifest': '{}',
+        // Not metadata files: another name, another case, a nested folder.
+        'app/secret.json': '{}',
+        'app/Apple-Icon.png': 'apple',
+        'app/blog/icon.png': 'nested',
+        'app/blog/page.tsx': 'export default function Blog() { return null; }\n',
+        // From public/: copied by Vite, never listed.
+        'public/manifest.json': '{}',
+        'public/robots.txt': 'User-agent: *\n',
+      },
+      async (root) => {
+        const client = path.join(root, 'dist/client');
+        expect(await readFile(path.join(client, 'icon.svg'), 'utf8')).toBe('<svg>icon</svg>');
+        expect(await readFile(path.join(client, 'manifest.webmanifest'), 'utf8')).toBe('{}');
+        const list = await readFile(path.join(client, '.vite/metadata-files.json'), 'utf8');
+        expect(JSON.parse(list)).toEqual({ files: ['apple-icon.png', 'favicon.ico', 'icon.svg', 'icon1.png', 'manifest.webmanifest'] });
+        expect(list).toMatch(/\}\n$/);
+        const written = await readdir(client);
+        expect(written).not.toContain('secret.json');
+        expect(written).not.toContain('Apple-Icon.png');
+        expect(written).not.toContain('blog');
+        // What public/ holds is copied, and not listed.
+        expect(written).toContain('manifest.json');
+      },
+    );
+  });
+
+  it('copies and lists a metadata file that is a link to a file, as the server reads it, and no link to a folder', async () => {
+    await buildWithFiles({ 'shared/icon.svg': '<svg>shared</svg>', 'shared/manifest.json/x': '' }, async () => {}, {
+      before: async (root) => {
+        try {
+          await symlink(path.join(root, 'shared/icon.svg'), path.join(root, 'app/icon.svg'));
+          await symlink(path.join(root, 'shared/manifest.json'), path.join(root, 'app/manifest.json'));
+        } catch (error) {
+          // Windows without the right to make links; anywhere else a failure is the test's.
+          if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') return false;
+          throw error;
+        }
+        return true;
+      },
+      inspect: async (root) => {
+        expect(JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'))).toEqual({ files: ['icon.svg'] });
+        expect(await readFile(path.join(root, 'dist/client/icon.svg'), 'utf8')).toBe('<svg>shared</svg>');
+      },
+    });
+  });
+
+  it('follows a custom appDir', async () => {
+    await buildWithFiles({ 'src/app/icon.svg': '<svg/>' }, async (root) => {
+      expect(JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'))).toEqual({ files: ['icon.svg'] });
+    }, { appDir: 'src/app' });
+  });
+
+  it('writes no list without metadata files, and copies nothing in the server build', async () => {
+    await buildWithFiles({ 'public/manifest.json': '{}' }, async (root) => {
+      expect(await readdir(path.join(root, 'dist/client/.vite'))).toEqual(['manifest.json']);
+    });
+    await buildWithFiles({ 'app/icon.svg': '<svg/>' }, async (root) => {
+      expect(await readdir(path.join(root, 'dist/server'))).not.toContain('icon.svg');
+    }, { ssr: true });
+  });
+
+  it('records the base path the client was built for, which netjes export requests the pages under', async () => {
+    await buildWithFiles({}, async (root) => {
+      const written = await readFile(path.join(root, 'dist/client/.vite/base-path.json'), 'utf8');
+      expect(JSON.parse(written)).toEqual({ basePath: '/base' });
+      expect(written).toMatch(/\}\n$/);
+    }, { basePath: '/base/' });
+    await buildWithFiles({}, async (root) => {
+      expect(await readdir(path.join(root, 'dist/client/.vite'))).not.toContain('base-path.json');
+    });
+  });
+
+  it('fails on a file of the same name in public/ and app/, naming both', async () => {
+    await expect(buildWithFiles({ 'app/icon.svg': '<svg/>', 'public/icon.svg': '<svg/>' })).rejects.toThrow(
+      "netjes: public/icon.svg and app/icon.svg are both served at /icon.svg. Keep one: the file in app/ is linked from every page, the one in public/ only served.",
+    );
   });
 });

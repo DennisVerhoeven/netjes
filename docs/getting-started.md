@@ -21,7 +21,7 @@ npx netjes new my-app
 `netjes new` copies the app template into `my-app`, runs `npm install` in it, and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.5 packages)
+Created MyApp in my-app (using the Netjes 0.0.6 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -39,24 +39,26 @@ Next:
 
 The folder name gives the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` picks another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, since the two halves speak one protocol. [The netjes command](reference/cli.md#netjes-new) lists the options.
 
+For pnpm, run `pnpm dlx netjes new my-app`, then `cd my-app` and `pnpm dev`. For a standalone pnpm app, add `--compose` when scaffolding to get the Compose files and run `docker compose up`. See [pnpm images](guides/deployment.md#pnpm-images) for Docker.
+
 ## What is in it
 
 ```text
 my-app/
   app/
-    layout.tsx               the root layout: a skip link, the header, the navigation, the title template and the favicon
+    layout.tsx               the root layout: a skip link, the header, the navigation and the title template
     page.tsx                 /, with props from a C# loader
     about/page.tsx           /about, a page without a loader
     not-found.tsx            unknown URLs, and Page.NotFound() from a loader
     error.tsx                errors below the root layout
     document.test.ts         a test of the home page's whole document, rendered with renderDocument
+    icon.svg                 the app's icon, served at /icon.svg and linked from every page: the Netjes mark until you put your own there
   components/                Greeting.tsx and HelloForm.tsx, each with a *.test.tsx next to it
   Features/Home/HomePage.cs  the home page's loader and the home.greet server action
   Program.cs                 services and the request pipeline
   SiteProps.cs               the shared props every page and layout gets
   generated/netjes.ts        zod schemas, typed actions, routes and endpoint URLs, generated from the C# types
   styles/global.css          Tailwind CSS, imported by app/layout.tsx
-  public/favicon.svg         the favicon, the Netjes mark until you put your own there
   tests/MyApp.Tests/         the C# tests: AppFactory.cs runs the app in memory, HomePageTests.cs tests the home page
   e2e/home.spec.ts           Playwright tests of the home page, with and without JavaScript; playwright.config.ts runs them
   MyApp.csproj, package.json, vite.config.ts
@@ -493,7 +495,7 @@ Outside Development the template sends HSTS on https responses, and redirects ht
 
 ## Run it in Docker
 
-The template's `Dockerfile` has a development target and a production target, and three Compose files use them:
+An npm app and a standalone pnpm app created with `--compose` have a `Dockerfile` with development and production targets and three Compose files:
 
 ```bash
 docker compose up                                                     # development: dotnet watch and Vite, http://localhost:8080
@@ -504,17 +506,17 @@ Both publish the app on port 8080 of the host. To use another port, set `APP_POR
 
 Development bind-mounts the source, so edits reload as they do outside Docker, and binds the app's port (`APP_PORT`, 8080 unless set) and Vite's (`VITE_PORT`, 5173 unless set) to localhost only, keeping the Data Protection keys on a volume. The production image builds the client in one stage and publishes the app in another, then runs it on the ASP.NET Core runtime image with a Node binary next to it, as a non-root user, under tini, a small init: it passes the signal of `docker stop` on to the app, and makes a crash end the container ([deployment](guides/deployment.md#a-crash-in-a-container)). The production Compose file makes the filesystem read-only, drops capabilities, limits CPU and memory, restarts the container, checks `/healthz`, and keeps ASP.NET Core's Data Protection keys, which sign antiforgery tokens, in a named volume. ASP.NET Core logs a warning that those keys are not encrypted at rest; configure one of its `ProtectKeysWith...` options to encrypt them.
 
-The image restores `Netjes` from NuGet and `netjes` from npm, so it needs the `package-lock.json` that `npm install` wrote. [Deployment](guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
+The image restores `Netjes` from NuGet and fetches `netjes` from the npm registry. Keep the lockfile your package manager wrote, `package-lock.json` for npm or `pnpm-lock.yaml` for pnpm. [Deployment](guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
 
 ## Add Netjes to an existing app
 
 To add Netjes to an ASP.NET Core project you already have:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.5`. The package adds build targets to the project: `using Netjes` when `ImplicitUsings` is on, `node_modules`, `dist` and Playwright's output folders kept out of the build, `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file kept out of the build output and the publish folder, and `dotnet publish` running `npm run build` and shipping `dist/`. A file that also imports another namespace with a type of the same name as one in `Netjes`, such as `Href`, `Page` or `TrailingSlash`, gets error CS0104 (an ambiguous reference) where it names that type: qualify the name, or give one of the two an alias (`using CmsHref = MyCms.Href;`).
-2. Next to the project file, add a `package.json` with `"type": "module"` and the scripts `"dev": "netjes dev"`, `"build": "vite build && vite build --ssr"`, `"test": "vitest run"`, `"typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"`, `"generate": "netjes generate"` and `"routes": "netjes routes"`. Install the npm half at the same version as the NuGet package (`netjes@0.0.5` with `Netjes` 0.0.5), and the tools the template builds, runs Vitest and type-checks with (the Playwright suite's package is installed with the suite, as [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) says):
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.6`. The package adds build targets to the project: `using Netjes` when `ImplicitUsings` is on, `node_modules`, `dist` and Playwright's output folders kept out of the build, `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file kept out of the build output and the publish folder, and `dotnet publish` running `npm run build` and shipping `dist/`. A file that also imports another namespace with a type of the same name as one in `Netjes`, such as `Href`, `Page` or `TrailingSlash`, gets error CS0104 (an ambiguous reference) where it names that type: qualify the name, or give one of the two an alias (`using CmsHref = MyCms.Href;`).
+2. Next to the project file, add a `package.json` with `"type": "module"` and the scripts `"dev": "netjes dev"`, `"build": "vite build && vite build --ssr"`, `"test": "vitest run"`, `"typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"`, `"generate": "netjes generate"` and `"routes": "netjes routes"`. Install the npm half at the same version as the NuGet package (`netjes@0.0.6` with `Netjes` 0.0.6), and the tools the template builds, runs Vitest and type-checks with (the Playwright suite's package is installed with the suite, as [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) says):
 
    ```bash
-   npm install netjes@0.0.5 react react-dom zod @tanstack/react-query
+   npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
    npm install -D vite typescript @types/node @types/react @types/react-dom tailwindcss @tailwindcss/vite \
      vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event
    ```

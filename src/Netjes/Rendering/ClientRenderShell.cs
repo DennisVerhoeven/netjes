@@ -6,7 +6,7 @@ namespace Netjes.Rendering;
 
 /// <summary>
 /// The document .NET writes itself when no Node sidecar is ready to render one (ADR 0013): the head the
-/// <c>Document</c> component renders (the assets, the CSP nonce, the deferred-values bootstrap) with the title,
+/// <c>Document</c> component renders (the metadata files' links, the assets, the CSP nonce, the deferred-values bootstrap) with the title,
 /// description and robots from C#, and a body with only the payload. Its <c>document.clientRender</c> tells the client
 /// entry to render the page with <c>createRoot</c> rather than hydrate it.
 /// </summary>
@@ -32,7 +32,29 @@ internal static class ClientRenderShell
         var nonce = NonceAttribute(document.Nonce);
         var html = new StringBuilder(1024 + payloadJson.Length)
             .Append("<!DOCTYPE html><html lang=\"").Append(Encode(lang)).Append("\"><head><meta charset=\"utf-8\">")
+            // The default viewport; the page's own (export const viewport) replaces it once React renders the document.
             .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        foreach (var icon in document.Head?.Icons ?? [])
+        {
+            html.Append("<link rel=\"").Append(Encode(icon.Rel)).Append("\" href=\"").Append(Encode(icon.Href)).Append('"');
+            if (icon.Type is not null)
+            {
+                html.Append(" type=\"").Append(Encode(icon.Type)).Append('"');
+            }
+
+            if (icon.Sizes is not null)
+            {
+                html.Append(" sizes=\"").Append(Encode(icon.Sizes)).Append('"');
+            }
+
+            html.Append('>');
+        }
+
+        if (document.Head?.Manifest is { } manifest)
+        {
+            html.Append("<link rel=\"manifest\" href=\"").Append(Encode(manifest)).Append("\">");
+        }
+
         if (document.Nonce is not null)
         {
             // Vite reads the nonce from here for the styles it injects.

@@ -73,6 +73,8 @@ A boundary whose content is ready when the shell goes out is written in place, a
 
 Under a hash-based Content-Security-Policy, which output-cached pages need, those inline scripts are blocked, so such pages must not stream. See [security](security.md#content-security-policy).
 
+A streamed document, and a client navigation's NDJSON with deferred values, carry `X-Accel-Buffering: no`, so nginx with gzip on passes each part on instead of holding the response until it ends. See [Streamed responses through proxies](deployment.md#streamed-responses-through-proxies).
+
 ## Slow data with Page.Defer
 
 `Page.Defer` puts a value in the props that is still being computed. The page renders without waiting for it, and the value streams to the page when it is ready, like a slow `fetch` behind a Suspense boundary in a Next.js server component. Use it for parts of a page that can come a moment later: comments, an activity feed, recommendations.

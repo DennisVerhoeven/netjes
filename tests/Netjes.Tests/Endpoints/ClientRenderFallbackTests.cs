@@ -49,13 +49,24 @@ public partial class ClientRenderFallbackTests
             """.ReplaceLineEndings("\n"));
     }
 
+    /// <summary>The root metadata files the plugin copied into the client build, and its list of them.</summary>
+    private static void WriteMetadataFiles(string root)
+    {
+        var client = Path.Combine(root, "dist", "client");
+        File.WriteAllText(Path.Combine(client, "icon.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        File.WriteAllBytes(Path.Combine(client, "apple-icon.png"), Rendering.ImageHeaderTests.Png(180, 180));
+        File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), "{}");
+        File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "apple-icon.png", "manifest.webmanifest"] }""");
+    }
+
     /// <summary>An app in Production whose sidecar has exited, so every document is the shell .NET writes itself.</summary>
     internal static async Task<TestApp> StartAsync(
         Action<WebApplication>? map = null,
         Action<NetjesOptions>? configure = null,
         Action<IServiceCollection>? services = null,
         Action<WebApplication>? configureApp = null,
-        Action<WebApplication>? beforeNetjes = null)
+        Action<WebApplication>? beforeNetjes = null,
+        bool metadataFiles = false)
     {
         var app = await TestApp.StartAsync(
             [],
@@ -68,7 +79,7 @@ public partial class ClientRenderFallbackTests
             },
             services,
             environment: "Production",
-            prepareRoot: WriteBuild,
+            prepareRoot: metadataFiles ? root => { WriteBuild(root); WriteMetadataFiles(root); } : WriteBuild,
             configureApp: configureApp,
             sidecar: "down-sidecar.mjs",
             beforeNetjes: beforeNetjes);
@@ -117,6 +128,23 @@ public partial class ClientRenderFallbackTests
         Assert.Equal("Post 7", (string?)payload["props"]!["title"]);
         Assert.Equal(200, (int?)payload["status"]);
         Assert.True((bool?)payload["document"]!["clientRender"]);
+    }
+
+    [Fact]
+    public async Task Shell_LinksTheMetadataFiles_AsTheDocumentDoes()
+    {
+        await using var app = await StartAsync(metadataFiles: true);
+
+        var html = await (await app.GetDocumentAsync("/")).Content.ReadAsStringAsync(Ct);
+        // As the browser reads it: .NET's encoder writes the + of image/svg+xml as a character reference.
+        var head = WebUtility.HtmlDecode(html[..html.IndexOf("</head>", StringComparison.Ordinal)]);
+
+        var icons = PayloadIn(html)["document"]!["head"]!["icons"]!.AsArray();
+        Assert.Equal(2, icons.Count);
+        Assert.Contains($"<link rel=\"icon\" href=\"{(string?)icons[0]!["href"]}\" type=\"image/svg+xml\" sizes=\"any\">", head);
+        Assert.Contains($"<link rel=\"apple-touch-icon\" href=\"{(string?)icons[1]!["href"]}\" type=\"image/png\" sizes=\"180x180\">", head);
+        Assert.Contains("<link rel=\"manifest\" href=\"/manifest.webmanifest\">", head);
+        Assert.Single(Regex.Matches(head, "<meta name=\"viewport\""));
     }
 
     [Fact]
@@ -466,7 +494,9 @@ public partial class ClientRenderFallbackTests
             [],
             configure: o =>
             {
+                // The export waits for whole documents, so StreamTimeout bounds each wait for a sidecar, not RenderTimeout.
                 o.RenderTimeout = TimeSpan.FromSeconds(1);
+                o.StreamTimeout = TimeSpan.FromSeconds(1);
                 o.Command = new NetjesCommandOptions { Name = "export", Output = "out" };
             },
             services: s =>
@@ -530,6 +560,7 @@ public partial class ClientRenderFallbackTests
     {
         await using var app = await StartAsync(
             configure: o => o.ContentSecurityPolicy = "script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'",
+            metadataFiles: true,
             // The same payload every run: a fixed clock, and no antiforgery token.
             services: s => s.AddSingleton<TimeProvider>(new FixedTime(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero))),
             map: a => a.MapPageLoader("/posts/[id]", (string id) => Page.Props(new { Id = id }).WithMetadata(new PageMetadata

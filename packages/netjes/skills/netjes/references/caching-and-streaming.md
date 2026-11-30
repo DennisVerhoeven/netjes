@@ -82,6 +82,27 @@ function ActivityFeed({ activity }: { activity: PromiseLike<ActivityItem[]> }) {
 - A boundary that is ready when the shell goes out is written in place, so it shows without JavaScript too.
 - A value that fails rejects, so `use()` throws to the nearest `error.tsx`: with error details off its message is a stand-in marked `withheld`, and a cancelled task fails with "The value was cancelled".
 
+## Offline pages
+
+A few opted-in pages can open without a network through the app's own service worker, built on `offlinePages()` from `netjes/service-worker`:
+
+```ts
+// sw.ts, type-checked with "lib": ["ES2023", "WebWorker"]
+import { offlinePages } from 'netjes/service-worker';
+declare const self: ServiceWorkerGlobalScope;
+const offline = offlinePages({ fallback: '/offline', basePath: '' });
+self.addEventListener('install', (e) => offline.install(e));
+self.addEventListener('activate', (e) => offline.activate(e));
+self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; /* the app's own rules */ });
+self.addEventListener('message', (e) => offline.message(e));
+```
+
+- The worker stores only what the server marked with `X-Netjes-Offline: 1` (the page endpoints opted in with `.AvailableOffline()`), in one cache per visitor and registration, and serves a stored copy when the network fails or is slower than `networkTimeout` (3000 ms). A page load it has no copy of gets the `fallback` page, a payload a network error, so the router keeps the page on screen.
+- Stored pages belong to the visitor in `X-Netjes-Offline-Scope`: a page for another visitor (sign-in, sign-out, another account, `unknown`) deletes every stored page, and an answer whose request began before that is never stored. A marked page whose visitor had no cache as its request began, and has one once its answer arrives (the first opted-in page after a change, or one on its way when another page opened the cache), is fetched once more in the background, never a third time. That second request is an ordinary one: stored only when its visitor's cache existed, alone, as it began and was not deleted on its way; after a sign-out its answer is the next visitor's. A visitor whose cache existed as the original request began (even one a clear deleted on the way) gets no second request. After `await clearOffline()` resolves, nothing whose request began before it was called is stored, that second request included. On a shared device, sign out, then `await clearOffline()`: it deletes the page caches by name and needs no worker. Without Web Locks in the browser it stores and serves no pages (the fallback page is still stored).
+- The fallback page is fetched without cookies and survives every change of visitor: it must show nothing personal.
+- It takes only same-origin `GET`s below the base path: page loads, payload requests and files under `/assets/` named as Vite names its built files (it goes by the name alone, and fetches them without cookies). JSON endpoints, event streams and other origins are left to the app's own rules.
+- `keep(urls)` (the client's `netjes:keep` message, answered on the message's port once done) stores pages ahead; `clear()` deletes every stored page.
+
 ## Static export
 
 `npx netjes export [dir]` builds, runs the app once in Production and writes every page as static HTML (default `out/`). `dir` must be inside the app: `netjes export` refuses any other folder before it builds. Dynamic pages need `.StaticParams(...)` (`.StaticParams<PostStore>(s => s.All.Select(p => new { slug = p.Slug }))`, arrays for catch-all parameters); pages that need a server take `.ExcludeFromExport()`. The export fails before writing anything for a dynamic page without static params, a page with a page action, or a page that requires authorization. Exported pages navigate with full page loads and carry no antiforgery token.
@@ -98,4 +119,4 @@ Leave `/_netjes/` out of `disallow`: `<Image>` serves every image through `/_net
 
 ## More
 
-[Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.
+[Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md), [Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.

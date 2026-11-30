@@ -50,8 +50,8 @@ public class StartupFailureTests
         var root = GuestbookRateLimitTests.BlogApp.ExampleRoot;
         AssertOneLine(output,
             $"No production build found at '{Path.Combine(root, NoBuild, "client", ".vite", "manifest.json")}'. To develop, run " +
-            $"`npm run dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, build first: " +
-            $"`npm run build` in '{root}'.");
+            $"`npm run dev` or `pnpm dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, " +
+            $"run your package manager's build command (`npm run build` or `pnpm run build`) in '{root}'.");
         Assert.True(code == 1, $"Exit code {code}:\n{output}");
     }
 

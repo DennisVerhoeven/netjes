@@ -16,8 +16,10 @@ public static class PostPages
 
     public static void MapPostPages(this IEndpointRouteBuilder app)
     {
+        // The installed app's start page: a service worker may keep it for offline use (examples/Blog/sw.ts).
         app.MapPageLoader("/", (PostStore store) =>
-            Page.Props(new HomeProps(store.All.OrderByDescending(p => p.PublishedOn).Take(3).Select(Summarize).ToList())));
+                Page.Props(new HomeProps(store.All.OrderByDescending(p => p.PublishedOn).Take(3).Select(Summarize).ToList())))
+            .AvailableOffline();
 
         // The title depends on the tag, so the loader sends it; the root layout's template adds the site name.
         // The tag comes from the query string (/blog?tag=react), which netjes export does not send: the exported file

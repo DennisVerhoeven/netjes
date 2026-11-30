@@ -111,13 +111,14 @@ npm run dev          # http://localhost:5080
 
 ## Features
 
-- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing. [Routing](docs/guides/routing.md)
+- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing, with redirects to the visitor's locale, the default locale optionally without a prefix and `hreflang` alternates. [Routing](docs/guides/routing.md)
 - **Data loading** in C#: page loaders, layout loaders that are skipped on navigations within their section, shared props for every page, public configuration read at runtime, and TanStack Query seeded from the loader so queries render on the server. [Data loading](docs/guides/data-loading.md)
 - **Server actions and forms**: C# endpoints with typed references, DataAnnotations validation, `<Form>` with a fallback without JavaScript, antiforgery and same-origin checks, revalidation, uploads and downloads. [Actions and forms](docs/guides/actions-and-forms.md)
 - **Page packages**: pages, layouts, loaders and actions from an npm and NuGet package pair, mounted at a prefix with one C# call, merged into the app's folders, built by the app's Vite and Tailwind build, with links that follow the mount, a generated file of their own and one of their pages replaceable by the app's. [Page packages](docs/guides/page-packages.md)
 - **Rendering and streaming**: streamed documents, `Page.Defer` for slow values, `loading.tsx` and Suspense, complete documents for crawlers, `dynamic()` and `clientOnly()`, and in production a page the browser renders itself while no Node process is ready. [Rendering and streaming](docs/guides/rendering-and-streaming.md)
 - **Caching**: output-cached pages with tag and path revalidation, from actions or from anywhere, draft mode that bypasses the cache, and `.CacheQueryKeys` to keep query strings a page does not read out of it. [Caching](docs/guides/caching.md)
-- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](docs/guides/metadata.md)
+- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, icons and a web app manifest as files in `app/`, `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](docs/guides/metadata.md)
+- **Offline pages**: pages that opt in with `.AvailableOffline()` are kept by the app's service worker, one cache per visitor, and shown when the network fails, which makes an installed app possible. [Offline pages](docs/guides/offline.md)
 - **Images**: `<Image>` with an optimiser endpoint, configured widths and allow-listed remote hosts, and optional resizing and WebP with SkiaSharp. [Images](docs/guides/images.md)
 - **Static export**: `netjes export` writes every page as a complete HTML file, with `sitemap.xml`, `robots.txt` and any endpoint marked `.IncludeInExport()` as files. [Static export](docs/guides/static-export.md)
 - **Security defaults**: `nosniff` on every response through `UseNetjes()` and the other security headers on every document, an opt-in Content-Security-Policy with nonces or hashes, body limits for actions, safe redirects and a guarded image endpoint. [Security](docs/guides/security.md)
@@ -159,12 +160,12 @@ The three are released together under one version. An app uses the same version 
 
 ## Status
 
-Netjes is at 0.0.5. Until 1.0, a new version can change the API; the [changelog](CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.6. Until 1.0, a new version can change the API; the [changelog](CHANGELOG.md) says what changed and what to do about it.
 
 Not there yet:
 
 - Showing the target's `loading.tsx` at once on a client navigation. The router waits for the next page's payload, then shows it.
-- Metadata files in `app/` (`icon.png`, `opengraph-image.tsx`, `manifest.json`) and generated Open Graph images.
+- `opengraph-image` and `twitter-image` files in `app/`, and generated Open Graph images.
 - Client navigation in static exports: exported pages navigate with full page loads.
 - Intercepting folders outside a `@slot`.
 

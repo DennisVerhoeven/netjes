@@ -21,10 +21,44 @@ namespace Netjes
 
         /// <summary>The route parameter holding the locale: <c>app/[lang]/...</c>.</summary>
         public string RouteParameter { get; set; } = "lang";
+
+        /// <summary>
+        /// Whether the default culture is in the URL too (<c>/en/about</c>), as every other culture is. True by default.
+        /// False puts the default culture's pages at the URL without the locale (<c>/about</c>), runs them with that
+        /// URL's own loader, actions, authorization and conventions, and answers <c>/en/about</c> with a permanent
+        /// redirect to <c>/about</c>, so each page has one URL.
+        /// </summary>
+        public bool PrefixDefaultLocale { get; set; } = true;
+
+        /// <summary>Generate alternate-language links for localized pages and the sitemap. True by default.</summary>
+        public bool Alternates { get; set; } = true;
+
+        /// <summary>
+        /// The name of a cookie that holds the visitor's chosen culture (<c>nl</c>), which the locale redirects of
+        /// <c>MapLocaleRedirect</c> follow ahead of <c>Accept-Language</c>. Null (the default) reads no cookie. Netjes
+        /// only reads it: the app sets it, from a language switcher, say.
+        /// </summary>
+        public string? LocaleCookie { get; set; }
     }
 
-    /// <summary>Set when localization is on: lets the renderer send the locale and the document's <c>lang</c>.</summary>
-    internal sealed class LocalizationMarker;
+    /// <summary>
+    /// Set when localization is on: lets the renderer send the locale and the document's <c>lang</c>, and holds whether
+    /// <c>MapLocaleRedirect</c> was called, which <c>UseNetjes</c>, mapped before it, reads at request time.
+    /// </summary>
+    internal sealed class LocalizationMarker
+    {
+        private volatile bool _redirects;
+
+        public LocaleRouting? Routing { get; set; }
+
+        public bool Redirects
+        {
+            get => _redirects;
+            set => _redirects = value;
+        }
+    }
+
+    internal sealed class LocaleRedirectMetadata;
 }
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -49,6 +83,8 @@ namespace Microsoft.Extensions.DependencyInjection
             }
 
             services.AddSingleton<LocalizationMarker>();
+            services.AddSingleton<ShortCircuitRoutes>();
+            services.AddHostedService<UnprefixedLocaleCheck>();
             services.AddOptions<RequestLocalizationOptions>().Configure<IOptions<NetjesLocalizationOptions>>((localization, netjes) =>
             {
                 var cultures = netjes.Value.SupportedCultures.Select(c => new CultureInfo(c)).ToList();
@@ -118,24 +154,61 @@ namespace Microsoft.AspNetCore.Builder
         }
 
         /// <summary>
-        /// Answers GET and HEAD for <c>/</c> with a redirect to the best supported locale for the browser's
-        /// Accept-Language, e.g. <c>/nl</c>.
+        /// Sends visitors to their locale where the URL names none. Their locale is the supported culture the cookie
+        /// <see cref="NetjesLocalizationOptions.LocaleCookie"/> names holds, else the best supported one for the
+        /// browser's Accept-Language (an <c>nl-BE</c> browser gets <c>nl-BE</c>, else <c>nl</c>), else the default.
+        /// With <see cref="NetjesLocalizationOptions.PrefixDefaultLocale"/> (the default), it answers GET and HEAD for
+        /// <c>/</c> with a 307 to the locale, e.g. <c>/nl</c>, and every other GET or HEAD without a locale and without
+        /// a file extension that a localized page answers once the locale is in front (<c>/about</c> for
+        /// <c>app/[lang]/about/page.tsx</c>) with a 307 there, query string kept; a client navigation gets a redirect
+        /// payload. Without the default prefix, it maps nothing at <c>/</c>, which is the default culture's home: a URL
+        /// without a locale renders in the default culture, unless the visitor's locale is another, which gets a 307 to
+        /// that locale's URL. Every answer varies on Accept-Language, and on Cookie with a locale cookie. The app's own
+        /// endpoints, non-localized pages and other methods than GET and HEAD are never redirected.
         /// </summary>
-        public static IEndpointConventionBuilder MapLocaleRedirect(this IEndpointRouteBuilder endpoints) =>
+        public static IEndpointConventionBuilder MapLocaleRedirect(this IEndpointRouteBuilder endpoints)
+        {
+            // UseNetjes, mapped before this, reads it at request time.
+            if (endpoints.ServiceProvider.GetService<LocalizationMarker>() is { } marker)
+            {
+                marker.Redirects = true;
+            }
+
+            if (!endpoints.ServiceProvider.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.PrefixDefaultLocale)
+            {
+                // "/" is the default culture's home, which an endpoint here would shadow.
+                return new NoEndpoints();
+            }
+
             // HEAD too: with GET alone, a HEAD for / would go to whatever else matches it, the not-found page in a
             // localized app.
-            endpoints.MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext http, IOptions<NetjesLocalizationOptions> options) =>
+            return endpoints.MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext http, IOptions<NetjesLocalizationOptions> options) =>
             {
-                var supported = options.Value.SupportedCultures;
-                var preferred = http.Request.GetTypedHeaders().AcceptLanguage
-                    .OrderByDescending(language => language.Quality ?? 1)
-                    .Select(language => language.Value.Value ?? "")
-                    .Select(language => supported.FirstOrDefault(culture =>
-                        string.Equals(culture, language, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(culture, language.Split('-')[0], StringComparison.OrdinalIgnoreCase)))
-                    .FirstOrDefault(culture => culture is not null);
-                http.Response.Headers.Vary = HeaderNames.AcceptLanguage;
-                return Results.Redirect($"{http.Request.PathBase}/{preferred ?? supported[0]}", permanent: false, preserveMethod: true);
-            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance);
+                var preferred = LocaleNegotiation.Negotiate(http, options.Value);
+                LocaleNegotiation.Vary(http, options.Value);
+                // As every locale redirect: the query string kept, a client navigation answered with a redirect payload,
+                // and nothing sent that could lead off the site (a base path from a header, say).
+                var location = SafeLocation.Escape($"{http.Request.PathBase.Value}/{preferred}") + http.Request.QueryString.Value;
+                if (!SafeLocation.StaysOnTheSite(location))
+                {
+                    http.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return Task.CompletedTask;
+                }
+
+                return http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, location, permanent: false);
+            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance, new LocaleRedirectMetadata());
+        }
+
+        /// <summary>The conventions of an endpoint that is not mapped: there is none to apply them to.</summary>
+        private sealed class NoEndpoints : IEndpointConventionBuilder
+        {
+            public void Add(Action<EndpointBuilder> convention)
+            {
+            }
+
+            public void Finally(Action<EndpointBuilder> finallyConvention)
+            {
+            }
+        }
     }
 }

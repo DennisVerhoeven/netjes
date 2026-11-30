@@ -23,5 +23,7 @@
     "sourceMap": true,
     "noEmitOnError": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // netjes/service-worker runs in a service worker: tsconfig.service-worker.json builds it under the WebWorker library.
+  "exclude": ["src/service-worker.ts"]
 }

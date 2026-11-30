@@ -33,9 +33,61 @@ public sealed class TemplateImageTests : IAsyncDisposable
     public static TheoryData<string, string> Images => new()
     {
         { "packages/netjes/template/Dockerfile", "App" },
+        { "packages/netjes/template/Dockerfile.pnpm", "App" },
+        { "packages/netjes/template/Dockerfile.workspace", "App" },
         { "examples/Blog/Dockerfile", "Blog" },
         { "examples/TaskBoard/Dockerfile", "TaskBoard" },
     };
+
+    [Fact]
+    public async Task WorkspaceImage_InstallsTransitiveWorkspaceDependencies()
+    {
+        Write("pnpm-workspace.yaml", "packages: ['apps/*', 'packages/*']\n");
+        Write(".dockerignore", "root-only.txt\n");
+        Write("root-only.txt", "This fixture should stay outside the build context.\n");
+        await RunAsync("node", [Path.Combine(RepoRoot(), "packages", "netjes", "bin", "netjes.mjs"), "new",
+            Path.Combine(_dir, "apps", "web"), "--skip-install"], TimeSpan.FromMinutes(1), check: true, Ct);
+
+        Write("apps/web/package.json", """{"name":"web","dependencies":{"ui":"workspace:*"}}""");
+        Write("apps/web/dist/stale.js", "");
+        Write("packages/ui/package.json", """{"name":"ui","dependencies":{"palette":"workspace:*"}}""");
+        Write("packages/palette/package.json", """{"name":"palette","main":"dist/index.cjs"}""");
+        Write("packages/palette/dist/index.cjs", "module.exports = 'palette';\n");
+        Write("packages/palette/bin/cli.mjs", "");
+        Write("pnpm-lock.yaml", """
+            lockfileVersion: '9.0'
+
+            importers:
+              .: {}
+              apps/web:
+                dependencies:
+                  ui:
+                    specifier: workspace:*
+                    version: link:../../packages/ui
+              packages/ui:
+                dependencies:
+                  palette:
+                    specifier: workspace:*
+                    version: link:../palette
+              packages/palette: {}
+            """);
+
+        await DockerAsync([
+            "build", "--progress=plain", "--target", "deps", "-f", Path.Combine(_dir, "apps", "web", "Dockerfile"),
+            "-t", _tag, "--label", Label, _dir,
+        ], timeout: TimeSpan.FromMinutes(5));
+        await DockerAsync([
+            "run", "--rm", "--label", Label, "--network", "none", _tag, "node", "-e",
+            """
+            const assert = require('node:assert/strict');
+            const { existsSync } = require('node:fs');
+            assert.equal(require('./apps/web/node_modules/ui/node_modules/palette'), 'palette');
+            assert.ok(existsSync('packages/palette/bin/cli.mjs'), 'The workspace CLI reached the build context');
+            assert.ok(!existsSync('apps/web/dist/stale.js'), 'The app build output stayed outside the build context');
+            assert.ok(!existsSync('root-only.txt'), 'The root ignore rule kept its fixture outside the build context');
+            """,
+        ]);
+    }
 
     [Theory]
     [MemberData(nameof(Images))]
@@ -105,7 +157,9 @@ public sealed class TemplateImageTests : IAsyncDisposable
     /// </summary>
     private async Task BuildAsync(string dockerfile, string app, string program)
     {
-        var text = (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), dockerfile), Ct)).Replace("__NAME__", app, StringComparison.Ordinal);
+        var text = (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), dockerfile), Ct))
+            .Replace("__NAME__", app, StringComparison.Ordinal)
+            .Replace("__APP_DIR__", "\"apps/web\"", StringComparison.Ordinal);
         var copiedFrom = CopiedFrom(text, "production");
         Assert.True(copiedFrom.All(stage => stage is "build" or "node" or "tini"),
             $"{dockerfile}: the production stage copies from {string.Join(", ", copiedFrom)}, but this test stands in for build and node only, and builds tini");
@@ -128,7 +182,7 @@ public sealed class TemplateImageTests : IAsyncDisposable
         // takes them from the build cache rather than adding new ones to it.
         await RunAsync(Dotnet(), [
             "publish", Path.Combine(_dir, "src"), "-c", "Release", "-o", Path.Combine(_dir, "build", "app"),
-            "-p:DebugType=none", $"-p:PathMap={_dir}=/src",
+            "-p:UseSharedCompilation=false", "-p:DebugType=none", $"-p:PathMap={_dir}=/src",
         ], TimeSpan.FromMinutes(5), check: true, Ct);
 
         // The image's health check runs it.

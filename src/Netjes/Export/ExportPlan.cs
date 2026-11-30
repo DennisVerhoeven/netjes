@@ -1,20 +1,23 @@
+using Netjes.Routing;
+
 namespace Netjes.Export;
 
 /// <summary>
-/// What <c>netjes export</c> writes, for the endpoints it requests: <c>MapSitemap</c> lists these pages instead of the
-/// route table's, so the sitemap names only pages there are files for.
+/// What <c>netjes export</c> writes, for the pages and sitemap it requests.
 /// </summary>
 internal sealed class ExportPlan
 {
-    private volatile IReadOnlyList<(string Url, string Pattern)>? _pages;
+    private sealed record Snapshot(IReadOnlyList<LocaleRouteEntry> Pages, ILookup<LocaleGroup?, LocaleRouteEntry> Groups);
 
-    /// <summary>
-    /// The URL and page pattern of each page the export writes, in the order it writes them. Set once the plan has no
-    /// problems, before the export's first request; null outside an export, and in an export that cannot run.
-    /// </summary>
-    public IReadOnlyList<(string Url, string Pattern)>? Pages
-    {
-        get => _pages;
-        set => _pages = value;
-    }
+    private volatile Snapshot? _snapshot;
+
+    /// <summary>The pages in writing order. Null outside an export and in an export that cannot run.</summary>
+    public IReadOnlyList<LocaleRouteEntry>? Pages => _snapshot?.Pages;
+
+    /// <summary>Publishes the pages and their locale groups before the first request.</summary>
+    public void SetPages(IReadOnlyList<LocaleRouteEntry> pages) =>
+        _snapshot = new Snapshot(pages, pages.Where(p => p.Group is not null).ToLookup(p => p.Group));
+
+    public IEnumerable<LocaleRouteEntry> InGroup(LocaleGroup? group) =>
+        _snapshot?.Groups[group] ?? [];
 }

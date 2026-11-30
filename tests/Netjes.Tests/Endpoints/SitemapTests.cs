@@ -46,6 +46,124 @@ public class SitemapTests
             xml.Root!.Elements(Ns + "url").Select(u => (string)u.Element(Ns + "loc")!));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Sitemap_LocalizedPagesListTheirSiblingsAndKeepExplicitStaticParams(bool prefix, bool redirects)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/plain/page.tsx", "app/[lang]/about/page.tsx", "app/[lang]/posts/[slug]/page.tsx", "app/[lang]/search/[term]/page.tsx"],
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = prefix;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a =>
+            {
+                a.MapPageLoader("/[lang]/posts/[slug]", (string slug) => Page.Props())
+                    .StaticParams(_ => [new { slug = "all" }, new { lang = "nl", slug = "only" }]);
+                a.MapSitemap(new Uri("https://site.example"));
+                if (redirects)
+                {
+                    a.MapLocaleRedirect();
+                }
+            },
+            pathBase: "/docs");
+
+        var xml = XDocument.Parse(await app.Client.GetStringAsync("/docs/sitemap.xml", Ct));
+        XNamespace xhtml = "http://www.w3.org/1999/xhtml";
+        const string root = "https://site.example/docs";
+        var en = prefix ? "/en" : "";
+        Assert.Equal(Ns + "urlset", xml.Root!.Name);
+        Assert.Equal(xhtml.NamespaceName, xml.Root.GetNamespaceOfPrefix("xhtml")?.NamespaceName);
+        var urls = xml.Root.Elements(Ns + "url").ToDictionary(
+            u => (string)u.Element(Ns + "loc")!,
+            u => u.Elements(xhtml + "link").ToDictionary(l => (string)l.Attribute("hreflang")!, l =>
+            {
+                Assert.Equal("alternate", (string?)l.Attribute("rel"));
+                return (string)l.Attribute("href")!;
+            }));
+        Assert.Equal(
+            new[] { $"{root}{en}/about", $"{root}/nl/about", $"{root}{en}/posts/all", $"{root}/nl/posts/all", $"{root}/nl/posts/only", $"{root}/plain" }.Order(),
+            urls.Keys.Order());
+        foreach (var path in new[] { "/about", "/posts/all" })
+        {
+            var expected = new Dictionary<string, string> { ["en"] = root + en + path, ["nl"] = root + "/nl" + path };
+            if (!prefix || redirects)
+            {
+                expected["x-default"] = root + path;
+            }
+
+            Assert.Equal(expected.OrderBy(p => p.Key), urls[root + en + path].OrderBy(p => p.Key));
+            Assert.Equal(expected.OrderBy(p => p.Key), urls[root + "/nl" + path].OrderBy(p => p.Key));
+        }
+
+        var only = urls[root + "/nl/posts/only"];
+        Assert.Equal(root + "/nl/posts/only", only["nl"]);
+        Assert.False(only.ContainsKey("en"));
+        Assert.Empty(urls[root + "/plain"]);
+    }
+
+    [Fact]
+    public async Task Sitemap_UsesTheSiteUrlHostToChooseLocalePaths()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/about/page.tsx"],
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a =>
+            {
+                a.MapGet("/about", () => "An app endpoint").RequireHost("other.example");
+                a.MapSitemap(new Uri("https://site.example"));
+            });
+
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Get, "/sitemap.xml");
+        firstRequest.Headers.Host = "other.example";
+        using var firstResponse = await app.Client.SendAsync(firstRequest, Ct);
+        var xml = XDocument.Parse(await firstResponse.Content.ReadAsStringAsync(Ct));
+        Assert.Contains(xml.Descendants(Ns + "loc"), loc => loc.Value == "https://site.example/about");
+        Assert.DoesNotContain(xml.Descendants(Ns + "loc"), loc => loc.Value == "https://site.example/en/about");
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Sitemap_OmitsAUrlThatRoutesToAnotherPageForHtmlRequests(bool prefix, bool alternates)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
+            services: s =>
+            {
+                s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = prefix;
+                    o.Alternates = alternates;
+                });
+                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports", documentsOnly: true)(s);
+            },
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapSitemap(new Uri("https://site.example")));
+
+        var xml = XDocument.Parse(await app.Client.GetStringAsync("/sitemap.xml", Ct));
+        XNamespace xhtml = "http://www.w3.org/1999/xhtml";
+        var entry = Assert.Single(xml.Root!.Elements(Ns + "url"));
+        var expectedUrl = prefix ? "https://site.example/en/reports" : "https://site.example/reports";
+        Assert.Equal(expectedUrl, (string?)entry.Element(Ns + "loc"));
+        var links = entry.Elements(xhtml + "link").ToArray();
+        string[] expectedLocales = !alternates ? [] : prefix ? ["en"] : ["en", "x-default"];
+        Assert.Equal(expectedLocales, links.Select(link => (string?)link.Attribute("hreflang")));
+        Assert.All(links, link => Assert.Equal(expectedUrl, (string?)link.Attribute("href")));
+    }
+
     /// <summary>Requirements that an endpoint's metadata states itself, without an <c>[Authorize]</c>.</summary>
     private sealed class SignedInRequirement : Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData
     {
@@ -375,15 +493,15 @@ public class SitemapTests
         var cache = new SitemapCache("https://site.example", TimeSpan.FromHours(1));
         var now = DateTimeOffset.UnixEpoch;
         var builds = 0;
-        Task<List<string>> Paths()
+        Task<List<SitemapEntry>> Entries()
         {
             builds++;
-            return Task.FromResult(new List<string> { "/" });
+            return Task.FromResult(new List<SitemapEntry> { new("/") });
         }
 
         for (var i = 0; i < SitemapCache.MaxBasePaths * 10; i++)
         {
-            var xml = await cache.GetAsync($"/prefix{i}", now, Paths);
+            var xml = await cache.GetAsync($"/prefix{i}", now, Entries);
             Assert.Contains($"https://site.example/prefix{i}/", System.Text.Encoding.UTF8.GetString(xml!));
         }
 
@@ -397,18 +515,18 @@ public class SitemapTests
         var cache = new SitemapCache("https://site.example", TimeSpan.FromHours(1));
         var now = DateTimeOffset.UnixEpoch;
         var builds = 0;
-        Task<List<string>> Paths()
+        Task<List<SitemapEntry>> Entries()
         {
             builds++;
-            return Task.FromResult(new List<string> { "/" });
+            return Task.FromResult(new List<SitemapEntry> { new("/") });
         }
 
-        var xml = await cache.GetAsync("/" + new string('a', SitemapCache.MaxBasePathLength), now, Paths);
+        var xml = await cache.GetAsync("/" + new string('a', SitemapCache.MaxBasePathLength), now, Entries);
 
         Assert.Null(xml);
         Assert.Equal(0, builds);
         Assert.Equal(0, cache.Count);
-        await cache.GetAsync("/" + new string('a', SitemapCache.MaxBasePathLength - 1), now, Paths);
+        await cache.GetAsync("/" + new string('a', SitemapCache.MaxBasePathLength - 1), now, Entries);
         Assert.Equal(1, cache.Count);
     }
 
@@ -417,17 +535,74 @@ public class SitemapTests
     {
         var cache = new SitemapCache("https://site.example", TimeSpan.FromHours(1));
         var builds = 0;
-        Task<List<string>> Paths()
+        Task<List<SitemapEntry>> Entries()
         {
             builds++;
-            return Task.FromResult(new List<string> { "/" });
+            return Task.FromResult(new List<SitemapEntry> { new("/") });
         }
 
         var start = DateTimeOffset.UnixEpoch;
-        await cache.GetAsync("", start, Paths);
-        await cache.GetAsync("", start.AddMinutes(59), Paths);
-        await cache.GetAsync("", start.AddMinutes(61), Paths);
+        await cache.GetAsync("", start, Entries);
+        await cache.GetAsync("", start.AddMinutes(59), Entries);
+        await cache.GetAsync("", start.AddMinutes(61), Entries);
 
         Assert.Equal(2, builds);
+    }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_UsesTheSiteUrl()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/about/page.tsx"],
+            map: a => a.MapSitemap(),
+            configure: o => o.SiteUrl = new Uri("https://site.example/"));
+
+        var xml = XDocument.Parse(await app.Client.GetStringAsync("/sitemap.xml", Ct));
+
+        Assert.Equal(["https://site.example/", "https://site.example/about"], xml.Root!.Elements(Ns + "url").Select(u => (string)u.Element(Ns + "loc")!));
+    }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_KeepsItForTheGivenTime()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx"],
+            map: a => a.MapSitemap(TimeSpan.FromMinutes(5)),
+            configure: o => o.SiteUrl = new Uri("https://site.example"));
+
+        var response = await app.Client.GetAsync("/sitemap.xml", Ct);
+
+        Assert.Equal(TimeSpan.FromMinutes(5), response.Headers.CacheControl?.MaxAge);
+    }
+
+    [Fact]
+    public async Task MapRobotsTxt_WithoutAUrl_UsesTheSiteUrl_FromConfiguration()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx"],
+            map: a => a.MapRobotsTxt(["/admin"]),
+            prepareRoot: root => File.WriteAllText(Path.Combine(root, "appsettings.json"), """{ "Netjes": { "SiteUrl": "https://site.example/shop/" } }"""));
+
+        var text = await app.Client.GetStringAsync("/robots.txt", Ct);
+
+        Assert.Equal("User-agent: *\nDisallow: /admin\n\nSitemap: https://site.example/shop/sitemap.xml\n", text);
+    }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_AndNoSiteUrl_StopsTheStart()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(["app/page.tsx"], map: a => a.MapSitemap()));
+
+        Assert.Contains("MapSitemap", ex.Message);
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+    }
+
+    [Fact]
+    public async Task MapRobotsTxt_WithoutAUrl_AndNoSiteUrl_StopsTheStart()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(["app/page.tsx"], map: a => a.MapRobotsTxt()));
+
+        Assert.Contains("MapRobotsTxt", ex.Message);
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
     }
 }

@@ -45,6 +45,8 @@ internal sealed class ReExecute
         http.Request.Headers.ContentLength = null;
         http.Request.RouteValues.Clear();
         http.SetEndpoint(null);
+        // Routed anew: an unprefixed URL is found again for the new path (LocaleRouting).
+        http.Features.Set<UnprefixedLocaleFeature>(null);
         // Caching middleware already ran for the POST and refuses to run twice; the page rendered for a failed post
         // must not be cached anyway.
         http.Features.Set<Microsoft.AspNetCore.OutputCaching.IOutputCacheFeature>(null);

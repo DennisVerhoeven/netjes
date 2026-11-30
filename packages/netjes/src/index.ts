@@ -25,7 +25,7 @@ export {
 } from './href.ts';
 export { Image, type ImageProps } from './image.tsx';
 export { Link, type LinkProps } from './link.tsx';
-export { useLocale } from './locale.ts';
+export { useAlternateLocales, useLocale } from './locale.ts';
 export type { ErrorPageProps, LayoutProps } from './modules.ts';
 export {
   type Mounted,
@@ -36,6 +36,7 @@ export {
   mounted,
 } from './mounted.tsx';
 export { useNonce } from './nonce.tsx';
+export { clearOffline, keepOffline, registerServiceWorker } from './offline.ts';
 export type { PageKind, Params, SeededQuery, SegmentRef } from './payload.ts';
 export { usePublicConfig } from './public-config.tsx';
 export { Script, type ScriptProps, type ScriptStrategy } from './script.tsx';
@@ -64,4 +65,4 @@ export {
   useSharedProps,
 } from './router.tsx';
 export type { StandardSchemaV1 } from './schema.ts';
-export type { Metadata, MetadataImage, MetadataTitle } from './metadata.tsx';
+export type { Metadata, MetadataImage, MetadataTitle, ThemeColorDescriptor, Viewport } from './metadata.tsx';

@@ -36,13 +36,17 @@ public class StaticExportTests
         Action<string>? prepareRoot = null,
         Action<FakeSsrRenderer>? renderer = null,
         Action<NetjesOptions>? configure = null,
-        Action<IEndpointConventionBuilder>? mapPages = null)
+        Action<IEndpointConventionBuilder>? mapPages = null,
+        string? sidecar = null,
+        Action<WebApplication>? beforeNetjes = null)
     {
         var pages = (files ?? ["app/page.tsx", "app/about/page.tsx"]).ToList();
         return TestApp.StartAsync(
             [],
             map: map,
             pages: mapPages,
+            sidecar: sidecar,
+            beforeNetjes: beforeNetjes,
             renderer: renderer,
             environment: "Production",
             prepareRoot: root =>
@@ -1119,6 +1123,163 @@ public class StaticExportTests
         [.. System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Out("sitemap.xml"), TestContext.Current.CancellationToken))
             .Root!.Elements(Sitemaps + "url").Select(u => (string)u.Element(Sitemaps + "loc")!)];
 
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "/nl")]
+    [InlineData(false, "/nl")]
+    public Task Export_LocalizedPagesAndSitemapLinkOnlyToFilesItWrites(bool prefix, string basePath) =>
+        VerifyLocalizedExportAsync(prefix, basePath);
+
+    [Fact]
+    public Task Export_LocalizedAlternatesPreserveAnEncodedBasePath() =>
+        VerifyLocalizedExportAsync(prefix: false, "/teams%23docs");
+
+    private async Task VerifyLocalizedExportAsync(bool prefix, string basePath)
+    {
+        string[] pages = ["app/[lang]/page.tsx", "app/[lang]/about/page.tsx", "app/[lang]/posts/[slug]/page.tsx"];
+        await using var app = await ExportAsync(
+            pages,
+            prepareRoot: root => LocaleAlternatesBuild.WriteServer(root, pages),
+            sidecar: LocaleAlternatesBuild.Sidecar,
+            configure: o => o.SiteUrl = new Uri("https://site.example"),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = prefix;
+            }),
+            beforeNetjes: a => a.Use((http, next) =>
+            {
+                http.Request.PathBase = PathString.FromUriComponent(basePath);
+                return next(http);
+            }),
+            map: a =>
+            {
+                a.UseNetjesLocalization();
+                a.MapLocaleRedirect();
+                a.MapSitemap();
+                a.MapPageLoader("/[lang]/posts/[slug]", (string slug) => Page.Props())
+                    .StaticParams(_ => [new { lang = "nl", slug = "only" }]);
+            });
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Select(log => log.Message)));
+        var ct = TestContext.Current.CancellationToken;
+        var en = prefix ? "/en" : "";
+        string[] paths = [prefix ? "/en" : "/", "/nl", en + "/about", "/nl/about", "/nl/posts/only"];
+        var sitemap = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Out("sitemap.xml"), ct));
+        System.Xml.Linq.XNamespace xhtml = "http://www.w3.org/1999/xhtml";
+        var urls = sitemap.Root!.Elements(Sitemaps + "url").ToDictionary(
+            u => new Uri((string)u.Element(Sitemaps + "loc")!).AbsolutePath,
+            u => u.Elements(xhtml + "link").Select(l => ((string)l.Attribute("hreflang")!, (string)l.Attribute("href")!)).ToArray());
+        Assert.Equal(paths.Select(path => basePath + path).Order(), urls.Keys.Order());
+
+        foreach (var (loc, alternates) in urls)
+        {
+            var html = await File.ReadAllTextAsync(ExportedFile(loc), ct);
+            var links = LocaleAlternatesBuild.HeadLinks(html);
+            Assert.Equal(loc.EndsWith("/only", StringComparison.Ordinal) ? 1 : prefix ? 2 : 3, links.Length);
+            Assert.Equal(links.Order(), alternates.Order());
+            Assert.All(links, link => Assert.True(File.Exists(ExportedFile(new Uri(link.Href).AbsolutePath)), link.Href));
+            Assert.Equal(!prefix && !loc.EndsWith("/only", StringComparison.Ordinal), links.Any(link => link.Locale == "x-default"));
+        }
+
+        string ExportedFile(string path)
+        {
+            Assert.StartsWith(basePath + "/", path);
+            return Out(path[basePath.Length..].TrimStart('/').TrimEnd('/') is { Length: > 0 } relative ? relative + "/index.html" : "index.html");
+        }
+    }
+
+    [Fact]
+    public async Task Export_AnAppEndpointAtTheBarePath_KeepsTheDefaultCulturePrefixed()
+    {
+        string[] pages = ["app/[lang]/about us/page.tsx"];
+        await using var app = await ExportAsync(
+            pages,
+            prepareRoot: root => LocaleAlternatesBuild.WriteServer(root, pages),
+            sidecar: LocaleAlternatesBuild.Sidecar,
+            configure: o => o.SiteUrl = new Uri("https://site.example"),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            map: a =>
+            {
+                a.UseNetjesLocalization();
+                a.MapGet("/about us", () => "An app endpoint");
+                a.MapSitemap();
+            });
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Where(log => log.Level == LogLevel.Error).Select(log => log.Message)));
+        Assert.False(File.Exists(Out("about us/index.html")));
+        Assert.Equal(["https://site.example/en/about%20us", "https://site.example/nl/about%20us"], await SitemapLocsAsync());
+        var links = LocaleAlternatesBuild.HeadLinks(await File.ReadAllTextAsync(Out("en/about us/index.html"), TestContext.Current.CancellationToken));
+        Assert.Equal([("en", "https://site.example/en/about%20us"), ("nl", "https://site.example/nl/about%20us")], links);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Export_OmitsAUrlThatRoutesToAnotherPage(bool prefix) =>
+        VerifyExportOmitsOtherPageAsync(prefix, documentsOnly: false);
+
+    [Fact]
+    public Task Export_ProbesWithTheDocumentAcceptHeader() =>
+        VerifyExportOmitsOtherPageAsync(prefix: true, documentsOnly: true);
+
+    private async Task VerifyExportOmitsOtherPageAsync(bool prefix, bool documentsOnly)
+    {
+        await using var app = await ExportAsync(
+            ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
+            services: s =>
+            {
+                s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = prefix;
+                });
+                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports", documentsOnly)(s);
+            },
+            map: a =>
+            {
+                a.UseNetjesLocalization();
+                a.MapPageLoader("/[lang]/[slug]", () => Page.Props()).ExcludeFromExport();
+                a.MapSitemap(new Uri("https://site.example"));
+            });
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Where(log => log.Level == LogLevel.Error).Select(log => log.Message)));
+        var englishPath = prefix ? "en/reports" : "reports";
+        Assert.True(File.Exists(Out(englishPath + "/index.html")));
+        Assert.False(File.Exists(Out("nl/reports/index.html")));
+        Assert.Equal([$"https://site.example/{englishPath}"], await SitemapLocsAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Export_ALocalizedSlugCannotTakeTheNotFoundProbe(bool prefix)
+    {
+        await using var app = await ExportAsync(
+            ["app/[lang]/[slug]/page.tsx", "app/not-found.tsx"],
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = prefix;
+            }),
+            map: a =>
+            {
+                a.UseNetjesLocalization();
+                a.MapLocaleRedirect();
+                a.MapPageLoader("/[lang]/[slug]", () => Page.Props()).StaticParams(_ => [new { slug = "nl" }]);
+            });
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Where(log => log.Level == LogLevel.Error).Select(log => log.Message)));
+        Assert.True(File.Exists(Out("en/nl/index.html")));
+        Assert.True(File.Exists(Out("nl/nl/index.html")));
+        Assert.Contains(app.Renderer.Payloads, payload => payload.Contains("\"page\":\"app/not-found.tsx\""));
+    }
+
     [Fact]
     public async Task Export_AppMappingMapSitemap_WritesASitemapOfTheExportedPages()
     {
@@ -1184,6 +1345,93 @@ public class StaticExportTests
             "Pass the static host's URL to MapSitemap and MapRobotsTxt in the Production environment that netjes export runs in, for example through configuration.",
             warnings.Single(w => w.Message.StartsWith("/sitemap.xml ")).Message);
         Assert.Empty(QueryStringWarnings(app));
+    }
+
+    [Fact]
+    public async Task Export_APagesSiteUrlThatIsLoopback_IsWarnedOnce()
+    {
+        await using var app = await ExportAsync(configure: o => o.SiteUrl = new Uri("http://localhost:5080/"));
+
+        Assert.Equal(0, _exitCode);
+        var warning = Assert.Single(app.Logs, l => l.Level == LogLevel.Warning && l.Message.Contains("loopback"));
+        Assert.Equal(
+            "The pages are written with the site URL http://localhost:5080 (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. " +
+            "Set Netjes:SiteUrl to the static host's URL in the Production environment that netjes export runs in.",
+            warning.Message);
+    }
+
+    [Fact]
+    public async Task Export_MapSitemapWithoutAUrl_UnderALoopbackSiteUrl_IsWarnedForTheSitemapToo()
+    {
+        await using var app = await ExportAsync(map: a => a.MapSitemap(), configure: o => o.SiteUrl = new Uri("http://127.0.0.1:8080"));
+
+        Assert.Equal(0, _exitCode);
+        Assert.Contains("http://127.0.0.1:8080/about", await SitemapLocsAsync());
+        Assert.Contains(app.Logs, l => l.Level == LogLevel.Warning && l.Message.StartsWith("/sitemap.xml is written with the site URL http://127.0.0.1:8080, a loopback address"));
+    }
+
+    [Fact]
+    public async Task Export_TheRootMetadataFilesOfTheBuild_AreWrittenAndLinked()
+    {
+        await using var app = await ExportAsync(prepareRoot: root =>
+        {
+            var client = Path.Combine(root, "dist", "client");
+            File.WriteAllText(Path.Combine(client, "icon.svg"), "<svg>icon</svg>");
+            File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), "{}");
+            File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "manifest.webmanifest"] }""");
+        });
+
+        Assert.Equal(0, _exitCode);
+        Assert.Equal("<svg>icon</svg>", await File.ReadAllTextAsync(Out("icon.svg"), TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(Out("manifest.webmanifest")));
+        Assert.False(File.Exists(Out(".vite/metadata-files.json")));
+        var head = System.Text.Json.Nodes.JsonNode.Parse(app.Renderer.Payloads.First(p => p.Contains("\"page\":\"app/about/page.tsx\"")))!["document"]!["head"]!;
+        Assert.StartsWith("/icon.svg?", (string?)head["icons"]![0]!["href"]);
+        Assert.Equal("/manifest.webmanifest", (string?)head["manifest"]);
+    }
+
+    [Fact]
+    public async Task Export_UnderTheBasePathTheClientWasBuiltFor_WritesItsLinksAndSitemapUnderIt()
+    {
+        // As deployment.md sets it on both sides: app.UsePathBase("/base") and netjes({ basePath: '/base' }).
+        await using var app = await ExportAsync(
+            prepareRoot: root =>
+            {
+                var client = Path.Combine(root, "dist", "client");
+                File.WriteAllText(Path.Combine(client, "icon.svg"), "<svg>icon</svg>");
+                File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), "{}");
+                File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "manifest.webmanifest"] }""");
+                File.WriteAllText(Path.Combine(client, ".vite", "base-path.json"), """{ "basePath": "/base" }""");
+            },
+            beforeNetjes: a => a.UsePathBase("/base"),
+            map: a => a.MapSitemap(new Uri("https://host.example/")));
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Where(log => log.Level >= LogLevel.Warning).Select(log => log.Message)));
+        Assert.True(File.Exists(Out("about/index.html")));
+        Assert.True(File.Exists(Out("404.html")));
+        Assert.Equal(["https://host.example/base/", "https://host.example/base/about"], await SitemapLocsAsync());
+        var payload = System.Text.Json.Nodes.JsonNode.Parse(app.Renderer.Payloads.First(p => p.Contains("\"page\":\"app/about/page.tsx\"")))!;
+        Assert.Equal("/base", (string?)payload["basePath"]);
+        Assert.Equal("/base/about", (string?)payload["url"]);
+        var head = payload["document"]!["head"]!;
+        Assert.StartsWith("/base/icon.svg?", (string?)head["icons"]![0]!["href"]);
+        Assert.Equal("/base/manifest.webmanifest", (string?)head["manifest"]);
+        Assert.All(payload["document"]!["assets"]!["scripts"]!.AsArray(), script => Assert.StartsWith("/base/assets/", (string?)script));
+    }
+
+    [Theory]
+    [InlineData("""{ "basePath": "//host.example" }""")]
+    [InlineData("""{ "basePath": "/\\host.example" }""")]
+    [InlineData("""{ "basePath": "base" }""")]
+    [InlineData("""{ "basePath": 1 }""")]
+    [InlineData("""not json""")]
+    public async Task Export_ABasePathFileThePluginDoesNotWrite_FailsTheExport(string json)
+    {
+        await using var app = await ExportAsync(prepareRoot: root => File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "base-path.json"), json));
+
+        Assert.Equal(1, _exitCode);
+        Assert.False(Directory.Exists(_out));
+        Assert.Contains(app.Logs, l => l.Level == LogLevel.Error && l.Message.Contains("base-path.json is not one the netjes() Vite plugin writes"));
     }
 
     [Fact]

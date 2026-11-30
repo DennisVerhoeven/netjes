@@ -1,15 +1,17 @@
 // @ts-check
-import { readFileSync } from 'node:fs';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { normalizePath, searchForWorkspaceRoot } from 'vite';
+import { build, normalizePath, searchForWorkspaceRoot } from 'vite';
 import { findPackage } from '../cli/packages.mjs';
 import {
   CONVENTION_EXTENSIONS,
   CONVENTION_FILES,
+  checkPackageTsconfig,
   commonJsDependencies,
   fileId,
   filePath,
@@ -46,6 +48,40 @@ const RESOLVED_QUERY_ID = `\0${QUERY_ID}`;
  */
 const isTailwindStylesheet = (id) =>
   !/[?&](?:worker|sharedworker|raw|url)\b|\?commonjs-proxy/.test(id) && !id.includes('/.vite/') && (id.split('?')[0] ?? id).endsWith('.css');
+/**
+ * A metadata file's name at the root of the app directory (MetadataFiles.cs has the same rule): favicon.ico, icon and
+ * icon1, icon2, ... in .ico, .png, .svg, .jpg or .jpeg, apple-icon and on in .png, .jpg or .jpeg, and the web app
+ * manifest. Lower case only.
+ */
+const METADATA_FILE = /^(?:favicon\.ico|icon[0-9]*\.(?:ico|png|svg|jpg|jpeg)|apple-icon[0-9]*\.(?:png|jpg|jpeg)|manifest\.(?:webmanifest|json))$/;
+
+/**
+ * The metadata files at the root of a folder, in ordinal order: files, and links to files, as the .NET app reads them
+ * in development.
+ * @param {string} dir
+ * @returns {Promise<string[]>}
+ */
+async function metadataFiles(dir) {
+  /** @type {import('node:fs').Dirent[]} */
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found = await Promise.all(
+    entries
+      .filter((entry) => METADATA_FILE.test(entry.name))
+      .map(async (entry) => {
+        if (entry.isFile()) return entry.name;
+        if (!entry.isSymbolicLink()) return null;
+        const target = await stat(path.join(dir, entry.name)).catch(() => null);
+        return target?.isFile() ? entry.name : null;
+      }),
+  );
+  return found.filter((name) => name !== null).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /** The URL the .NET dev asset resolver points browsers at. */
 const DEV_CLIENT_ENTRY_URL = '/@netjes/client-entry';
 
@@ -82,10 +118,27 @@ function backendDirs(dir) {
  */
 const literalGlob = (file) => file.replace(/[()[\]{}*?|]|[!+@](?=\()/g, '\\$&');
 
-/** Loads @tailwindcss/vite only when Tailwind is on, so apps that turn it off need not install it. */
-async function tailwind() {
+/** @param {string} root */
+async function loadTailwind(root) {
   try {
-    const { default: plugin } = await import('@tailwindcss/vite');
+    let entry;
+    const parentURL = pathToFileURL(path.join(root, 'package.json')).href;
+    // Use Node's import conditions with the app as the parent, without a startup flag for import.meta.resolve.
+    const hooks = registerHooks({
+      resolve: (specifier, context, nextResolve) => nextResolve(specifier, { ...context, parentURL }),
+    });
+    try {
+      entry = import.meta.resolve('@tailwindcss/vite');
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND')) throw error;
+    } finally {
+      hooks.deregister();
+    }
+    // import.meta.resolve can return a URL even when the export's target file is missing.
+    /** @type {typeof import('@tailwindcss/vite')} */
+    const { default: plugin } = entry && statSync(new URL(entry), { throwIfNoEntry: false })?.isFile()
+      ? await import(entry)
+      : await import('@tailwindcss/vite');
     return plugin();
   } catch (error) {
     throw new Error(
@@ -94,6 +147,42 @@ async function tailwind() {
       { cause: error },
     );
   }
+}
+
+/** Loads Tailwind once Vite has the app's root and shares its state across the app's environments. @returns {import('vite').Plugin} */
+function tailwindForApp() {
+  /** @type {WeakMap<import('vite').ResolvedConfig, { plugins: import('vite').Plugin[], serverHooks: import('vite').ServerHook[] }>} */
+  const tailwind = new WeakMap();
+  return {
+    name: 'netjes:tailwind',
+    enforce: 'pre',
+    async configResolved(config) {
+      /** @type {import('vite').Plugin[]} */
+      const plugins = [];
+      /** @type {import('vite').ServerHook[]} */
+      const serverHooks = [];
+      // Tailwind's Vite-wide hooks run here and in configureServer. Vite runs the remaining hooks per environment.
+      for (const { apply, configResolved, configureServer, ...plugin } of await loadTailwind(config.root)) {
+        if (typeof apply === 'string' && apply !== config.command) continue;
+        const resolved = typeof configResolved === 'function' ? configResolved : configResolved?.handler;
+        await resolved?.call(this, config);
+        const server = typeof configureServer === 'function' ? configureServer : configureServer?.handler;
+        if (server) serverHooks.push(server);
+        plugins.push(plugin);
+      }
+      tailwind.set(config, { plugins, serverHooks });
+    },
+    async configureServer(server) {
+      /** @type {Array<() => void>} */
+      const postHooks = [];
+      for (const hook of tailwind.get(server.config)?.serverHooks ?? []) {
+        const post = await hook.call(this, server);
+        if (post) postHooks.push(post);
+      }
+      return () => postHooks.forEach((hook) => hook());
+    },
+    applyToEnvironment: (environment) => tailwind.get(environment.getTopLevelConfig())?.plugins ?? [],
+  };
 }
 
 /**
@@ -214,6 +303,10 @@ export default function netjes(options = {}) {
   let rootDir = '';
   /** @type {string} */
   let outDir = '';
+  /** Vite's public directory, or '' when it has none. @type {string} */
+  let publicDir = '';
+  /** @type {import('vite').ResolvedConfig} */
+  let resolvedConfig;
   /** @type {import('vite').ViteDevServer | undefined} */
   let devServer;
   /** The page packages the app lists, read when the config is. @type {import('./packages.mjs').PagePackage[]} */
@@ -282,6 +375,7 @@ export default function netjes(options = {}) {
         ...test,
         ...base,
         appType: 'custom',
+        define: { __NETJES_DEV__: JSON.stringify(env.command === 'serve') },
         // One copy of each, even when netjes is linked (a `file:` dependency, npm link) and has its own node_modules.
         resolve: {
           dedupe: [
@@ -351,12 +445,17 @@ export default function netjes(options = {}) {
       };
     },
     configResolved(config) {
+      resolvedConfig = config;
       rootDir = config.root;
       outDir = path.resolve(config.root, config.build.outDir);
+      publicDir = config.publicDir || '';
     },
     // The app's route table stops it on a route handler in development, and in every command that starts it. A build
     // takes only the convention files, so it would leave one out without a word: it stops on it too, saying the same.
     async buildStart() {
+      for (const pkg of packages) {
+        if (pkg.linked) checkPackageTsconfig(pkg);
+      }
       if (!isBuild) return;
       let handler = await findRouteHandler(rootDir, appDir);
       // A package's, by its file id, as the route table names it.
@@ -367,6 +466,16 @@ export default function netjes(options = {}) {
       }
       if (handler) {
         this.error(`'${handler}': route handlers are C# in Netjes. Map a minimal API endpoint instead (app.MapGet, app.MapPost, ...).`);
+      }
+      // The client build copies public/ and the metadata files into one folder: the same name in both would be one file.
+      if (isSsrBuild || !publicDir) return;
+      for (const name of await metadataFiles(path.join(rootDir, appDir))) {
+        if (!existsSync(path.join(publicDir, name))) continue;
+        const where = (/** @type {string} */ dir) => normalizePath(path.relative(rootDir, path.join(dir, name)));
+        this.error(
+          `netjes: ${where(publicDir)} and ${where(path.join(rootDir, appDir))} are both served at /${name}. ` +
+            `Keep one: the file in ${appDir}/ is linked from every page, the one in public/ only served.`,
+        );
       }
     },
     configureServer(server) {
@@ -440,6 +549,44 @@ export default function netjes(options = {}) {
         await copyFile(SIDECAR, path.join(outDir, 'netjes-sidecar.mjs'));
         return;
       }
+      // The metadata files at the root of the app directory, served at the site root from the client build, and the
+      // list of them the .NET app links: not every file in dist/client, which also holds what Vite copied from public/.
+      const metadata = await metadataFiles(path.join(rootDir, appDir));
+      if (metadata.length > 0) {
+        await Promise.all(metadata.map((name) => copyFile(path.join(rootDir, appDir, name), path.join(outDir, name))));
+        await mkdir(path.join(outDir, '.vite'), { recursive: true });
+        await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify({ files: metadata }, null, 2)}\n`);
+      }
+      // netjes export requests each page under it, so app.UsePathBase sees the base path the assets were built for.
+      if (basePath) {
+        await mkdir(path.join(outDir, '.vite'), { recursive: true });
+        await writeFile(path.join(outDir, '.vite', 'base-path.json'), `${JSON.stringify({ basePath }, null, 2)}\n`);
+      }
+      if (options.serviceWorker) {
+        const manifest = await readFile(path.join(outDir, '.vite', 'manifest.json'));
+        // Match the version the .NET app derives from the same manifest.
+        const version = createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+        await build({
+          root: rootDir,
+          configFile: false,
+          mode: resolvedConfig.mode,
+          base: resolvedConfig.base,
+          logLevel: resolvedConfig.logLevel,
+          resolve: { alias: resolvedConfig.resolve.alias },
+          define: { __NETJES_BUILD__: JSON.stringify(version) },
+          build: {
+            outDir,
+            emptyOutDir: false,
+            copyPublicDir: false,
+            lib: {
+              entry: path.resolve(rootDir, options.serviceWorker),
+              formats: ['iife'],
+              name: 'NetjesServiceWorker',
+              fileName: () => 'sw.js',
+            },
+          },
+        });
+      }
       if (packages.length === 0) return;
       // Where the .NET app finds the packages in production, next to the manifest: no node_modules there to read them
       // from, and a manifest key alone does not say which package a file is of.
@@ -477,5 +624,5 @@ export default function netjes(options = {}) {
     },
   };
 
-  return [react(options.react), plugin, packageNames.length > 0 ? packageStyles : null, options.tailwind === false ? null : tailwind()];
+  return [react(options.react), plugin, packageNames.length > 0 ? packageStyles : null, options.tailwind === false ? null : tailwindForApp()];
 }

@@ -14,6 +14,7 @@ ASP.NET Core does the routing: every page file becomes an endpoint with an ordin
 | `not-found.tsx` | Rendered for `Page.NotFound()` from a loader below it, and the root one for unknown URLs, except below a page package's mount, where the package's renders. |
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` / `Page.Unauthorized()` and for empty 403/401 responses from authorization; without one, the error page renders. |
 | `global-error.tsx` | In `app/` only: rendered without any layout when even the error page fails. |
+| `favicon.ico`, `icon.svg` (`.png`, `.ico`, `.jpg`; `icon1.png` and on), `apple-icon.png` (and on), `manifest.webmanifest` | At the root of `app/` only: served at the site root and linked from every page (with a content hash, type and sizes, under the base path). Write no `<link>` tags or `metadata.icons` for them. The same name in `public/` stops the app; in a subfolder or a page package they are ignored with a route warning. |
 
 Built-in pages stand in for missing boundary files.
 
@@ -64,6 +65,9 @@ ASP.NET Core ranks the endpoints a URL matches by order (pages and `MapGet` endp
 - From C#: `.WithMetadata(new PageMetadata { Title = post.Title, Description = ... })` on the loader's result, merged over the files' metadata, so the layouts' title templates wrap `Title`; `AbsoluteTitle = ...` is a title they leave alone.
 - `<html lang>` is `NetjesOptions.Lang` (or the locale), and `PageMetadata.Lang = "nl"` from a loader sets it: a layout loader's for the pages below it, a page loader's wins. A client navigation updates it, and a page without one goes back to the app's. It must be a BCP 47 tag's shape, or setting it throws. Do not set `document.documentElement.lang` in an effect.
 - Below a layout that sets a title, use `metadata`, not a `<title>` element (that makes a second title).
+- `export const viewport: Viewport = { themeColor: '#123', viewportFit: 'cover' }` in a layout or page sets the one `<meta name="viewport">` every document has (default `width=device-width, initial-scale=1`), the `theme-color` tags (one per `{ color, media }`) and `color-scheme`. Never render a viewport `<meta>` yourself: that makes a second one.
+- An installable app is `manifest.webmanifest`, an icon and an `apple-icon.png` in `app/`, `viewport` and `metadata.appleWebApp`, and its start page opted in to offline pages with a worker ([installable app](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md#an-installable-app)).
+- Write metadata URLs relative (`alternates.canonical: '/blog'`, `openGraph.images: '/og.png'`): they resolve against `Netjes:SiteUrl` in configuration (or `metadataBase`), under the base path. `app.MapSitemap()` and `app.MapRobotsTxt()` without a URL use it too.
 - Code the first paint needs, such as a theme set on `<html>`, goes in `<Script id="theme" strategy="beforeInteractive">{code}</Script>` first in the root layout (a script takes no focus, so the skip link after it stays first): the server writes inline code where it stands and the parser runs it there. An external `beforeInteractive` script runs once the shell is parsed, in order, before the page's code; hydration waits for it, and inline code runs before it. That holds in a server-rendered document: a component that mounts in the browser, after a client navigation or when no sidecar was ready, adds its script after mounting, as `afterInteractive` does. Keep them outside Suspense boundaries. Under a hash-based policy, list the hash of the code as the document carries it, which `inlineScriptHashes` from `netjes/testing` gives, and an external script's origin in `script-src`.
 
 ## Protecting sections
@@ -85,7 +89,7 @@ A page package is an npm package and a NuGet package of one version that bring p
 
 ## Base path and locales
 
-`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it.
+`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it. `MapLocaleRedirect` sends `/` and any URL without a locale that a localized page answers (`/about`) to the visitor's locale with a 307: the cookie `LocaleCookie` names, then `Accept-Language`, then the default. `PrefixDefaultLocale = false` serves the default locale at URLs without it (`/about` in English, `/nl/about` in Dutch) through the page's own loader, actions and authorization, and redirects `/en/about` permanently to `/about`; write default-locale links without the locale. Localized pages get `hreflang` alternates (`Alternates = false` turns them off; an explicit `alternates.languages` wins), and `useAlternateLocales()` gives a language switcher their paths.
 
 ## More
 

@@ -28,6 +28,8 @@ internal sealed record PagePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DraftMode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Locale,
+    // Alternate locales by tag, as paths below the app's base path. JsonObject preserves the configured tags.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? LocaleAlternates,
     // Each mounted page package's URL for this request, by npm name (a JsonObject, which no DictionaryKeyPolicy renames).
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? Mounts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentPayload? Document)
@@ -49,7 +51,23 @@ internal sealed record DocumentPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Nonce,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VitalsEndpoint,
     // No sidecar was ready: .NET wrote the document without the page, and the client entry renders instead of hydrating.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ClientRender = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ClientRender = false,
+    // The links to the app's metadata files (MetadataFiles), under the base path; none when it has no such files.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentHeadPayload? Head = null,
+    // NetjesOptions.SiteUrl: the base relative metadata URLs resolve against, unless a page's metadataBase says otherwise.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SiteUrl = null);
+
+/// <summary>The links the head gets for the app's metadata files: the icons in order, and the web app manifest.</summary>
+internal sealed record DocumentHeadPayload(
+    IReadOnlyList<HeadIconPayload> Icons,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Manifest);
+
+/// <summary>An icon link: <c>rel</c> is <c>icon</c> or <c>apple-touch-icon</c>; <c>sizes</c> as the file's header gives them.</summary>
+internal sealed record HeadIconPayload(
+    string Rel,
+    string Href,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sizes);
 
 /// <summary>What the <c>&lt;Image&gt;</c> component needs to build <c>srcset</c> URLs.</summary>
 /// <param name="BasePath">The app's base path, for images served as is from public/ (the optimizer's url is not prefixed).</param>

@@ -16,7 +16,7 @@ npx netjes export --no-build
 - `out/404.html`, the not-found page,
 - `out/sitemap.xml` and `out/robots.txt` when the app maps `MapSitemap` and `MapRobotsTxt`, the sitemap listing only pages the export writes ([below](#sitemap-and-robotstxt)),
 - a file at its URL for each endpoint marked `.IncludeInExport()`, such as `out/llms.txt` ([below](#other-endpoints-as-files-includeinexport)),
-- a copy of the client build (`dist/client`, without Vite's `.vite/` folder).
+- a copy of the client build (`dist/client`, without Vite's `.vite/` folder), which holds the [icon and manifest files](metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
 As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
 
@@ -37,6 +37,8 @@ app.MapPageLoader("/docs/[...path]", (string path, DocsStore docs) => /* ... */)
 - Each value becomes a directory name, so it must not be empty, `.` or `..`, or contain `/`, `\`, `:` or a NUL character. The export refuses it otherwise.
 - `MapSitemap` uses the same lists for the dynamic pages in `sitemap.xml` (see [metadata](metadata.md)).
 
+With [locale routing](routing.md#locales), the export fills `[lang]` from `SupportedCultures` and includes each locale URL that routes to the intended page pattern. A page such as `app/[lang]/about/page.tsx` needs no `.StaticParams(...)`. For `app/[lang]/posts/[slug]/page.tsx`, give each row a `slug` to export it in every culture, or give it a `slug` and a `lang` to export it in that culture only.
+
 Every listed page must answer 200. A loader that returns `Page.NotFound()` for a listed value fails the export, naming the URL.
 
 ## What cannot be exported
@@ -49,7 +51,7 @@ app.MapPageLoader("/guestbook", (GuestbookStore store) => /* ... */).ExcludeFrom
 
 Without it, the export stops before it writes anything, naming each problem, when a page:
 
-- is dynamic and has no `.StaticParams(...)`,
+- has route parameters and has no `.StaticParams(...)`. With locale routing enabled, the locale parameter is filled automatically,
 - has a page action (`MapPageAction`), since form posts need a server,
 - requires authorization, through `RequireAuthorization()` on it or a layout loader above it, a policy or requirements (`IAuthorizationRequirementData`) in its metadata, or a fallback policy (unless the page is `.AllowAnonymous()`),
 - would write the same file as another page on some file system: paths that differ only in case, Unicode normalisation or trailing dots and spaces, or a `.StaticParams` value that lands on another page's URL,
@@ -90,8 +92,10 @@ A parameter counts when minimal API binding takes its value from the query strin
 
 An app that maps `MapSitemap` and `MapRobotsTxt` ([metadata](metadata.md#sitemap-and-robots)) gets both files in the export. The export requests them from the app after the pages, as it requests the pages, and writes what the app answers:
 
-- `sitemap.xml` lists the pages the export writes, in the order it writes them: each page without parameters, and each dynamic page for every value of its `.StaticParams(...)`, except the pages marked `.ExcludeFromSitemap()`. `.ExcludeFromSitemap()` on a page package's mount leaves out the package's pages, in the exported sitemap and in the one the app serves. A page marked `.ExcludeFromExport()` has no file on the static host, so the exported sitemap leaves it out, while the sitemap the app serves still lists it.
+- `sitemap.xml` lists the pages the export writes in the order it writes them, including localized pages and those from `.StaticParams(...)`. `.ExcludeFromSitemap()` removes pages from both the exported and served sitemap, including a page package's pages when applied to its mount. `.ExcludeFromExport()` removes a page from the export and its sitemap.
 - `robots.txt` is the file the app serves: its `Disallow` or `Allow` lines and its `Sitemap:` line.
+
+The generated alternate links in exported pages and the sitemap point to locales present in the export. With `PrefixDefaultLocale = false`, the default culture's unprefixed page supplies `x-default` when the export writes it. In prefix mode, the static host has no locale redirect, so the exported pages and sitemap omit `x-default`. For an export hosted under a subdirectory, the public site URL and the app's base path together give the URL prefix.
 
 Both build their URLs from the `siteUrl` that the app passes to `MapSitemap` and `MapRobotsTxt` when it runs in the Production environment, which is the environment the export runs in unless `ASPNETCORE_ENVIRONMENT` says otherwise ([environment variables](../reference/cli.md#environment-variables)). Pass the static host's URL there, for example from configuration, with the app reading `app.Configuration["SiteUrl"]`:
 
@@ -104,6 +108,13 @@ When that URL is a loopback address, such as the `http://localhost:5080` that th
 ```text
 warn: Netjes.Export.StaticExportService[0]
       /sitemap.xml is written with the site URL http://localhost:5080, a loopback address, so its links point at the machine of whoever opens them. Pass the static host's URL to MapSitemap and MapRobotsTxt in the Production environment that netjes export runs in, for example through configuration.
+```
+
+With `Netjes:SiteUrl` set, `app.MapSitemap()` and `app.MapRobotsTxt()` take it, and the pages' relative metadata URLs resolve against it too ([the metadata base](metadata.md#the-metadata-base)): `Netjes__SiteUrl=https://www.example.com npx netjes export` sets it for the export. When it is a loopback address the export warns once more, for the pages:
+
+```text
+warn: Netjes.Export.StaticExportService[0]
+      The pages are written with the site URL http://localhost:5080 (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. Set Netjes:SiteUrl to the static host's URL in the Production environment that netjes export runs in.
 ```
 
 To leave either file out of the export, add `.ExcludeFromExport()` to its Map call: `app.MapSitemap(siteUrl).ExcludeFromExport()`. `robots.txt` always has a `Sitemap:` line, so when you leave the sitemap out, leave `MapRobotsTxt` out too, or its `Sitemap:` line names a file the static host does not have.
@@ -149,6 +160,12 @@ The output directory is replaced as a whole, so it is checked before anything is
 
 `netjes export --no-build` skips what `netjes build` does (the types and both Vite bundles) and the command's own check of the folder, and leaves every rule to the app. It still resolves a relative output folder against the project folder, by its real path on macOS and Linux, as above. So an app whose `Netjes:Root` is a folder above the project folder can export to a folder inside that one, such as `../site`; and a folder the app refuses costs a compile and a start before the export stops.
 
+## Under a base path
+
+An app mounted under a path, with `app.UsePathBase("/docs")` and `netjes({ basePath: '/docs' })` ([deployment](deployment.md#proxies-and-base-paths)), exports for a static host that serves the output at that path, `https://www.example.com/docs/`. `npm run build` records the plugin's `basePath` in the client build (`dist/client/.vite/base-path.json`), and the export requests every page, `404.html` and every file under it, `/docs/about` for `out/about/index.html`, so `UsePathBase` sees it as it does on a server. The pages' scripts and stylesheets, their icon and manifest links, their redirects and their links' base path, and the URLs in `sitemap.xml` and `robots.txt`, carry `/docs`, as the server writes them. The files are still written from the root of the output: `out/about/index.html`, not `out/docs/about/index.html`.
+
+Set the same path on both sides: the export does not compare them. A client built with a `basePath` that the app does not mount usually gets 404 for the export's requests, and the export fails, naming each URL. But where something else of the app answers under that path (an endpoint at `/docs`, say), the export writes that answer instead and succeeds. A client built without one is exported at the root, whatever the app mounts. Build the client again after changing it: `netjes export` does, unless it runs with `--no-build`.
+
 ## Redirects
 
 A page whose loader returns `Page.Redirect(url)` is written as a small page that refreshes to the target, with a link to it, the target written exactly as the loader sent it. Other redirects fail the export, naming the URL:
@@ -160,7 +177,7 @@ A page whose loader returns `Page.Redirect(url)` is written as a small page that
 
 ## In the browser
 
-Exported pages carry no antiforgery token, since there is no server to check it. They hydrate as usual, and links and `router.push` work, but every navigation is a full page load: the client router asks for the next page's data, gets a static HTML file instead, and loads it as a document. Assets are linked from the site root, so serve the export at the root of its host.
+Exported pages carry no antiforgery token, since there is no server to check it. They hydrate as usual, and links and `router.push` work, but every navigation is a full page load: the client router asks for the next page's data, gets a static HTML file instead, and loads it as a document. Assets are linked from the site root, or from the [base path](#under-a-base-path) the client was built for, so serve the export there.
 
 Query strings reach no loader, since the loaders ran at export time (see [above](#loaders-that-read-the-query-string)), and no hook either. On an exported page, `useSearchParams()` reads the URL the page was exported for, which has no query string, whatever the address bar shows: it returns an empty `URLSearchParams`, and with a schema, what the schema makes of no values. For the same reason, `<Link>` never marks a link with a query parameter as the current page there. Until the router reads the address itself, read `window.location.search` in an effect, and parse it with the schema you would give `useSearchParams`:
 

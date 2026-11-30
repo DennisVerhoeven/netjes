@@ -14,6 +14,9 @@ public sealed class DocsStore
 
     private static DocBlock Code(string text) => new(DocBlockKind.Code, text);
 
+    /// <summary>Which printing of the docs the pages show; the client asks for it again when a stored page is old (<see cref="DocsPages"/>).</summary>
+    public string Edition => "2026.11";
+
     public IReadOnlyList<Doc> All { get; } =
     [
         new("introduction", "Introduction",

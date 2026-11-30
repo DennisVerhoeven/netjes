@@ -12,6 +12,7 @@ This is the reference for the npm package `netjes`: every export of every entry 
 | [`netjes/testing/setup`](#netjestestingsetup) | A Vitest setup file that unmounts what each test rendered |
 | [`netjes/testing/vitest`](#netjestestingvitest) | A Vitest setup file for fake timers and the app's query defaults |
 | [`netjes/vitals`](#netjesvitals) | Core Web Vitals: `useReportWebVitals()` and `<WebVitals />` |
+| [`netjes/service-worker`](#netjesservice-worker) | `offlinePages()`, offline pages for the app's own service worker |
 | [`netjes/vite`](#netjesvite) | The `netjes()` Vite plugin |
 | [`netjes/client-entry`, `netjes/server-entry`, `netjes/sidecar`](#internal-entry-points) | Used by the plugin and the .NET app, not by app code |
 
@@ -220,7 +221,7 @@ In a layout: every URL segment below it, decoded. Route groups do not appear, si
 function useBasePath(): string;
 ```
 
-The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<link rel="icon" href={`${basePath}/favicon.svg`}>`.
+The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<img src={`${basePath}/logo.svg`}>`.
 
 #### `useHref`
 
@@ -237,6 +238,46 @@ function useLocale(): string | null;
 ```
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](../guides/routing.md#locales).
+
+#### `useAlternateLocales`
+
+```ts
+function useAlternateLocales(): { locale: string; href: string }[];
+```
+
+The current page's generated alternate locale URLs. Each locale URL routes to the same page pattern. The paths start with `/` and are relative to the app root, without the base path or query string. The list includes `x-default` when available and is empty when the page has no generated alternates. Client navigation updates the list. See [A language switcher](../guides/routing.md#a-language-switcher).
+
+### Offline pages
+
+#### `registerServiceWorker`
+
+```ts
+function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined>;
+```
+
+Call from browser code to register the worker from the [Vite build](vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
+
+`keepOffline()` still uses an existing registration for the app's scope in development.
+
+#### `keepOffline`
+
+```ts
+function keepOffline(href: Href | readonly Href[]): Promise<void>;
+```
+
+Ask the app's active worker to fetch and store one or more pages. Pass URLs as you would to `Link`, for example `await keepOffline(['/news', '/saved'])`. The promise resolves once the worker acknowledges the request, or immediately when the app has no registration. It rejects if the worker fails or its acknowledgement times out.
+
+#### `clearOffline`
+
+```ts
+function clearOffline(): Promise<void>;
+```
+
+Deletes the app's stored pages from the page itself. It deletes, with `caches.delete`, every cache the worker named as a page cache: `netjes-offline:<scope>:pages:<visitor>:<id>`, where `<scope>` is the absolute URL of the base path with a trailing `/` (`https://example.com/docs/`), the scope `registerServiceWorker()` registers the worker under, `<visitor>` is the `X-Netjes-Offline-Scope` value (1 to 64 letters, digits, `-` and `_`) and `<id>` is 32 lowercase hexadecimal digits. It goes by the whole name, not its start: the caches of an app nested at `/docs/:pages:x` start with `netjes-offline:https://example.com/docs/:pages:` too, and it keeps them. Then it lists the caches again and deletes any that appeared meanwhile, until a listing shows none, and resolves. The worker keeps one such cache per visitor, so this deletes every visitor's pages. It keeps the fallback page and the built assets (`:shell` and `:assets`), the caches of an app under another base path on the same origin, and any other cache.
+
+It sends the worker no message, needs no registration and no Web Locks, and works in development too. Without Cache Storage it resolves at once. A listing or a delete that throws rejects the promise.
+
+On a device people share, sign the visitor out first, then `await clearOffline()`: once it resolves, nothing of that visitor is stored, and no answer to a request that was on its way when it was called is stored afterwards, the worker's second request for such a page included. A page the server still answers for the signed-in visitor after a clear is stored again, until a page for the next visitor arrives; so is the worker's second request for a page whose visitor had no cache as it began, when that request begins after the clear, but only if the original answer's body was received in full, and only if the second answer itself qualifies for storage: a marked 200 with a complete body, and its visitor's cache there, alone, as the request began and still there when its answer is stored. A sign-out by a form post, where the page's code stops, calls `clearOffline()` before posting, and leaves the rest to the next page, which the server renders for the signed-out visitor.
 
 ### Forms and server actions
 
@@ -465,12 +506,38 @@ type Metadata = {
     images?: string | URL | MetadataImage | (string | URL | MetadataImage)[];
   };
   icons?: { icon?: string; apple?: string };
-  themeColor?: string;
+  themeColor?: string;                // viewport.themeColor wins over it
+  metadataBase?: string | URL | null; // default: NetjesOptions.SiteUrl; null turns resolution off
+  manifest?: string;                  // a manifest file at the root of app/ wins
+  appleWebApp?: {
+    capable?: boolean; title?: string; statusBarStyle?: 'default' | 'black' | 'black-translucent';
+    startupImage?: string | (string | { url: string; media?: string })[];
+  };
   other?: Record<string, string>;
 };
 ```
 
-The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes.
+The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](../guides/metadata.md#the-metadata-base)).
+
+#### `Viewport`
+
+```ts
+type Viewport = {
+  width?: string | number;          // default 'device-width'
+  height?: string | number;
+  initialScale?: number;            // default 1
+  minimumScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  viewportFit?: 'auto' | 'cover' | 'contain';
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content';
+  themeColor?: string | ThemeColorDescriptor | ThemeColorDescriptor[];
+  colorScheme?: string;
+};
+type ThemeColorDescriptor = { color: string; media?: string };
+```
+
+The type of `export const viewport` in pages and layouts, merged from the layouts down to the page, later fields winning. Every document has exactly one `<meta name="viewport">` from it, a `theme-color` tag per color and a `color-scheme` tag. See [The viewport](../guides/metadata.md#the-viewport).
 
 #### `MetadataTitle`
 
@@ -751,10 +818,12 @@ type RenderDocumentOptions = {
   mounts?: Record<string, string>;                   // page packages by npm name, at their prefix as MapPagePackage takes it
   modules?: Record<string, () => Promise<unknown>>;  // the pages map, keyed '/app/...' and '/<package>/app/...'; default netjes()'s
   signal?: AbortSignal;                              // stops the render, which rejects with its reason
+  head?: DocumentHead;                               // the links to the app's icon and manifest files, { icons, manifest }
+  siteUrl?: string;                                  // NetjesOptions.SiteUrl, the base of relative metadata URLs
 };
 ```
 
-Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
+Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. The head has the one viewport tag every document has, and the links to the metadata files only when `head` gives them. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
 
 It renders a page file and the `not-found`, `error`, `forbidden`, `unauthorized` and `global-error` files, with the status the server gives them (404, 500, 403, 401 and 500) unless `status` sets another, and their props as given. A boundary file renders inside the layouts down to its own folder, as the server renders it in place of a page in or below that folder, but with a `null` route in the payload, and a section's own `forbidden` or `unauthorized` file inside the section's layout, which the server leaves out for a user who fails the section's layout loader's authorization. With `mounts`, such as `{ '@acme/help-center': '/(marketing)/help' }`, the files of each page package in the pages map go into the app's folders under the prefix, by the server's rule: an app page in `app/(marketing)/help/(center)/` renders inside the package's layouts there, and a package's page, named by its id (`'@acme/help-center/app/contact/page.tsx'`), inside the app's layouts above the mount. The payload's `mounts` holds each prefix's URL for `params`, `null` where they lack a value; `url` stays `'/'` unless it is given. A package's pages folder is the one `netjes({ packages })` lists, or `app`. It rejects a file of a package that `mounts` leaves out, a prefix `MapPagePackage` refuses, and segment files of two sources in one folder, as the server does.
 
@@ -799,6 +868,42 @@ function WebVitals(): null;
 ```
 
 Sends the page load's Core Web Vitals to the server with `navigator.sendBeacon`, which records them as `netjes.web_vitals.*` histograms when `NetjesOptions.CollectWebVitals` is on; without it, it sends nothing. Each measurement is sent once, even when the component unmounts and mounts again. Render it once, in the root layout. See [Deployment](../guides/deployment.md).
+
+## `netjes/service-worker`
+
+Offline pages for the app's own service worker: a module with no dependencies and no framework code, for a worker type-checked with the `WebWorker` library. The main entry never imports it. How it works, what it stores and for whom are in [Offline pages](../guides/offline.md).
+
+#### `offlinePages`
+
+```ts
+function offlinePages(options?: OfflinePagesOptions): OfflinePages;
+
+type OfflinePagesOptions = {
+  fallback?: string;        // a page for a page load with no stored copy while offline, from the app's root: '/offline'
+  networkTimeout?: number;  // milliseconds before a stored copy is shown; default 3000, 0 waits for the network
+  basePath?: string;        // the app's base path, as netjes({ basePath }) sets it; default ''
+};
+
+type OfflinePages = {
+  install(event: OfflineExtendableEvent): void;
+  activate(event: OfflineExtendableEvent): void;
+  handle(event: OfflineFetchEvent): boolean;
+  message(event: OfflineMessageEvent): boolean;
+  keep(urls: string | readonly string[]): Promise<void>;
+  clear(): Promise<void>;
+};
+```
+
+Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; ... })`, and the same for `install`, `activate` and `message`. The event types (`OfflineExtendableEvent`, `OfflineFetchEvent`, `OfflineMessageEvent`) are the parts of the browser's `ExtendableEvent`, `FetchEvent` and `ExtendableMessageEvent` it uses, so the browser's events fit them.
+
+- `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
+- `activate` drops the assets no stored page and not the fallback lists.
+- `handle` answers page loads, the client router's payload requests and the files under `/assets/` named as Vite names its built files (with their content hash, without a query; the worker goes by the name alone), same-origin `GET`s below the base path, and returns `true`. A page goes network first, then the stored copy, then the fallback for a page load, then a network error; a built asset comes from the cache first, then the network, without cookies. It stores what the server marked with `X-Netjes-Offline: 1` in one cache per visitor, named `netjes-offline:<registration scope>:pages:<X-Netjes-Offline-Scope>:<random id>`, only into the cache that existed, alone, when the request began; a page for another visitor deletes every page cache first. A marked page whose visitor had no cache as its request began is not stored; when that answer is otherwise storable (a marked 200, not reached through a redirect) and its body was received in full, and its visitor has a cache once it arrives (the first after a change, or one still on its way when another page opened the cache), the worker makes one more request for the page in the background; an answer whose body failed, or that is not storable, gets none. That request is an ordinary one: its answer is stored only when it is a marked 200 with a complete body and its visitor's cache existed, alone, as the request began and was not deleted on its way, and it is never asked for again. A visitor whose cache existed as the original request began (even one deleted on the way by a clear) gets no second request. Its steps on the page caches run one at a time under a Web Lock, network requests outside it. A page cache is known by its whole name, so a nested app's caches are never taken for its own. Without Web Locks it stores and serves no pages. Anything else, event streams included, it leaves alone and returns `false`.
+- `message` handles `{ type: 'netjes:keep', urls }`, the message `keepOffline()` sends, and answers on `event.ports[0]` with `{ type: 'netjes:done' }` once the pages are stored or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored, or the pages did not all land in one visitor's cache that is still the only one at the end (the visitor changed or the pages were cleared meanwhile).
+- `clear()` deletes every page cache, not the fallback and not the assets. The client's `clearOffline()` does the same from the page, by name, without the worker.
+
+What the worker promises, and what it leaves to the app, are in [Offline pages](../guides/offline.md#what-it-promises).
 
 ## `netjes/vite`
 

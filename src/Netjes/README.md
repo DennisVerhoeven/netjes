@@ -8,11 +8,11 @@ The ASP.NET Core half of [Netjes](https://github.com/DennisVerhoeven/netjes), a 
 npx netjes new my-app
 ```
 
-That writes an app with both halves set up. To add Netjes to a project you have, reference this package and install the npm half at the same version (0.0.5 here; the two are released together):
+That writes an app with both halves set up. To add Netjes to a project you have, reference this package and install the npm half at the same version (0.0.6 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.5
-npm install netjes@0.0.5 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.6
+npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp
@@ -36,6 +36,8 @@ public sealed record HomeProps(string Message, DateTimeOffset RenderedAt);
 public sealed record GreetInput { public string? Name { get; init; } }
 public sealed record Greeting(string Text);
 ```
+
+Beyond pages and actions it serves the icons and manifest in `app/`, redirects paths without a locale to the visitor's locale (`MapLocaleRedirect()`) and generates `hreflang` alternates for localized pages (`AddNetjesLocalization`, with the default locale optionally unprefixed), lets pages opt in to offline storage with `.AvailableOffline()` for the app's service worker, and tells proxies not to buffer streamed responses ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#locales), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
 
 A page package, a NuGet package and an npm package of one version that bring pages, layouts, loaders and actions, is mounted with the extension it provides, which calls `MapPagePackage`: `app.MapHelpCenter("/help")` before `app.MapPages()`, with the npm half in `netjes({ packages })` ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)). Its pages merge into the app's folders under the prefix, and the app stops at startup when the two halves, or the package and Netjes, are versions that do not fit.
 

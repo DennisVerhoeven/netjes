@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Packs the NuGet and npm packages into a local feed, scaffolds an app with `netjes new --packages` that restores
 # from that feed only, then runs its Vitest and C# tests, type-checks it (also under create-vite's React-TS flags),
-# mounts the example page package from its own packed halves, builds and runs it in Production, and runs its
-# Playwright suite. Run from the repository root; the scaffold goes in a
+# mounts the example page package from its own packed halves, builds and runs it in Production, runs its
+# Playwright suite, then uses the same feed to check a pnpm workspace. Run from the repository root; the scaffold goes in a
 # temporary folder, outside this repository's global.json, whose test runner the app's test project does not use.
 # On Linux outside CI, install Chromium's system libraries once first: `npx playwright install-deps chromium`.
 set -euo pipefail
@@ -277,9 +277,10 @@ app_pid=$!
 for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
 curl -sf "http://127.0.0.1:$port/" | grep -q "Hello from C#" || { cat "$work/app.log"; exit 1; }
 curl -sf -o /dev/null "http://127.0.0.1:$port/about"
-# The template's favicon: Vite copies public/ into the build, Netjes serves it at the root, the root layout links it.
-curl -sf "http://127.0.0.1:$port/" | grep '<link rel="icon" href="/favicon.svg"' >/dev/null || { echo "the home page does not link /favicon.svg"; exit 1; }
-[[ "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:$port/favicon.svg")" == image/svg+xml* ]] || { echo "/favicon.svg is not served as an SVG"; cat "$work/app.log"; exit 1; }
+# The template's icon, app/icon.svg: the build copies it into dist/client and lists it, Netjes serves it at the root and
+# every page links it, with its content hash.
+curl -sf "http://127.0.0.1:$port/" | grep -E '<link rel="icon" href="/icon.svg\?[0-9a-f]{16}" type="image/svg\+xml" sizes="any"' >/dev/null || { echo "the home page does not link /icon.svg"; exit 1; }
+[[ "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:$port/icon.svg")" == image/svg+xml* ]] || { echo "/icon.svg is not served as an SVG"; cat "$work/app.log"; exit 1; }
 # The template's skip link, which the server renders: the first element Tab reaches, after a page load and after a
 # client navigation, when the router starts the focus over at the top of the document.
 curl -sf "http://127.0.0.1:$port/" | grep 'href="#content"' >/dev/null || { echo "the home page has no skip link to #content"; exit 1; }
@@ -307,5 +308,9 @@ echo "== end-to-end"
 # apt-get through sudo, which asks for a password or fails in a shell that cannot ask, and needs apt.
 PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ${CI:+--with-deps} chromium
 CI=1 E2E_DEV_PORT="$e2e_dev_port" E2E_PROD_PORT="$e2e_prod_port" E2E_VITE_PORT="$e2e_vite_port" npm run test:e2e --silent
+
+stop_app
+app_pid=""
+bash "$root/scripts/check-packages-pnpm.sh" --feed "$feed" --version "$version"
 
 echo "ok: Netjes $version packages build, test, publish and serve a new app, with a page package mounted"

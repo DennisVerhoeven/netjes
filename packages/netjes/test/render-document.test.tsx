@@ -247,6 +247,44 @@ describe('renderDocument', () => {
     expect(payloadOf(html).segments).toEqual([{ id: 'app', layout: 'app/layout.tsx', depth: 0 }]);
   });
 
+  it.each([
+    ['app/page.tsx', {}],
+    ['app/not-found.tsx', { url: '/missing' }],
+    ['app/error.tsx', {}],
+    ['app/global-error.tsx', {}],
+  ] as const)('ends %s with exactly one viewport tag, in the head', async (file, options) => {
+    const withGlobalError = { ...modules, '/app/global-error.tsx': page(() => <h1>Everything failed</h1>) };
+
+    const html = await render(file, { modules: withGlobalError, ...options });
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
+    expect(html.indexOf('name="viewport"')).toBeLessThan(html.indexOf('</head>'));
+  });
+
+  it("links the app's metadata files it is given, and resolves relative metadata URLs against the site URL", async () => {
+    const withMetadata = { ...modules, '/app/about/page.tsx': async () => ({ default: () => <h1>About</h1>, metadata: { alternates: { canonical: '/about' } } }) };
+
+    const html = await render('app/about/page.tsx', {
+      modules: withMetadata,
+      head: { icons: [{ rel: 'icon', href: '/icon.svg?0123456789abcdef', type: 'image/svg+xml', sizes: 'any' }], manifest: '/manifest.webmanifest' },
+      siteUrl: 'https://acme.test',
+    });
+
+    const head = html.slice(0, html.indexOf('</head>'));
+    expect(head).toContain('<link rel="icon" href="/icon.svg?0123456789abcdef" type="image/svg+xml" sizes="any"/>');
+    expect(head).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
+    expect(head).toContain('<link rel="canonical" href="https://acme.test/about"/>');
+  });
+
+  it("writes the layout's viewport, and nothing else, for a route without metadata", async () => {
+    const viewportLayout = { ...modules, '/app/layout.tsx': async () => ({ default: RootLayout, viewport: { themeColor: '#111111', maximumScale: 1 } }) };
+
+    const html = await render('app/page.tsx', { modules: viewportLayout });
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>']);
+    expect(html).toContain('<meta name="theme-color" content="#111111"/>');
+  });
+
   it('puts the nonce on every script', async () => {
     const html = await render('app/comments/page.tsx', { props: { thread: { comments: Promise.resolve(['First']) } }, nonce: 'n0nce' });
 

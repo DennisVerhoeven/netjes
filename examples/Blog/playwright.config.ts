@@ -3,7 +3,9 @@ import { defineConfig, devices } from '@playwright/test';
 // Each project runs the example as its own ASP.NET Core process: one in development (Vite dev server, HMR),
 // one in production (the `npm run build` output), one in development mounted under /base (basePath), and one in
 // production whose sidecar never becomes ready (the client-render fallback). The export project runs `netjes export`
-// on the production build and serves the files. `npm run test:e2e` builds the .NET app first.
+// on the production build and serves the files. The offline project runs the offline spec against the production
+// server; the other projects block the app's service worker, so no other spec sees a request a worker answers.
+// `npm run test:e2e` builds the .NET app first.
 // Ports can be moved (E2E_DEV_PORT, E2E_PROD_PORT, E2E_VITE_PORT, E2E_BASE_PORT, E2E_BASE_VITE_PORT,
 // E2E_FALLBACK_PORT, E2E_EXPORT_PORT) to run several checkouts side by side.
 const DEV_URL = `http://127.0.0.1:${process.env.E2E_DEV_PORT ?? '5090'}`;
@@ -24,13 +26,15 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
-  use: { ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
+  use: { ...devices['Desktop Chrome'], serviceWorkers: 'block', trace: 'retain-on-failure' },
   projects: [
-    { name: 'development', use: { baseURL: DEV_URL }, testIgnore: /(basepath|fallback|export)\.spec\.ts/ },
-    { name: 'production', use: { baseURL: PROD_URL }, testIgnore: /(basepath|fallback|export)\.spec\.ts/ },
+    { name: 'development', use: { baseURL: DEV_URL }, testIgnore: /(basepath|fallback|export|offline)\.spec\.ts/ },
+    { name: 'production', use: { baseURL: PROD_URL }, testIgnore: /(basepath|fallback|export|offline)\.spec\.ts/ },
     // Relative URLs in that spec resolve under /base/.
     { name: 'basepath', use: { baseURL: `${BASE_URL}/base/` }, testMatch: /basepath\.spec\.ts/ },
     { name: 'fallback', use: { baseURL: FALLBACK_URL }, testMatch: /fallback\.spec\.ts/ },
+    // The app's service worker keeps pages and shows them offline; it is built for production only.
+    { name: 'offline', use: { baseURL: PROD_URL, serviceWorkers: 'allow' }, testMatch: /offline\.spec\.ts/ },
     // `netjes export` of the production build, served from its files; the spec runs the export itself (on any free
     // port, or E2E_EXPORT_PORT).
     { name: 'export', testMatch: /export\.spec\.ts/ },

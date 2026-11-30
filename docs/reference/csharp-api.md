@@ -10,7 +10,7 @@ The extension methods belong to these static classes, which app code never names
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
 | `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes` |
-| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys` |
+| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
 | `NetjesLocalizationApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjesLocalization`, `MapLocaleRedirect` |
@@ -35,7 +35,9 @@ Registers Netjes: options bound from the `Netjes` configuration section and then
 public static IApplicationBuilder UseNetjes(this IApplicationBuilder app)
 ```
 
-Adds static files (`public/` in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](../guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](../guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](../guides/routing.md#what-is-not-there)).
+Adds static files (`public/` and the [metadata files](../guides/metadata.md#icons-and-the-manifest) at the root of `app/`, by their names only, in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](../guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](../guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](../guides/routing.md#what-is-not-there)).
+
+`UseNetjes` also gives every `text/event-stream` response that passes through it, whoever writes it, `X-Accel-Buffering: no` unless it has a value of its own, and `no-transform` in its `Cache-Control` ([Streamed responses through proxies](../guides/deployment.md#streamed-responses-through-proxies)).
 
 ### MapPages
 
@@ -407,6 +409,8 @@ Head tags from C#, passed to `WithMetadata`. Properties left `null` leave the fi
 ```csharp
 public static IEndpointConventionBuilder MapSitemap(this IEndpointRouteBuilder endpoints, Uri siteUrl, TimeSpan? cacheFor = null);
 public static IEndpointConventionBuilder MapRobotsTxt(this IEndpointRouteBuilder endpoints, Uri siteUrl, IReadOnlyList<string>? disallow = null);
+public static IEndpointConventionBuilder MapSitemap(this IEndpointRouteBuilder endpoints, TimeSpan? cacheFor = null);
+public static IEndpointConventionBuilder MapRobotsTxt(this IEndpointRouteBuilder endpoints, IReadOnlyList<string>? disallow = null);
 public static TBuilder ExcludeFromSitemap<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder;
 ```
 
@@ -414,6 +418,7 @@ In the `Netjes` namespace (`SitemapEndpointRouteBuilderExtensions`), like Next.j
 
 - `MapSitemap` serves `/sitemap.xml`, for `GET` and `HEAD`: every page without route parameters, and dynamic pages through their `.StaticParams(...)`, as absolute URLs under `siteUrl` and the base path. Pages that require authorization (their own, or the fallback policy's unless they are `.AllowAnonymous()`) or call `.ExcludeFromSitemap()` are left out. The list of pages is built at most once per `cacheFor` (default an hour) and the response is sent with that `max-age`. Base paths are percent-encoded in the URLs. The XML is stored for the first eight base paths requested in each `cacheFor`; others, which a client can cause through `X-Forwarded-Prefix`, are built from the stored list on each request. Under a base path longer than 256 characters as the XML writes it (percent-encoded, with each `&` as `&amp;`), it answers 404 without building anything.
 - `MapRobotsTxt` serves `/robots.txt`, for `GET` and `HEAD`: `User-agent: *`, a `Disallow` line for each path in `disallow` (or `Allow: /` without any), and a `Sitemap:` line with the sitemap's absolute URL, under `siteUrl` and the base path like `MapSitemap`'s.
+- The overloads without a URL use `NetjesOptions.SiteUrl` (`Netjes:SiteUrl`), and throw `InvalidOperationException` when the app maps them while it is not set.
 - `netjes export` writes both files, since both carry `IncludeInExport`, unless the call is `.ExcludeFromExport()`. In the export, the sitemap lists the pages the export writes, in its order, without those marked `.ExcludeFromSitemap()`, so a page marked `.ExcludeFromExport()` is not listed. Both use the `siteUrl` passed in the environment the export runs in, Production unless `ASPNETCORE_ENVIRONMENT` says otherwise, and the export logs a warning when it is a loopback address such as `http://localhost:5080` ([static export](../guides/static-export.md#sitemap-and-robotstxt)).
 
 Both endpoints allow anonymous access, and answer a `HEAD` with the status and headers of a `GET`, without the body. Each answers one spelling of its path, as a page does: another case (`/Sitemap.xml`), or a trailing slash under `TrailingSlash.Never`, gets a 308 to `/sitemap.xml` or `/robots.txt`, as `RedirectLiteralCase` and `TrailingSlash` ask ([One URL per page](../guides/routing.md#one-url-per-page)).
@@ -496,6 +501,21 @@ public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params st
 
 Names the query keys an output-cached page reads, so that other query strings add no entries. A request is cached as usual, keyed on its query string as sent, when it has no query string or when every segment of its query string has a name in `keys`, decoded as `Request.Query` decodes it and compared without regard to case. Any other request, with another key, an empty segment (`?`, `?page=2&`) or a segment without a name (`?=1`), is rendered for itself: it is neither served from the output cache nor stored in it, the page rendered for it goes out `Cache-Control: no-store, private` unless the page sets its own (or a visitor's first page sets the antiforgery cookie, under output caching other than `CachePage`, and gets ASP.NET Core's `no-cache, no-store`), and its payload keeps the URL as sent. A loader's redirect is not stored either, and carries no `Cache-Control`, as on any page. With no keys, every query string is treated so. It applies to a page under any output caching and to an endpoint `CachePage` is put on, in either order of the calls. It does not turn caching on, and on an endpoint the page rules do not apply to, it does nothing and does not throw, since a route group can mix pages and APIs: use `SetVaryByQuery` there. Of two calls on one endpoint, the last decides. On a layout loader it applies to each page below the layout, unless a later call replaces it there: the page's own, or, for a page without a loader, one on `MapPages()`. A `null` array throws `ArgumentNullException`, and a `null` or empty key `ArgumentException`. See [query strings a page does not read](../guides/caching.md#query-strings-a-page-does-not-read).
 
+### AvailableOffline
+
+```csharp
+public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder)
+    where TBuilder : IEndpointConventionBuilder
+```
+
+Lets a service worker keep the page for offline use (`netjes/service-worker`). On `MapPageLoader`, on `MapPages()` (every file page), on a route group, on a page package's mount (`MapPagePackage(...)`) and on an endpoint that returns `Page.Render`; each endpoint it is put on carries an [`OfflinePageMetadata`](#endpoint-metadata). What the server then does ([ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)):
+
+- A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker may store it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](../guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
+- Its payloads are always complete: it ignores `X-Netjes-Segments`, so every layout's props are in it and a stored payload works after any page. With `CachePage`, one payload entry is kept whatever that header says.
+- While any endpoint carries it, every page the renderer writes carries `X-Netjes-Offline-Scope`, whose visitor the worker keeps stored pages for ([`NetjesHeaders`](#netjesheaders)). A visitor whose scope is `unknown` gets no `X-Netjes-Offline`.
+- `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
+- The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](../guides/security.md#what-netjes-checks)).
+
 ### IPageCache
 
 ```csharp
@@ -548,9 +568,9 @@ public static IEndpointConventionBuilder MapLocaleRedirect(this IEndpointRouteBu
 
 - `AddNetjesLocalization` turns on locale routing: request localization driven only by the `[lang]` route value, with parent-culture fallback off. With it, the payload carries the locale, `<html lang>` follows it, and `useLocale()` returns it.
 - `UseNetjesLocalization`, after `UseNetjes()`, sets the request culture from the route value. An unsupported locale gets the not-found page (in the default culture) on a page, and a bare 404 on any other endpoint with the parameter; a supported one in another case is replaced by its configured name.
-- `MapLocaleRedirect` maps `/`, for `GET` and `HEAD`, to a redirect to the browser's best supported locale by `Accept-Language` (an `nl-BE` browser goes to `/nl`), else the default. Keep the pages under `app/[lang]/`: an `app/page.tsx` next to it ties with it for `/`, so ASP.NET Core answers 500 there, and Netjes reports it as a route warning ([An endpoint that ties with a page](../guides/routing.md#an-endpoint-that-ties-with-a-page)).
+- `MapLocaleRedirect` sends a visitor to their locale where the URL names none: the culture in the cookie `LocaleCookie` names when it is supported, else the browser's best supported locale by `Accept-Language` (an `nl-BE` browser goes to `/nl`), else the default. It maps `/`, for `GET` and `HEAD`, to a 307 to that locale (query string kept; a client navigation gets a redirect payload), and answers every other `GET` or `HEAD` without a locale and without a file extension that a localized page answers once the locale is in front with a 307 there (`/about` to `/nl/about`, query string and base path kept; a client navigation gets a redirect payload). The app's own endpoints, pages outside `[lang]`, other methods and anything below `/_netjes/` are left alone, and a location that could lead off the site is never sent. The answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. With `PrefixDefaultLocale = false` it maps nothing at `/`, the default home, and sends only a visitor whose locale is another culture on, with a 307 to that culture's URL where routing gives it to the same page. Keep the pages under `app/[lang]/`: in prefix mode an `app/page.tsx` next to it ties with it for `/`, so ASP.NET Core answers 500 there, and Netjes reports it as a route warning ([An endpoint that ties with a page](../guides/routing.md#an-endpoint-that-ties-with-a-page)).
 
-`NetjesLocalizationOptions` has `SupportedCultures` (default `["en"]`, the first is the default) and `RouteParameter` (default `lang`). See [redirects, rewrites and headers](../guides/redirects-rewrites-headers.md#internationalized-routing).
+`NetjesLocalizationOptions` has `SupportedCultures` (default `["en"]`, the first is the default), `RouteParameter` (default `lang`), `PrefixDefaultLocale` (default `true`; false puts the default locale's pages at the URL without the locale and redirects `/en/about` permanently to `/about`) and `LocaleCookie` (default `null`) ([Locales](../guides/routing.md#locales)). See [redirects, rewrites and headers](../guides/redirects-rewrites-headers.md#internationalized-routing).
 
 ## Security
 
@@ -627,6 +647,8 @@ public static class NetjesHeaders
     public const string Antiforgery = "X-Netjes-Antiforgery";
     public const string Cookies = "X-Netjes-Cookies";
     public const string Redirected = "X-Netjes-Redirected";
+    public const string Offline = "X-Netjes-Offline";
+    public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
 ```
 
@@ -640,6 +662,8 @@ The headers between the client router and the server, for tests and proxies.
 | `Antiforgery` | `invalid` on the 400 a client's action call gets when its antiforgery token was refused. |
 | `Cookies` | `changed` on the response to a client's action call or form post that set or deleted a cookie other than the antiforgery cookie. |
 | `Redirected` | `1`, with `Data`, on the client router's request for the URL a redirect sent it to. Where no page answers that URL, the server answers `{ "kind": "document" }` without running the endpoint, and the router loads the URL as a document ([When the router hands over to the browser](../guides/routing.md#when-the-router-hands-over-to-the-browser)). |
+| `Offline` | `1` on a page response a service worker may store: a 200 document or payload, read with `GET` or `HEAD`, of an endpoint marked [`AvailableOffline()`](#availableoffline), and not a draft, a client-rendered fallback, an error or not-found page, a redirect, or the response to a visitor whose scope is `unknown`. |
+| `OfflineScope` | On every page the renderer writes (documents and payloads, not-found and error pages, fresh or from the output cache) while any endpoint is marked `AvailableOffline()`, and on none otherwise: `anon` for a visitor who is not signed in; for one who is, 22 characters (base64url of a SHA-256 hash of the application's name and the user's identifier, each identity's `ClaimTypes.NameIdentifier`, else its `sub`), the same on every request and every instance, which never shows the identifier; `unknown` when the authenticated identities carry no identifier (a name alone is not unique) or disagree on it. Set as the response starts, from the request's user as authentication and authorization left it, so a page from the output cache carries the current visitor's. Not on a redirect (a loader's, a challenge's, the one to a URL's own spelling), the client router's hand-off, static files or other endpoints' answers; a page that starts before authentication ran carries neither this header nor `Offline`. `Cache-Control` is unchanged. |
 
 ## Images
 
@@ -731,12 +755,15 @@ public sealed class CachedPageMetadata
     public TimeSpan Duration { get; }
     public IReadOnlyList<string> Tags { get; }
 }
+
+public sealed class OfflinePageMetadata;
 ```
 
 What app code and tests read from the endpoints to find the app's pages and their loaders, as `netjes routes` does, and the settings `CachePage` was given. The report's output caching (`cached` in `--json`) does not come from `CachedPageMetadata`: it is true under any output-cache policy on the endpoint, while `CachedPageMetadata` is there only under `CachePage` ([the route table](../guides/routing.md#the-route-table)). Netjes puts both on the endpoints, and their constructors are internal.
 
 - `PageRouteMetadata` is on every endpoint that serves a page: the `GET` and `HEAD` endpoint of a page file or of `MapPageLoader`, and the `POST` endpoint of `MapPageAction`. `Pattern` is the page's URL as its file names it (`/blog/[slug]`), and for a page package's page its URL where the package is mounted (`/help/articles/[slug]`), as `netjes routes` lists it; it leaves out the prefix of a route group the endpoint is mapped in, which the endpoint's own route pattern includes. `IsLoader` is true on the endpoint `MapPageLoader` maps, and false on a page file's own endpoint (a page without a loader) and on a page action's. No other endpoint carries it: not the not-found fallback, a server action, a minimal API that returns `Page.Render`, or the endpoints Netjes maps, such as `/_netjes/image`, and `/sitemap.xml` from `MapSitemap`.
 - `CachedPageMetadata` is on every endpoint `CachePage` is put on (a page loader, each file page under `MapPages().CachePage(...)`, a minimal API that returns `Page.Render`, the endpoints of a route group), with the `duration` and the `tags` it was given, in the order given. An endpoint output-cached without `CachePage` (`CacheOutput`, `[OutputCache]`, a base policy) carries none. A `CacheOutput(...)` after `CachePage` on the same endpoint replaces the policy `CachePage` set, and the metadata still holds what `CachePage` was given ([caching](../guides/caching.md#under-any-output-caching)).
+- `OfflinePageMetadata` is on every endpoint [`AvailableOffline()`](#availableoffline) is put on, the endpoints of a route group, a mount or `MapPages()` included. It has no members.
 
 Read them from `Endpoint.Metadata` once the app has started, in a test through the [factory](../guides/testing.md#the-app-over-http) and in the app through an injected `EndpointDataSource`:
 

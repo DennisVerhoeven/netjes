@@ -17,7 +17,7 @@ npm run dev          # http://localhost:5080
 ## Add it to a project
 
 ```bash
-npm install netjes@0.0.5 react react-dom zod @tanstack/react-query
+npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
 npm install -D vite tailwindcss @tailwindcss/vite
 ```
 
@@ -31,6 +31,8 @@ export default defineConfig({ plugins: [netjes()] });
 
 Tailwind CSS and the TanStack Query client are on by default; `netjes({ tailwind: false, query: false })` turns them off, and then they need not be installed. `vitest`, `jsdom`, `@testing-library/react` and `web-vitals` are optional peers, used when installed. Use the version of `netjes` that matches the app's `Netjes` NuGet package; `npx netjes info` checks it.
 
+Icons and a web app manifest in `app/` are served and linked by the server, `export const viewport` sets the viewport and theme color, `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker, which the app registers and wires to `offlinePages()` to keep pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
+
 A page package, an npm package that brings pages for the app to mount at a prefix, is listed in the plugin's options, `netjes({ packages: ['@acme/help-center'] })`, so the app's build compiles its pages and its Tailwind classes, with Tailwind on ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)).
 
 ## Entry points
@@ -42,6 +44,8 @@ A page package, an npm package that brings pages for the app to mount at a prefi
 | `netjes/testing` | `createTestApp()`, for rendering pages and components in Vitest, and `renderDocument()` and `inlineScriptHashes()`, for a page's whole document and the inline scripts in it |
 | `netjes/vitals` | `useReportWebVitals` and `<WebVitals />` |
 | `netjes/zod` | `deferred(schema)`, for values that loaders stream with `Page.Defer` |
+| `netjes/service-worker` | `offlinePages()`, which gives an app's own service worker offline pages: it stores the pages the server marked `.AvailableOffline()`, one cache per visitor, and shows them when the network fails ([Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)) |
+| `netjes/tsconfig.strict-app.json` | The strict TypeScript options, for a page package's `tsconfig` to extend by package name |
 | `netjes` (bin) | The command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info`, `agents` |
 
 Each import is an ES module with its type declarations, so an app's `tsc` reads the declarations and checks only the app's own code, also under stricter compiler options such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature` (see [TypeScript setup](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/vite-plugin.md#typescript-setup)). The TypeScript sources are in the package too, for the source maps: an editor's go to definition and a stack trace lead to them.

@@ -1,14 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
+import type { ReactElement } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Link } from '../src/link.tsx';
 import { createModuleLoader } from '../src/modules.ts';
-import type { PagePayload } from '../src/payload.ts';
+import { DATA_ELEMENT_ID, type InitialPayload, type PagePayload } from '../src/payload.ts';
 import { createQueryShell } from '../src/query.tsx';
 import { RouterProvider, withClockOffset } from '../src/router.tsx';
 
@@ -18,6 +19,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   vi.useRealTimers();
+  onlineManager.setOnline(true);
 });
 afterAll(() => server.close());
 
@@ -148,5 +150,64 @@ describe('server timestamps on the client clock', () => {
     await screen.findByRole('link', { name: 'B', current: 'page' });
 
     expect(screen.getByText(/^4 likes/)).toBeDefined();
+  });
+});
+
+describe('stored copies', () => {
+  it('refetches a stale query when the connection returns after a client navigation', async () => {
+    const clientNow = Date.now();
+    const saved = payload('b', clientNow - 3_600_000, 3);
+    server.use(http.get(`${origin}/b`, () => HttpResponse.json(saved, { headers: { 'X-Netjes-Stored-At': String(saved.renderedAt) } })));
+    const initial = { ...payload('a', clientNow, 0), queries: [] };
+    window.history.replaceState(null, '', '/a');
+    onlineManager.setOnline(false);
+    const loader = createModuleLoader({
+      ...modules,
+      '/app/a/page.tsx': async () => ({ default: () => <Link href="/b">B</Link> }),
+    });
+    render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} shell={QueryShell} />);
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'B' }));
+    await screen.findByText('3 likes');
+    onlineManager.setOnline(true);
+
+    await screen.findByText('3 likes (refreshing)');
+  });
+
+  it('refetches a stale query when the connection returns after a stored document reload', async () => {
+    const initial: InitialPayload = {
+      ...payload('a', Date.now() - 3_600_000, 3),
+      document: { lang: 'en', assets: { stylesheets: [], modulePreloads: [], scripts: [] }, errorPage: null },
+    };
+    const data = document.createElement('script');
+    data.id = DATA_ELEMENT_ID;
+    data.type = 'application/json';
+    data.textContent = JSON.stringify(initial);
+    document.body.append(data);
+    window.history.replaceState(null, '', '/a');
+    onlineManager.setOnline(false);
+    const timings = vi.spyOn(performance, 'getEntriesByType')
+      .mockReturnValue([{ serverTiming: [{ name: 'netjes-stored' }] } as unknown as PerformanceNavigationTiming]);
+    const hydrate = vi.fn<(container: Document, root: ReactElement<{ payload: InitialPayload }>) => void>();
+    vi.doMock('react-dom/client', () => ({ hydrateRoot: hydrate, createRoot: vi.fn() }));
+    vi.doMock('virtual:netjes/pages', () => ({ pages: modules }));
+    try {
+      await import('../src/client-entry.tsx');
+      const hydrated = hydrate.mock.calls[0]?.[1].props.payload;
+      expect(hydrated).toBeDefined();
+      const loader = createModuleLoader(modules);
+      render(
+        <RouterProvider initial={hydrated!} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} shell={QueryShell} />,
+      );
+      await screen.findByText('3 likes');
+      onlineManager.setOnline(true);
+
+      await screen.findByText('3 likes (refreshing)');
+    } finally {
+      data.remove();
+      vi.doUnmock('react-dom/client');
+      vi.doUnmock('virtual:netjes/pages');
+      timings.mockRestore();
+    }
   });
 });

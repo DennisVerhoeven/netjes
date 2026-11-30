@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { Metadata } from './metadata.tsx';
+import type { Metadata, Viewport } from './metadata.tsx';
 import type { Params, SegmentRef } from './payload.ts';
 
 export type PageComponent = ComponentType<Record<string, unknown>>;
@@ -26,6 +26,8 @@ export type LoadedSegment = {
   id: string;
   /** The layout's `export const metadata`. */
   metadata?: Metadata;
+  /** The layout's `export const viewport`. */
+  viewport?: Viewport;
   Layout?: LayoutComponent;
   Template?: ComponentType<{ children: ReactNode }>;
   Loading?: ComponentType;
@@ -37,12 +39,14 @@ export type LoadedSegment = {
 /** What `import.meta.glob` produces: root-relative paths (`/app/x/page.tsx`) to lazy imports. */
 export type ModuleMap = Record<string, () => Promise<unknown>>;
 
-export type RouteModules = { page: PageComponent | null; segments: LoadedSegment[]; pageMetadata?: Metadata };
+export type RouteModules = { page: PageComponent | null; segments: LoadedSegment[]; pageMetadata?: Metadata; pageViewport?: Viewport };
 
 export type ModuleLoader = {
   load(file: string): Promise<ComponentType<never>>;
   /** A loaded module's `export const metadata`, if any. */
   metadataOf(file: string): Metadata | undefined;
+  /** A loaded module's `export const viewport`, if any. */
+  viewportOf(file: string): Viewport | undefined;
   loadRoute(route: { page: string | null; segments: readonly SegmentRef[] }): Promise<RouteModules>;
 };
 
@@ -87,6 +91,7 @@ function isComponent(value: unknown): value is ComponentType<never> {
 export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOptions = {}): ModuleLoader {
   const cache = new Map<string, Promise<ComponentType<never>>>();
   const metadata = new Map<string, Metadata>();
+  const viewports = new Map<string, Viewport>();
 
   function load(file: string): Promise<ComponentType<never>> {
     const cached = cache.get(file);
@@ -99,6 +104,8 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
         if (!isComponent(component)) throw new Error(`netjes: ${file} must have a default export that is a React component`);
         const exported = (module as { metadata?: unknown }).metadata;
         if (typeof exported === 'object' && exported !== null) metadata.set(file, exported as Metadata);
+        const viewport = (module as { viewport?: unknown }).viewport;
+        if (typeof viewport === 'object' && viewport !== null) viewports.set(file, viewport as Viewport);
         return component;
       },
       (error: unknown) => {
@@ -113,6 +120,7 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
   return {
     load,
     metadataOf: (file) => metadata.get(file),
+    viewportOf: (file) => viewports.get(file),
     async loadRoute(route) {
       const optional = (file: string | undefined) => (file ? load(file) : Promise.resolve(undefined));
       const [page, segments] = await Promise.all([
@@ -131,6 +139,8 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
             }
             const layoutMetadata = segment.layout ? metadata.get(segment.layout) : undefined;
             if (layoutMetadata) loaded.metadata = layoutMetadata;
+            const layoutViewport = segment.layout ? viewports.get(segment.layout) : undefined;
+            if (layoutViewport) loaded.viewport = layoutViewport;
             if (Layout) loaded.Layout = Layout as LayoutComponent;
             if (Template) loaded.Template = Template as LoadedSegment['Template'] & object;
             if (Loading) loaded.Loading = Loading as ComponentType;
@@ -140,7 +150,13 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
         ),
       ]);
       const pageMetadata = route.page ? metadata.get(route.page) : undefined;
-      return { page: (page ?? null) as PageComponent | null, segments, ...(pageMetadata ? { pageMetadata } : {}) };
+      const pageViewport = route.page ? viewports.get(route.page) : undefined;
+      return {
+        page: (page ?? null) as PageComponent | null,
+        segments,
+        ...(pageMetadata ? { pageMetadata } : {}),
+        ...(pageViewport ? { pageViewport } : {}),
+      };
     },
   };
 }

@@ -37,15 +37,24 @@ describe('the npm manifest', () => {
   });
 
   it('exports compiled JavaScript with its declarations, so an app type-checks declarations, not sources', () => {
-    const { './vite': plugin, './sidecar': sidecar, ...modules } = manifest.exports as Record<string, unknown>;
+    const { './vite': plugin, './sidecar': sidecar, './tsconfig.strict-app.json': strictApp, ...modules } = manifest.exports as Record<string, unknown>;
     expect(plugin).toEqual({ types: './vite/plugin.d.ts', default: './vite/plugin.mjs' });
     expect(sidecar).toBe('./sidecar/server.mjs');
-    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
+    expect(strictApp).toBe('./tsconfig.strict-app.json');
+    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './service-worker', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
     for (const [entry, target] of Object.entries(modules)) {
       const file = /^\.\/dist\/([\w-]+)\.js$/.exec((target as { default?: string }).default ?? '')?.[1];
       expect(file, entry).toBeDefined();
       expect(target, entry).toEqual({ types: `./dist/${file}.d.ts`, default: `./dist/${file}.js` });
     }
+  });
+
+  it('keeps netjes/service-worker on its own: it imports nothing, and the main entry does not import it', async () => {
+    const worker = await readFile(fileURLToPath(new URL('../src/service-worker.ts', import.meta.url)), 'utf8');
+    expect(worker).not.toMatch(/^\s*(import|export)\b[^\n]*\bfrom\s/m);
+    expect(worker).not.toMatch(/\bimport\s*\(/);
+    const index = await readFile(fileURLToPath(new URL('../src/index.ts', import.meta.url)), 'utf8');
+    expect(index).not.toContain('service-worker');
   });
 
   describe('the packed tarball', () => {
@@ -65,6 +74,7 @@ describe('the npm manifest', () => {
           'bin/netjes.mjs',
           'sidecar/server.mjs',
           'vite/plugin.mjs',
+          'tsconfig.strict-app.json',
           'template/_gitignore',
           'template/__NAME__.csproj',
           'template/Properties/launchSettings.json',

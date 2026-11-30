@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Netjes;
 using Netjes.Rendering;
@@ -21,6 +22,8 @@ public static class NetjesApplicationBuilderExtensions
     /// output-cache answers and the app's own endpoints included, unless the response has that header when it starts;
     /// a response that middleware registered before it writes without passing the request on does not.
     /// <c>Netjes:SecurityHeaders:Enabled</c> set to false turns that off (<see cref="NetjesOptions.SecurityHeaders"/>).
+    /// A <c>text/event-stream</c> response that passes through it gets <c>X-Accel-Buffering: no</c>, unless it has a value
+    /// of its own, and <c>no-transform</c> in its <c>Cache-Control</c>, so a proxy passes each event on as it is written.
     /// Last, after routing, a <c>GET</c> or <c>HEAD</c> for a page, or for the <c>/robots.txt</c> or <c>/sitemap.xml</c>
     /// that <c>MapRobotsTxt</c> and <c>MapSitemap</c> map, in another case of its literal segments gets a 308 to its
     /// spelling, or a client navigation to a page a redirect payload (<see cref="NetjesOptions.RedirectLiteralCase"/>),
@@ -45,6 +48,8 @@ public static class NetjesApplicationBuilderExtensions
             app.Use(NoSniff);
         }
 
+        // Ahead of routing, so its response-start callback sees the headers of the endpoint and of later middleware.
+        app.Use(StreamedResponses.EventStreamHeaders);
         // Runs outside output caching, so even a cached payload is sent with the current server time.
         app.Use((http, next) =>
         {
@@ -59,6 +64,9 @@ public static class NetjesApplicationBuilderExtensions
 
             return next(http);
         });
+        // Outside output caching too, so a cached page carries the current visitor's offline scope, and as early, so the
+        // scope is set after the response-start callbacks of everything that runs later.
+        app.Use(app.ApplicationServices.GetRequiredService<OfflinePages>().InvokeAsync);
         // Commands like `netjes generate` run before any build, so they need no manifest either.
         if (context.ScansPageFiles)
         {
@@ -66,6 +74,8 @@ public static class NetjesApplicationBuilderExtensions
             {
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(context.PublicDirectory) });
             }
+
+            ServeMetadataFiles(app, context);
         }
         else
         {
@@ -112,6 +122,15 @@ public static class NetjesApplicationBuilderExtensions
         // A re-executed request starts at routing and goes on only to a page.
         app.Use(reExecute.StartHere);
         app.UseRouting();
+        // First after routing, which it may run again: the locale redirects and the unprefixed default locale.
+        if (app.ApplicationServices.GetService<LocalizationMarker>() is { } localization)
+        {
+            var options = app.ApplicationServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
+            var localeRouting = new LocaleRouting(options, localization, app.ApplicationServices.GetRequiredService<ShortCircuitRoutes>(), reExecute);
+            localization.Routing = localeRouting;
+            app.Use(localeRouting.InvokeAsync);
+        }
+
         app.Use(ReExecute.PagesOnly);
         // Ahead of authentication, the output cache and the endpoint: a redirect's URL that no page answers is loaded as
         // a document instead, and its endpoint runs then.
@@ -124,6 +143,38 @@ public static class NetjesApplicationBuilderExtensions
         }
 
         return app;
+    }
+
+    /// <summary>
+    /// In development, the metadata files at the root of the app directory, at the site root (ADR 0072): those names and
+    /// nothing else, never a general file server over <c>app/</c>, and only as written (no percent-encoded spelling).
+    /// A file of the same name in <c>public/</c> would shadow one of them, and stops the start; the build fails on it
+    /// too. In production the build has copied them into the client build, which the static files serve.
+    /// </summary>
+    private static void ServeMetadataFiles(IApplicationBuilder app, NetjesContext context)
+    {
+        var appRoot = MetadataFiles.AppRoot(context);
+        if (!Directory.Exists(appRoot))
+        {
+            return;
+        }
+
+        var root = context.Root;
+        // Checked once, as the app starts; the files are served whether or not there are any yet, so one added while
+        // the app runs is served as its link appears.
+        foreach (var name in MetadataFiles.NamesIn(appRoot))
+        {
+            if (File.Exists(Path.Combine(context.PublicDirectory, name)))
+            {
+                throw new NetjesStartupException(
+                    $"'{Path.GetRelativePath(root, Path.Combine(context.PublicDirectory, name))}' and '{Path.GetRelativePath(root, Path.Combine(appRoot, name))}' " +
+                    $"are both served at /{name}. Keep one: the file in the app directory is linked from every page, the one in public/ only served.");
+            }
+        }
+
+        var files = app.ApplicationServices.GetRequiredService<MetadataFiles>();
+        var options = new StaticFileOptions { FileProvider = files.DevelopmentFiles(), ContentTypeProvider = new MetadataFiles.ContentTypes() };
+        app.UseWhen(MetadataFiles.IsPlainRequest, branch => branch.UseStaticFiles(options));
     }
 
     /// <summary>

@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.strict-app.json",
+  "include": ["src"]
+}

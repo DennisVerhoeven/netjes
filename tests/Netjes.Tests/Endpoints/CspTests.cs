@@ -600,6 +600,30 @@ public partial class CspTests
         Assert.Empty(PolicyWarnings(app));
     }
 
+    [Theory]
+    [InlineData("script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'", true, true)]
+    [InlineData("script-src 'nonce-{nonce}' 'strict-dynamic'; worker-src 'self'", true, false)]
+    [InlineData("script-src 'nonce-{nonce}' 'strict-dynamic'", false, false)]
+    public async Task APolicyThatRefusesTheWorker_IsWarnedAbout_OnlyWhileAPageIsAvailableOffline(string policy, bool offline, bool warned)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/kitchen/page.tsx", "app/plain/page.tsx"],
+            map: a =>
+            {
+                var kitchen = a.MapPageLoader("/kitchen", () => Page.Props());
+                if (offline)
+                {
+                    kitchen.AvailableOffline();
+                }
+            },
+            configure: o => o.ContentSecurityPolicy = policy);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await app.GetDocumentAsync("/plain")).StatusCode);
+
+        Assert.Equal(warned, app.Logs.Any(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && l.Message.Contains("worker-src 'self'", StringComparison.Ordinal)));
+    }
+
     [GeneratedRegex("'nonce-([^']+)'")]
     private static partial Regex NonceRegex();
 

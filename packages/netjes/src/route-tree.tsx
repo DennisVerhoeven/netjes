@@ -1,6 +1,6 @@
-import { Component, type ReactElement, type ReactNode, Suspense, createContext } from 'react';
+import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
-import { type Metadata, MetadataTags, resolveMetadata } from './metadata.tsx';
+import { HeadContext, HeadTags, type Metadata, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
 import type { PageKind, Params, SegmentRef } from './payload.ts';
 
@@ -22,6 +22,7 @@ type RouteTreeProps = {
   error?: ErrorPageProps['error'];
   /** Metadata from the C# loader. */
   metadata?: Metadata | undefined;
+  localeAlternates?: Record<string, string> | undefined;
 };
 
 /** How many URL segments the layout rendering here covers: what useSelectedLayoutSegment(s) count from. */
@@ -81,7 +82,7 @@ function serverError(props: Record<string, unknown>): ErrorPageProps['error'] {
  * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
  * while the page underneath changes; templates remount.
  */
-export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, error }: RouteTreeProps): ReactElement {
+export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, localeAlternates, error }: RouteTreeProps): ReactElement {
   const Page = modules.page;
   const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
   let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
@@ -107,13 +108,23 @@ export function RouteTree({ modules, segments = [], props, params, status, pageK
       );
     }
   }
+  const head = use(HeadContext);
   const layoutsMetadata = modules.segments.map((segment) => segment.metadata);
-  const hasMetadata = layoutsMetadata.some(Boolean) || Boolean(modules.pageMetadata) || Boolean(metadata);
-  // One shape whether or not this page has metadata: the layouts stay at the same place in the tree, so React keeps
-  // them mounted when the user navigates between a page with metadata and one without.
+  const hasMetadata = layoutsMetadata.some(Boolean) || Boolean(modules.pageMetadata) || Boolean(metadata) || Boolean(localeAlternates);
+  const resolved = hasMetadata
+    ? resolveMetadata(layoutsMetadata, modules.pageMetadata, metadata, { siteUrl: head.siteUrl, basePath: head.basePath, localeAlternates })
+    : undefined;
+  if (resolved?.icons && head.iconFiles) {
+    warnOnce(
+      'icons-and-files',
+      'netjes: metadata.icons sets icon links, and the app has icon files at the root of app/ as well, so the head links both. Use one or the other.',
+    );
+  }
+  // Always the head (every document has exactly one viewport tag, which the document itself no longer writes), and one
+  // shape for every page: the layouts stay at the same place in the tree, so React keeps them mounted between pages.
   return (
     <>
-      {hasMetadata ? <MetadataTags metadata={resolveMetadata(layoutsMetadata, modules.pageMetadata, metadata)} /> : null}
+      <HeadTags viewport={resolveViewport(modules.segments.map((segment) => segment.viewport), modules.pageViewport)} metadata={resolved} head={head} />
       {element}
     </>
   );

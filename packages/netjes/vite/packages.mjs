@@ -3,7 +3,9 @@
 // The Vite plugin, the development sidecar (through the plugin's api) and the CLI read them from here.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
+import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { satisfies } from '../cli/info.mjs';
 import { findPackage } from '../cli/packages.mjs';
 
@@ -72,6 +74,101 @@ function isFile(file) {
   } catch {
     return false;
   }
+}
+
+/** @param {string} file @param {string} specifier @param {'require' | 'import'} mode */
+function resolveConfigExport(file, specifier, mode) {
+  const parent = pathToFileURL(file);
+  // Node can cache by parent URL and specifier, so give each set of conditions its own parent URL.
+  parent.searchParams.set('netjes-tsconfig', mode);
+  const conditions = ['node', 'types', mode];
+  const hooks = registerHooks({
+    resolve: (name, context, nextResolve) => nextResolve(name, { ...context, parentURL: parent.href, conditions }),
+  });
+  try {
+    const target = fileURLToPath(import.meta.resolve(specifier));
+    if (path.extname(target) === '.json' && isFile(target)) return target;
+  } catch {
+    // The caller tries the next config filename or mode.
+  } finally {
+    hooks.deregister();
+  }
+}
+
+/** @param {string} file @param {string} specifier */
+function resolveExtendedConfig(file, specifier) {
+  const dir = path.dirname(file);
+  if (/^\.{1,2}[/\\]/.test(specifier) || path.isAbsolute(specifier)) {
+    const target = path.resolve(dir, specifier);
+    return [target, `${target}.json`].find(isFile);
+  }
+
+  // Bare config packages may name their base with the tsconfig field. Subpath exports resolve from the package
+  // that owns this config, including when a base lives in a different workspace package.
+  const manifest = isPackageName(specifier) ? findPackage(dir, specifier) : null;
+  if (manifest) {
+    const { tsconfig } = JSON.parse(readFileSync(manifest, 'utf8'));
+    if (typeof tsconfig === 'string') {
+      const target = path.resolve(path.dirname(manifest), tsconfig);
+      if (isFile(target)) return target;
+    }
+  }
+  const requireFromConfig = createRequire(file);
+  for (const name of [specifier, `${specifier}.json`, `${specifier}/tsconfig.json`]) {
+    // TypeScript looks up base configs with `require` and `types`. Also accept import entries for Vite.
+    const exported = resolveConfigExport(file, name, 'require') ?? resolveConfigExport(file, name, 'import');
+    if (exported) return exported;
+    try {
+      const target = requireFromConfig.resolve(name);
+      if (path.extname(target) === '.json') return target;
+    } catch {
+      // Try the next TypeScript config filename.
+    }
+  }
+  return undefined;
+}
+
+/** Checks a linked page package's config before Vite transforms its pages. @param {PagePackage} pkg */
+export function checkPackageTsconfig(pkg) {
+  const rootConfig = path.join(pkg.root, 'tsconfig.json');
+  if (!isFile(rootConfig)) return;
+  /** @type {Set<string>} */
+  const visited = new Set();
+
+  /** @param {string} config */
+  function check(config) {
+    const file = realpathSync(config);
+    if (visited.has(file)) return;
+    visited.add(file);
+
+    // TypeScript accepts comments and trailing commas. Keep quoted values intact, including comment-like text.
+    const strings = /"(?:[^"\\]|\\.)*"/;
+    const text = readFileSync(file, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .replace(new RegExp(`${strings.source}|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/`, 'g'), (token) => token.startsWith('"') ? token : ' ')
+      .replace(new RegExp(`${strings.source}|,(?=\\s*[}\\]])`, 'g'), (token) => token === ',' ? '' : token);
+    let bases;
+    try {
+      const parsed = JSON.parse(text);
+      bases = Array.isArray(parsed?.extends) ? parsed.extends : [parsed?.extends];
+    } catch {
+      // Vite supplies its own syntax diagnostics. This check adds context to missing bases.
+      return;
+    }
+    for (const base of bases) {
+      if (typeof base !== 'string') continue;
+      const target = resolveExtendedConfig(file, base);
+      if (!target) {
+        throw new Error(
+          `netjes: ${pkg.name}: ${file} extends ${JSON.stringify(base)}, which does not resolve. ` +
+          `Add the shared config as a devDependency of ${pkg.name} or extend an installed config by its package name.`,
+        );
+      }
+      check(target);
+    }
+  }
+
+  check(rootConfig);
 }
 
 /**

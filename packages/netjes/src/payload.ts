@@ -136,6 +136,8 @@ export type PagePayload = {
   basePath?: string;
   /** The request culture, with `AddNetjesLocalization`. */
   locale?: string;
+  /** The current page’s alternate locale URLs, relative to the app root. */
+  localeAlternates?: Record<string, string>;
   /**
    * Each mounted page package's URL for this request, by npm name, without the base path: `/help`, `/acme/help`, or `/`
    * for a package mounted at the root. Null when the request has no value for one of the prefix's parameters. Left out
@@ -151,6 +153,12 @@ export type PagePayload = {
 
 /** The `<Image>` optimizer: its path and the widths it serves (Netjes:Images). */
 export type ImageConfigInfo = { path: string; widths: number[]; qualities?: number[]; basePath?: string };
+
+/** A link to one of the app's icon files: `rel` is `icon` or `apple-touch-icon`. */
+export type HeadIcon = { rel: string; href: string; type?: string; sizes?: string };
+
+/** The links to the app's metadata files (favicon.ico, icon*, apple-icon*, the web app manifest), under the base path. */
+export type DocumentHead = { icons: HeadIcon[]; manifest?: string };
 
 export type DocumentInfo = {
   lang: string;
@@ -169,6 +177,10 @@ export type DocumentInfo = {
    * it instead of hydrating.
    */
   clientRender?: boolean;
+  /** The links to the app's metadata files, which the document writes in its head. */
+  head?: DocumentHead;
+  /** The server's `NetjesOptions.SiteUrl`: the metadata base relative metadata URLs resolve against. */
+  siteUrl?: string;
 };
 
 export type InitialPayload = PagePayload & { document: DocumentInfo };
@@ -371,6 +383,14 @@ function pagePayload(json: Json): PagePayload {
   if (json.renderedAt !== undefined && json.renderedAt !== null) payload.renderedAt = number(json.renderedAt, 'renderedAt');
   if (json.basePath !== undefined && json.basePath !== null) payload.basePath = string(json.basePath, 'basePath');
   if (json.locale !== undefined && json.locale !== null) payload.locale = string(json.locale, 'locale');
+  if (json.localeAlternates !== undefined && json.localeAlternates !== null) {
+    payload.localeAlternates = Object.fromEntries(
+      Object.entries(object(json.localeAlternates, 'localeAlternates')).map(([locale, path]) => {
+        const field = `localeAlternates.${locale}`;
+        return [languageTag(locale, field), appPath(path, field)];
+      }),
+    );
+  }
   if (json.mounts !== undefined && json.mounts !== null) payload.mounts = mounts(json.mounts);
   if (json.draftMode !== undefined && json.draftMode !== null) {
     if (typeof json.draftMode !== 'boolean') fail('draftMode must be a boolean');
@@ -385,11 +405,10 @@ export function isDotSegment(segment: string): boolean {
 }
 
 /**
- * A mount's URL as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
- * backslash, whitespace or control character. The mounted components put it in front of their hrefs.
+ * A path relative to the app root as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
+ * backslash, whitespace or control character.
  */
-function mountUrl(value: unknown, what: string): string | null {
-  if (value === null) return null;
+function appPath(value: unknown, what: string): string {
   const url = string(value, what);
   if (url === '/') return url;
   const [first, ...segments] = url.split('/');
@@ -400,7 +419,7 @@ function mountUrl(value: unknown, what: string): string | null {
 
 function mounts(value: unknown): Record<string, string | null> {
   const result: Record<string, string | null> = {};
-  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = mountUrl(url, `mounts.${name}`);
+  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = url === null ? null : appPath(url, `mounts.${name}`);
   return result;
 }
 
@@ -463,6 +482,23 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   if (document.publicConfig !== undefined && document.publicConfig !== null) {
     info.publicConfig = object(document.publicConfig, 'document.publicConfig');
   }
+  if (document.head !== undefined && document.head !== null) {
+    const head = object(document.head, 'document.head');
+    if (!Array.isArray(head.icons)) fail('document.head.icons must be an array');
+    info.head = {
+      icons: head.icons.map((value, i) => {
+        const icon = object(value, `document.head.icons[${i}]`);
+        return {
+          rel: string(icon.rel, `document.head.icons[${i}].rel`),
+          href: string(icon.href, `document.head.icons[${i}].href`),
+          ...(icon.type !== undefined && icon.type !== null ? { type: string(icon.type, `document.head.icons[${i}].type`) } : {}),
+          ...(icon.sizes !== undefined && icon.sizes !== null ? { sizes: string(icon.sizes, `document.head.icons[${i}].sizes`) } : {}),
+        };
+      }),
+      ...(head.manifest !== undefined && head.manifest !== null ? { manifest: string(head.manifest, 'document.head.manifest') } : {}),
+    };
+  }
+  if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
   if (document.clientRender !== undefined && document.clientRender !== null) {
     if (typeof document.clientRender !== 'boolean') fail('document.clientRender must be a boolean');
     if (document.clientRender) info.clientRender = true;

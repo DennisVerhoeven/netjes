@@ -48,22 +48,31 @@ netjes generate: unknown option '--chek'; did you mean '--check'?
 ## netjes new
 
 ```text
-netjes new <dir> [--name <Name>] [--packages] [--skip-install]
+netjes new <dir> [--name <Name>] [--packages] [--package-manager npm|pnpm] [--compose] [--skip-install]
 ```
 
-Creates an app in `<dir>`, runs `npm install` in it, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](../guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](../guides/testing.md#the-suite-of-a-new-app)). `npm install` brings Playwright's package and no browser; `npx playwright install chromium` fetches that once.
+Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](../guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](../guides/testing.md#the-suite-of-a-new-app)). Fetch Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
 
 | Argument or option | What it does | Default |
 |---|---|---|
 | `<dir>` | The folder to create the app in. It must not exist yet, or be empty. | asked for in a terminal; required otherwise |
 | `--name <Name>` | The .NET project name and root namespace. | the folder name in PascalCase: `my-shop` gives `MyShop` |
 | `--packages` | Use the Netjes NuGet and npm packages even when netjes runs from a Netjes checkout. | off; outside a checkout the packages are used anyway |
-| `--skip-install` | Do not run `npm install` in the new app. | off |
+| `--package-manager npm\|pnpm` | Choose the package manager for installation and the generated Docker setup. | pnpm when detected, otherwise npm |
+| `--compose` | Include the Compose files and a Docker development stage for a standalone pnpm app. npm apps already include them. | off for pnpm |
+| `--skip-install` | Write the app and print its install command for you to run. | off |
 
 ```bash
 npx netjes new my-shop
 npx netjes new my-shop --name Shop --skip-install
+pnpm dlx netjes new apps/my-shop
 ```
+
+`netjes new` selects pnpm when launched by pnpm or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. Use `--package-manager npm` or `--package-manager pnpm` to choose explicitly. With pnpm, the next steps are `pnpm dev` and `pnpm run build`.
+
+For a standalone pnpm app, run `docker build .` from the app folder to build the production image. Pass `--compose` when creating the app to also get the three Compose files and a `dev` stage. Start the development stack with `docker compose up` or develop on the host with `pnpm dev`. See [pnpm images](../guides/deployment.md#pnpm-images).
+
+In a pnpm workspace the CLI rejects `--compose` and warns if the new folder is outside the `packages` globs. Add the folder to those globs and run `pnpm install` to include it in the workspace lockfile. The scaffold writes `Dockerfile` and `Dockerfile.dockerignore` in the app and appends any root `.dockerignore` rules to the generated ignore file. From the workspace root, build with `docker build -f apps/my-shop/Dockerfile .`, using the app's actual path.
 
 Names. The project gets three names: a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. From the folder name `my-shop` they are `MyShop`, `my-shop` and `My Shop`; a name that starts with a digit gets `App` in front (`1shop` gives `App1shop`), and accents are dropped (`Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`). `--name` is used as given for the .NET name, and must be letters and digits starting with a letter; the npm name and the title are made from it (`--name MyShop` gives `my-shop` and `My Shop`). netjes refuses, before it writes anything:
 
@@ -77,7 +86,9 @@ How the app references Netjes. From the published package, the `.csproj` gets `<
 
 Without `<dir>`, netjes asks for the folder when stdin and stdout are a terminal, and fails as a usage error otherwise, so scripts and CI never hang on a prompt. An empty answer or Ctrl+D at the prompt is a usage error too; Ctrl+C stops netjes with exit code 130, before it writes anything.
 
-When `npm install` fails, the app stays where it is: netjes says so on stderr and exits with npm's exit code. Fix what npm reported, then run `npm install` in the app.
+When installation fails, netjes prints where the app is and returns the package manager's exit code. Fix the error and run `npm install` or `pnpm install` in the app.
+
+Why it follows the package manager: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
 
 ## netjes dev
 
@@ -237,13 +248,13 @@ netjes info
 Checks the tools and the project, one line each: `✓` for what is in order, `!` for a warning, `✗` for a problem. Every `!` and `✗` line is followed by an indented line that says how to fix it. It exits 1 when there is a `✗`, and 0 otherwise. When the app depends on [page packages](csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config names them with their versions (`✓ page packages: @acme/help-center 1.2.0`), and a line follows for each problem with one; without them there is no such line.
 
 ```text
-netjes 0.0.5 in /home/me/my-shop
+netjes 0.0.6 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.403 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.5, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.5, the version of the npm package
+✓ npm packages: netjes 0.0.6, vite 8.3.5, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.6, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages

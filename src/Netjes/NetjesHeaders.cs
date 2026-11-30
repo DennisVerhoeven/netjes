@@ -40,4 +40,25 @@ public static class NetjesHeaders
     /// loads the URL as a document, so the endpoint runs once.
     /// </summary>
     public const string Redirected = "X-Netjes-Redirected";
+
+    /// <summary>
+    /// <c>1</c> on a successful page response (a document or a client payload) of an endpoint marked
+    /// <c>AvailableOffline()</c>: a service worker may store it. Never on a draft, a form post's response, a page the
+    /// browser renders because no sidecar was ready, an error or not-found page, a redirect, or a response whose visitor
+    /// has the scope <c>unknown</c> (<see cref="OfflineScope"/>).
+    /// </summary>
+    public const string Offline = "X-Netjes-Offline";
+
+    /// <summary>
+    /// Whose pages a service worker may keep, on every page the renderer writes (documents and payloads, not-found and
+    /// error pages, fresh or from the output cache) while any endpoint is marked <c>AvailableOffline()</c>: <c>anon</c>
+    /// for a visitor who is not signed in; for one who is, 22 characters derived from the application's name and the
+    /// user's identifier (each identity's <c>ClaimTypes.NameIdentifier</c>, else its <c>sub</c>), the same on every
+    /// request and every instance, and never the identifier itself; <c>unknown</c> for a signed-in visitor without such
+    /// an identifier, or whose identities disagree on it. A worker drops every page it stored when the scope changes.
+    /// Set as the response starts, from the request's final user, so a page from the output cache carries the current
+    /// visitor's. Never on a redirect, the client router's hand-off, a static file or another endpoint's answer; a page
+    /// that starts before authentication ran carries neither this header nor <see cref="Offline"/>.
+    /// </summary>
+    public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
