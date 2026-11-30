@@ -8,6 +8,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Matching;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -655,23 +658,86 @@ public class UnprefixedDefaultLocaleTests
         Assert.Equal("app/[lang]/reports/page.tsx", (string?)(await JsonOf(followed))["page"]);
     }
 
-    [Fact]
-    public async Task AShortCircuitEndpoint_IsNeverRunToAskWhereAPathGoes()
+    public static TheoryData<string, Func<WebApplication, Delegate, IEndpointConventionBuilder>, string> ShortCircuitEndpointsAtTheUrlWithoutTheLocale => new()
+    {
+        { "for GET", (a, handler) => a.MapGet("/reports", handler), "GET" },
+        { "for any method", (a, handler) => a.Map("/reports", handler), "GET" },
+        { "for GET, sent in lowercase", (a, handler) => a.MapGet("/reports", handler), "get" },
+        { "for a method listed in lowercase", (a, handler) => a.MapMethods("/reports", ["get"], handler), "GET" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ShortCircuitEndpointsAtTheUrlWithoutTheLocale))]
+    public async Task AShortCircuitEndpoint_IsNeverRunToAskWhereAPathGoes(
+        string name, Func<WebApplication, Delegate, IEndpointConventionBuilder> map, string method)
     {
         // Routing runs a short-circuit endpoint itself: asking routing about /reports would run it.
         var runs = 0;
+        Func<HttpContext, IResult> handler = http =>
+        {
+            runs++;
+            return Handled(http);
+        };
+        await using var app = await StartAsync(files: ["app/[lang]/reports/page.tsx"], map: a => map(a, handler).ShortCircuit());
+
+        var prefixed = await SendAsync(app, "/en/reports", data: true, method: new HttpMethod(method));
+        var asked = runs;
+        await SendAsync(app, "/reports", method: new HttpMethod(method));
+
+        Assert.True(asked == 0, $"{name}: run {asked} times to ask where /reports goes");
+        Assert.True(runs == 1, $"{name}: a GET /reports did not reach it");
+        Assert.Equal("app/[lang]/reports/page.tsx", (string?)(await JsonOf(prefixed))["page"]);
+    }
+
+    [Fact]
+    public async Task AShortCircuitEndpointAtAnEncodedLiteral_IsNeverRunToAskWhereAPathGoes()
+    {
+        // /en/x%2541 is the slug x%41, and the URL without the locale is /x%41, the endpoint's literal: not /xA.
+        var runs = 0;
         await using var app = await StartAsync(
-            files: ["app/[lang]/reports/page.tsx"],
-            map: a => a.MapGet("/reports", (HttpContext http) =>
+            files: ["app/[lang]/[slug]/page.tsx"],
+            map: a => a.MapGet("/x%41", (HttpContext http) =>
             {
                 runs++;
                 return Handled(http);
             }).ShortCircuit());
 
-        var prefixed = await SendAsync(app, "/en/reports", data: true);
+        var prefixed = await JsonOf(await SendAsync(app, "/en/x%2541", data: true));
+        var asked = runs;
+        await SendAsync(app, "/x%2541");
 
-        Assert.Equal(0, runs);
-        Assert.Equal("app/[lang]/reports/page.tsx", (string?)(await JsonOf(prefixed))["page"]);
+        Assert.Equal(0, asked);
+        Assert.Equal(1, runs);
+        Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)prefixed["page"]);
+    }
+
+    [Fact]
+    public async Task AShortCircuitEndpointThatTakesPreflights_IsNeverRunToAskWhereAPreflightGoes()
+    {
+        // Routing gives a CORS preflight for GET to an endpoint for GET that takes preflights, whatever the method it lists.
+        var runs = 0;
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            map: a => a.Map("/en/reports", (HttpContext http) =>
+            {
+                runs++;
+                return Handled(http);
+            }).WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: true)).ShortCircuit());
+
+        await app.Client.SendAsync(Preflight("/reports"), Ct);
+        var asked = runs;
+        await app.Client.SendAsync(Preflight("/en/reports"), Ct);
+
+        Assert.Equal(0, asked);
+        Assert.Equal(1, runs);
+    }
+
+    private static HttpRequestMessage Preflight(string url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Options, url);
+        request.Headers.Add("Origin", "https://app.example");
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        return request;
     }
 
     [Fact]
@@ -712,6 +778,96 @@ public class UnprefixedDefaultLocaleTests
 
         Assert.Equal("page", (string?)(await JsonOf(dutch))["kind"]);
         Assert.Equal("en", (string?)(await JsonOf(await SendAsync(app, "/reports", acceptLanguage: "nl", data: true)))["locale"]);
+    }
+
+    [Fact]
+    public async Task AVisitorOfAnotherLocale_GetsTheDefaultLocalesPage_WhereThatLocalesUrlIsAnotherPages()
+    {
+        // The app's routing policy gives /nl/reports to the slug page: a Dutch visitor of /reports is not sent there.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
+            redirect: true,
+            services: WithoutTheReportsPageWhere(path => path.StartsWith("/nl/", StringComparison.Ordinal)));
+
+        var dutch = await JsonOf(await SendAsync(app, "/reports", acceptLanguage: "nl", data: true));
+        var there = await JsonOf(await SendAsync(app, "/nl/reports", data: true));
+
+        Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)there["page"]);
+        Assert.Equal("page", (string?)dutch["kind"]);
+        Assert.Equal("app/[lang]/reports/page.tsx", (string?)dutch["page"]);
+        Assert.Equal("en", (string?)dutch["locale"]);
+    }
+
+    [Fact]
+    public async Task ThePermanentRedirect_IsNotSent_WhereTheUrlWithoutThePrefixIsAnotherPages()
+    {
+        // The app's routing policy gives /en/reports, spelled so, to the slug page, and /EN/reports to the reports page.
+        // /reports is routed as /en/reports, so it is the slug page: /EN/reports keeps its prefix.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
+            services: WithoutTheReportsPageWhere(path => path.StartsWith("/en/", StringComparison.Ordinal)));
+
+        var prefixed = await JsonOf(await SendAsync(app, "/EN/reports", data: true));
+        var unprefixed = await JsonOf(await SendAsync(app, "/reports", data: true));
+
+        Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)unprefixed["page"]);
+        Assert.Equal("page", (string?)prefixed["kind"]);
+        Assert.Equal("app/[lang]/reports/page.tsx", (string?)prefixed["page"]);
+    }
+
+    [Fact]
+    public async Task TwoEndpointsTiedForThePathWithTheLocale_LeaveTheUrlWithoutItToTheNotFound()
+    {
+        // Routing cannot choose between them for /en/reports: /reports is given to neither.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/page.tsx"],
+            map: a =>
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    a.MapGet("/en/reports", (HttpContext http) => Handled(http));
+                }
+            });
+
+        var response = await SendAsync(app, "/reports");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnErrorWhileRoutingIsAsked_IsTheAnswer_WhateverItsName()
+    {
+        // Only routing's own tie counts as no answer: an error of the app's, one of the same name included, fails the
+        // URL without the locale as it fails the URL with it.
+        await using var app = await StartAsync(
+            files: ["app/[lang]/reports/page.tsx"],
+            services: Policy((http, _) =>
+            {
+                if (http.Request.Path == "/en/reports")
+                {
+                    throw new AmbiguousMatchException();
+                }
+            }));
+
+        var unprefixed = await SendAsync(app, "/reports");
+        var prefixed = await SendAsync(app, "/en/reports");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, prefixed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, unprefixed.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/photo/a%2541", "a%41")]
+    [InlineData("/photo/a%252Fb", "a%2Fb")]
+    public async Task InterceptParams_AtTheUrlWithoutALocale_AreDecodedOnce(string url, string id)
+    {
+        await using var app = await StartAsync(
+            files: ["app/[lang]/layout.tsx", "app/[lang]/page.tsx", "app/[lang]/photo/[id]/page.tsx", "app/[lang]/@modal/(.)photo/[photoId]/page.tsx"]);
+
+        var payload = await JsonOf(await SendAsync(app, url, data: true));
+
+        Assert.Equal(id, (string?)payload["params"]!["id"]);
+        Assert.Equal(id, (string?)payload["intercepts"]![0]!["params"]!["photoId"]);
     }
 
     [Fact]
@@ -866,6 +1022,44 @@ public class UnprefixedDefaultLocaleTests
         Assert.DoesNotContain(app.Logs, l => l.Category == "Netjes.Routing.RouteDiagnostics" && l.Level == LogLevel.Warning);
         Assert.Equal("app/page.tsx", (string?)(await JsonOf(await SendAsync(app, "/", data: true)))["page"]);
     }
+
+    /// <summary>An app's own routing policy, which routing asks on every request.</summary>
+    private sealed class AppPolicy(Action<HttpContext, CandidateSet> apply) : MatcherPolicy, IEndpointSelectorPolicy
+    {
+        public override int Order => 0;
+
+        public bool AppliesToEndpoints(IReadOnlyList<Endpoint> endpoints) => true;
+
+        public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
+        {
+            apply(httpContext, candidates);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static Action<IServiceCollection> Policy(Action<HttpContext, CandidateSet> apply) =>
+        s => s.AddSingleton<MatcherPolicy>(new AppPolicy(apply));
+
+    /// <summary>A policy that takes the endpoints of a route with the literal <c>reports</c> out of routing's choice on the paths it picks.</summary>
+    private static Action<IServiceCollection> WithoutTheReportsPageWhere(Func<string, bool> when) => Policy((http, candidates) =>
+    {
+        if (!when(http.Request.Path.Value ?? ""))
+        {
+            return;
+        }
+
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (candidates[i].Endpoint is RouteEndpoint route
+                && route.RoutePattern.PathSegments.Any(s => s.Parts is [RoutePatternLiteralPart { Content: "reports" }]))
+            {
+                candidates.SetValidity(i, false);
+            }
+        }
+    });
+
+    /// <summary>An app's own exception, named as routing's tie is.</summary>
+    private sealed class AmbiguousMatchException : Exception;
 
     /// <summary>Signs in the user the header names; its challenge is the app's sign-in redirect.</summary>
     private sealed class SignInHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
