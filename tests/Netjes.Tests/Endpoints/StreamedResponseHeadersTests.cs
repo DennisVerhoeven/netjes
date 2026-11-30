@@ -102,6 +102,10 @@ public class StreamedResponseHeadersTests
     [Theory]
     [InlineData("private, max-age=0", "private, max-age=0, no-transform")]
     [InlineData("no-cache, No-Transform", "no-cache, No-Transform")]
+    // A quoted field name is part of its directive, not a directive of its own.
+    [InlineData("private=\"Content-Type,no-transform,ETag\"", "private=\"Content-Type,no-transform,ETag\", no-transform")]
+    [InlineData("no-cache=\"a\\\",no-transform\"", "no-cache=\"a\\\",no-transform\", no-transform")]
+    [InlineData("max-age=0 , no-transform", "max-age=0 , no-transform")]
     public async Task EventStream_KeepsTheAppsOwnHeaders(string cacheControl, string expected)
     {
         await using var app = await TestApp.StartAsync(

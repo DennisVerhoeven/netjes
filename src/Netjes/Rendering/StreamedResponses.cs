@@ -60,9 +60,45 @@ internal static class StreamedResponses
             return "no-cache, no-transform";
         }
 
-        var directives = cacheControl.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return directives.Any(d => d.Equals("no-transform", StringComparison.OrdinalIgnoreCase))
+        return DirectiveNames(cacheControl).Any(name => name.Equals("no-transform", StringComparison.OrdinalIgnoreCase))
             ? cacheControl
             : cacheControl + ", no-transform";
+    }
+
+    /// <summary>
+    /// The name of each directive of a <c>Cache-Control</c> value. A comma inside a quoted value (<c>private="a,b"</c>,
+    /// with <c>\"</c> escapes) belongs to that value, not between two directives.
+    /// </summary>
+    private static List<string> DirectiveNames(string cacheControl)
+    {
+        var names = new List<string>();
+        var start = 0;
+        var quoted = false;
+        for (var i = 0; i < cacheControl.Length; i++)
+        {
+            var c = cacheControl[i];
+            if (quoted && c == '\\')
+            {
+                i++;
+            }
+            else if (c == '"')
+            {
+                quoted = !quoted;
+            }
+            else if (c == ',' && !quoted)
+            {
+                names.Add(DirectiveName(cacheControl[start..i]));
+                start = i + 1;
+            }
+        }
+
+        names.Add(DirectiveName(cacheControl[Math.Min(start, cacheControl.Length)..]));
+        return names;
+    }
+
+    private static string DirectiveName(string directive)
+    {
+        var equals = directive.IndexOf('=', StringComparison.Ordinal);
+        return (equals < 0 ? directive : directive[..equals]).Trim();
     }
 }
