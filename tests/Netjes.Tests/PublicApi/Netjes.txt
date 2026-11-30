@@ -120,6 +120,7 @@ public sealed class Netjes.NetjesOptions
   public Type? SharedPropsType { get; }
   public int SidecarProcesses { get; set; }
   public string? SidecarScript { get; set; }
+  public Uri? SiteUrl { get; set; }
   public TimeSpan StartupTimeout { get; set; }
   public bool StreamDocuments { get; set; }
   public TimeSpan StreamTimeout { get; set; }
@@ -246,7 +247,9 @@ public sealed class Netjes.ServerActionResult<TResult> : Microsoft.AspNetCore.Ht
   public static implicit operator Netjes.ServerActionResult<TResult>(Netjes.ServerActionResult result)
 public static class Netjes.SitemapEndpointRouteBuilderExtensions
   public static TBuilder ExcludeFromSitemap<TBuilder>(this TBuilder builder) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
+  public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapRobotsTxt(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, System.Collections.Generic.IReadOnlyList<string>? disallow = null)
   public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapRobotsTxt(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, Uri siteUrl, System.Collections.Generic.IReadOnlyList<string>? disallow = null)
+  public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapSitemap(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, TimeSpan? cacheFor = null)
   public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapSitemap(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, Uri siteUrl, TimeSpan? cacheFor = null)
 public sealed class Netjes.SsrRenderException : Exception
   public SsrRenderException(string message, string? jsStack, Exception? inner = null)
