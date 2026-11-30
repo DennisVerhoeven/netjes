@@ -6,9 +6,8 @@ import { withBasePath } from './router.tsx';
 
 declare const __NETJES_DEV__: boolean;
 
-const CLEAR_TIMEOUT_MS = 5_000;
 const KEEP_TIMEOUT_MS = 30_000;
-type OfflineMessage = { type: 'netjes:keep'; urls: string[] } | { type: 'netjes:clear' };
+type OfflineMessage = { type: 'netjes:keep'; urls: string[] };
 
 function basePath(): string {
   const json = document.getElementById(DATA_ELEMENT_ID)?.textContent;
@@ -51,71 +50,13 @@ async function send(worker: ServiceWorker | null, message: OfflineMessage, timeo
       channel.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
         if (typeof data !== 'object' || data === null || !('type' in data)) return;
         if (data.type === 'netjes:failed') reject(new Error('netjes: the service worker could not complete the offline request'));
-        if (data.type === 'netjes:done' && 'generation' in data && Number.isSafeInteger(data.generation)) resolve();
+        if (data.type === 'netjes:done') resolve();
       };
       worker.postMessage(message, [channel.port2]);
     });
   } finally {
     clearTimeout(timeout);
     channel.port1.close();
-  }
-}
-
-/** Match the worker's reader, which accepts older entries and does not read the cache list. */
-function isOfflineState(value: unknown): value is { scope: string | null; generation: number; caches?: unknown } {
-  if (typeof value !== 'object' || value === null) return false;
-  const { scope, generation, changedAt, dropping } = value as {
-    scope?: unknown; generation?: unknown; changedAt?: unknown; dropping?: unknown;
-  };
-  return (
-    (scope === null || typeof scope === 'string') &&
-    typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0 &&
-    (changedAt === undefined || (typeof changedAt === 'number' && Number.isFinite(changedAt))) &&
-    (dropping === undefined || typeof dropping === 'boolean')
-  );
-}
-
-function nextGeneration(current: number): number {
-  const words = new Uint32Array(2);
-  for (;;) {
-    crypto.getRandomValues(words);
-    const generation = ((words[0] ?? 0) & 0x1fffff) * 2 ** 32 + (words[1] ?? 0);
-    if (generation !== current && generation !== 0) return generation;
-  }
-}
-
-async function clearCaches(registration: ServiceWorkerRegistration): Promise<void> {
-  const key = new URL('__netjes-offline-state', registration.scope).href;
-  for (const name of await caches.keys()) {
-    if (!name.endsWith(':state')) continue;
-    const clear = async () => {
-      const state = await caches.open(name);
-      const stored = await state.match(key);
-      if (!stored) return;
-
-      const current: unknown = await stored.json();
-      if (!isOfflineState(current)) throw new Error('netjes: the offline cache state is invalid');
-      const prefix = name.slice(0, -':state'.length);
-      const pages = Array.isArray(current.caches) && current.caches.every((cache) => typeof cache === 'string')
-        ? current.caches
-        : [`${prefix}:documents`, `${prefix}:payloads`];
-      const next = {
-        scope: current.scope,
-        generation: nextGeneration(current.generation),
-        caches: pages,
-        changedAt: Date.now(),
-        dropping: true,
-      };
-      // The worker can finish a clear whose deletes fail after this write.
-      await state.put(key, Response.json(next));
-      for (const pageCache of pages) await caches.delete(pageCache);
-      await state.put(key, Response.json({ ...next, dropping: false }));
-    };
-    if (navigator.locks) {
-      await navigator.locks.request(name, clear);
-    } else {
-      await clear();
-    }
   }
 }
 
@@ -134,15 +75,18 @@ export async function keepOffline(href: Href | readonly Href[]): Promise<void> {
   await send(registration.active, { type: 'netjes:keep', urls }, KEEP_TIMEOUT_MS);
 }
 
-/** Clears this app's stored pages. Await this before signing a visitor out. */
+/**
+ * Deletes this app's stored pages: every cache whose name starts with the worker's page prefix for the app's base path,
+ * listed again until none is left. It needs no worker and sends no message. Sign the visitor out first, then await it.
+ */
 export async function clearOffline(): Promise<void> {
-  const workers = serviceWorkers();
-  if (!workers) return;
-  const registration = await registrationFor(workers, basePath());
-  if (!registration) return;
-  try {
-    await send(registration.active, { type: 'netjes:clear' }, CLEAR_TIMEOUT_MS);
-  } catch {
-    await clearCaches(registration);
+  if (typeof caches === 'undefined') return;
+  // The worker names a visitor's cache `netjes-offline:<registration scope>:pages:<scope>:<id>`, registered at the base path.
+  const prefix = `netjes-offline:${new URL(`${basePath()}/`, window.location.href).href}:pages:`;
+  // A worker can open a cache after a listing; it opens at most one per page response, so this ends.
+  for (;;) {
+    const names = (await caches.keys()).filter((name) => name.startsWith(prefix));
+    if (names.length === 0) return;
+    await Promise.all(names.map((name) => caches.delete(name)));
   }
 }

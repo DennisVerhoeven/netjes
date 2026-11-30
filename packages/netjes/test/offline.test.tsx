@@ -5,21 +5,22 @@ import * as netjes from '../src/index.ts';
 import { DATA_ELEMENT_ID } from '../src/payload.ts';
 
 const scope = 'https://example.com/docs/';
-const stateKey = 'https://example.com/docs/__netjes-offline-state';
-const stateName = 'netjes-offline:https://example.com/docs/:state';
-const documentsName = 'netjes-offline:https://example.com/docs/:documents';
-const payloadsName = 'netjes-offline:https://example.com/docs/:payloads';
-const assetsName = 'netjes-offline:https://example.com/docs/:assets';
-const shellName = 'netjes-offline:https://example.com/docs/:shell';
-const initialState = {
-  scope: 'visitor',
-  generation: 7,
-  caches: [documentsName, payloadsName],
-  changedAt: 1_767_225_600_000,
-  dropping: false,
-};
-const done = { type: 'netjes:done', generation: 8 };
+const done = { type: 'netjes:done' };
 const failed = { type: 'netjes:failed' };
+
+/** The worker's cache names, written out: an app at /docs, the app at the root of the origin, and one at /docs/v2. */
+const names = {
+  anon: 'netjes-offline:https://example.com/docs/:pages:anon:0123456789abcdef0123456789abcdef',
+  signedIn: 'netjes-offline:https://example.com/docs/:pages:Xy3_-AbCdEfGhIjKlMnOpQ:fedcba9876543210fedcba9876543210',
+  assets: 'netjes-offline:https://example.com/docs/:assets',
+  shell: 'netjes-offline:https://example.com/docs/:shell',
+  rootPages: 'netjes-offline:https://example.com/:pages:anon:0123456789abcdef0123456789abcdef',
+  rootAssets: 'netjes-offline:https://example.com/:assets',
+  rootShell: 'netjes-offline:https://example.com/:shell',
+  nestedPages: 'netjes-offline:https://example.com/docs/v2/:pages:anon:0123456789abcdef0123456789abcdef',
+  nestedAssets: 'netjes-offline:https://example.com/docs/v2/:assets',
+  other: 'app-data',
+};
 
 class TestMessageChannel {
   port1 = { onmessage: (_event: { data: unknown }) => {}, close: vi.fn() };
@@ -31,67 +32,23 @@ const postMessage = vi.fn<(_message: unknown, _ports: [ReplyPort]) => void>();
 const registration = { scope, active: { postMessage } };
 const getRegistration = vi.fn<(_scope: string) => Promise<typeof registration | undefined>>();
 const register = vi.fn(async () => registration);
+const request = vi.fn();
 
-function storage(entry: unknown = initialState) {
-  const names = new Set([documentsName, payloadsName, assetsName, shellName, 'app-data']);
-  const entries = new Map<string, Map<string, Response>>();
-  const changes: {
-    operation: 'match' | 'put' | 'delete';
-    name: string;
-    lock: string | undefined;
-    key?: string;
-    dropping?: boolean;
-  }[] = [];
-  let heldLock: string | undefined;
-  const request = vi.fn(async (name: string, callback: () => Promise<void>) => {
-    heldLock = name;
-    try {
-      await callback();
-    } finally {
-      heldLock = undefined;
-    }
-  });
-  const addState = (name: string, key: string, value: unknown) => {
-    names.add(name);
-    entries.set(name, new Map([[key, Response.json(value)]]));
+/** Cache Storage holding `existing` by name: only listing and deleting, the two calls `clearOffline()` may make. */
+function cacheStorage(existing: string[]) {
+  const held = new Set(existing);
+  const storage = {
+    keys: vi.fn(async () => [...held]),
+    delete: vi.fn(async (name: string) => held.delete(name)),
+    open: vi.fn(async () => { throw new Error('clearOffline() opened a cache'); }),
+    match: vi.fn(async () => { throw new Error('clearOffline() read a cache'); }),
   };
-  addState(stateName, stateKey, entry);
+  vi.stubGlobal('caches', storage);
+  return { held, storage };
+}
 
-  const cacheStorage = {
-    keys: vi.fn(async () => [...names]),
-    open: vi.fn(async (name: string) => {
-      names.add(name);
-      const state = entries.get(name) ?? new Map<string, Response>();
-      entries.set(name, state);
-      return {
-        match: async (key: string) => {
-          changes.push({ operation: 'match', name, lock: heldLock, key });
-          return state.get(key)?.clone();
-        },
-        put: async (key: string, response: Response) => {
-          const { dropping }: { dropping?: boolean } = await response.clone().json();
-          changes.push({ operation: 'put', name, lock: heldLock, dropping });
-          state.set(key, response);
-        },
-      };
-    }),
-    delete: vi.fn(async (name: string) => {
-      changes.push({ operation: 'delete', name, lock: heldLock });
-      return names.delete(name);
-    }),
-  };
-  vi.stubGlobal('caches', cacheStorage);
-  return {
-    addState,
-    cacheStorage,
-    changes,
-    names,
-    state: (name = stateName, key = stateKey) => entries.get(name)?.get(key)?.clone(),
-    withLocks: () => {
-      vi.stubGlobal('navigator', { serviceWorker: navigator.serviceWorker, locks: { request } });
-      return request;
-    },
-  };
+function setBasePath(basePath: string) {
+  document.getElementById(DATA_ELEMENT_ID)!.textContent = JSON.stringify({ basePath });
 }
 
 function messages() {
@@ -101,26 +58,18 @@ function messages() {
   return posted;
 }
 
-async function fallbackClear(failure: 'timeout' | 'failed' = 'failed') {
-  if (failure === 'timeout') vi.useFakeTimers();
-  const posted = messages();
-  const clearing = netjes.clearOffline();
-  const { reply } = await posted;
-  if (failure === 'timeout') await vi.runAllTimersAsync();
-  else reply(failed);
-  return clearing;
-}
-
 beforeEach(() => {
   const data = document.createElement('script');
   data.id = DATA_ELEMENT_ID;
   data.type = 'application/json';
-  data.textContent = JSON.stringify({ basePath: '/docs' });
   document.body.append(data);
+  setBasePath('/docs');
   vi.stubEnv('DEV', false);
-  vi.stubGlobal('navigator', { serviceWorker: { register, getRegistration, controller: registration.active } });
+  vi.stubGlobal('navigator', { serviceWorker: { register, getRegistration, controller: registration.active }, locks: { request } });
   vi.stubGlobal('MessageChannel', TestMessageChannel);
   getRegistration.mockResolvedValue(registration);
+  // A worker that answers every message it gets, unless a test listens with messages().
+  postMessage.mockImplementation((_message, [port]) => port.postMessage(failed));
 });
 
 afterEach(() => {
@@ -167,6 +116,16 @@ describe('offline client helpers', () => {
     expect(resolved).toHaveBeenCalledOnce();
   });
 
+  it('keepOffline() resolves on netjes:done', async () => {
+    const posted = messages();
+    const settled = vi.fn();
+    const keeping = netjes.keepOffline('/page').then(() => settled('resolved'), () => settled('rejected'));
+    const { reply } = await posted;
+    reply({ type: 'netjes:done' });
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith('resolved'), { timeout: 500 });
+    await keeping;
+  });
+
   it('resolves a query or fragment href against the current page', async () => {
     const previous = window.location.href;
     window.history.replaceState(null, '', '/docs/page?old=1');
@@ -182,166 +141,108 @@ describe('offline client helpers', () => {
     }
   });
 
-  it('clears the active worker and waits for the acknowledgement', async () => {
-    const posted = messages();
-    const resolved = vi.fn();
-    const clearing = netjes.clearOffline().then(resolved);
-    const { message, reply } = await posted;
-
-    expect(message).toEqual({ type: 'netjes:clear' });
-    expect(resolved).not.toHaveBeenCalled();
-    reply(done);
-    await clearing;
-    expect(resolved).toHaveBeenCalledOnce();
-  });
-
-  it('clears and keeps pages through an existing registration in development', async () => {
+  it('keeps pages through an existing registration in development', async () => {
     vi.stubEnv('DEV', true);
     postMessage.mockImplementation((_message, [port]) => port.postMessage(done));
-
-    await netjes.clearOffline();
-    expect(postMessage).toHaveBeenLastCalledWith({ type: 'netjes:clear' }, [expect.any(Object)]);
 
     await netjes.keepOffline('/page');
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'netjes:keep', urls: ['/docs/page'] }, [expect.any(Object)]);
   });
 
-  it('does nothing without an exact registration for the app, even when another worker controls the page', async () => {
-    const { cacheStorage } = storage();
+  it('keeps nothing without an exact registration for the app, even when another worker controls the page', async () => {
     getRegistration.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ...registration, scope: new URL('/', scope).href });
     await expect(netjes.keepOffline('/page')).resolves.toBeUndefined();
-    await expect(netjes.clearOffline()).resolves.toBeUndefined();
+    await expect(netjes.keepOffline('/page')).resolves.toBeUndefined();
     expect(postMessage).not.toHaveBeenCalled();
-    expect(cacheStorage.open).not.toHaveBeenCalled();
   });
 
-  it.each(['timeout', 'failed'] as const)('clears only the page caches without Web Locks after %s', async (failure) => {
-    const { names, state } = storage();
-
-    await fallbackClear(failure);
-
-    expect(names).toEqual(new Set([stateName, assetsName, shellName, 'app-data']));
-    await expect(state()?.json()).resolves.toEqual({
-      ...initialState, generation: expect.any(Number), changedAt: expect.any(Number),
-    });
-  });
-
-  it('clears a custom worker and the default worker for the same registration after a timeout', async () => {
-    const customStateName = 'my-app::state';
-    const customPages = ['my-app::documents', 'my-app::payloads'];
-    const customPublic = ['my-app::assets', 'my-app::shell'];
-    const customState = { ...initialState, caches: customPages };
-    const { addState, names, state, withLocks } = storage();
-    addState(customStateName, stateKey, customState);
-    for (const name of [...customPages, ...customPublic]) names.add(name);
-    const request = withLocks();
-
-    await fallbackClear('timeout');
-
-    expect.soft(request.mock.calls.map(([name]) => name)).toEqual([stateName, customStateName]);
-    expect(names).toEqual(new Set([stateName, assetsName, shellName, 'app-data', customStateName, ...customPublic]));
-    const stored = state(customStateName);
-    expect(stored?.headers.get('Content-Type')).toBe('application/json');
-    const updated = await stored?.json();
-    expect(updated).toEqual({ ...customState, generation: expect.any(Number), changedAt: expect.any(Number) });
-    expect(Number.isSafeInteger(updated.generation)).toBe(true);
-    expect(updated.generation).toBeGreaterThan(0);
-    expect(updated.generation).not.toBe(customState.generation);
-    expect(updated.changedAt).toBeGreaterThan(customState.changedAt);
-  });
-
-  it('skips a state cache that has only another registration’s key', async () => {
-    const otherKey = 'https://example.com/other/__netjes-offline-state';
-    const otherPages = [documentsName, payloadsName];
-    const otherState = { ...initialState, caches: otherPages };
-    const { addState, cacheStorage, names, state } = storage();
-    addState(stateName, otherKey, otherState);
-
-    await fallbackClear();
-
-    expect(names).toEqual(new Set([stateName, assetsName, shellName, 'app-data', ...otherPages]));
-    expect(cacheStorage.delete).not.toHaveBeenCalled();
-    expect(state()).toBeUndefined();
-    await expect(state(stateName, otherKey)?.json()).resolves.toEqual(otherState);
-  });
-
-  it('reads and updates the state and deletes the published caches under the state cache lock', async () => {
-    const publishedPages = ['kept-pages:documents', 'kept-pages:payloads'];
-    const { changes, names, withLocks } = storage({ ...initialState, caches: publishedPages });
-    for (const name of publishedPages) names.add(name);
-    const request = withLocks();
-
-    await fallbackClear();
-
-    expect.soft(request.mock.calls.map(([name]) => name)).toEqual([stateName]);
-    expect(changes).toEqual([
-      { operation: 'match', name: stateName, lock: stateName, key: stateKey },
-      { operation: 'put', name: stateName, lock: stateName, dropping: true },
-      ...publishedPages.map((name) => ({ operation: 'delete', name, lock: stateName })),
-      { operation: 'put', name: stateName, lock: stateName, dropping: false },
-    ]);
-  });
-
-  it('rejects after a failed delete and leaves the state dropping for the worker to finish', async () => {
-    const { cacheStorage, changes, names, state, withLocks } = storage();
-    withLocks();
-    const error = new Error('storage unavailable');
-    const remove = cacheStorage.delete.getMockImplementation();
-    cacheStorage.delete.mockImplementationOnce(async (name) => remove?.(name) ?? false).mockRejectedValueOnce(error);
-
-    await expect(fallbackClear()).rejects.toThrow(error);
-
-    expect(names.has(documentsName)).toBe(false);
-    expect(names.has(payloadsName)).toBe(true);
-    expect(changes.filter(({ operation }) => operation === 'put')).toEqual([
-      { operation: 'put', name: stateName, lock: stateName, dropping: true },
-    ]);
-    await expect(state()?.json()).resolves.toMatchObject({ scope: 'visitor', caches: initialState.caches, dropping: true });
-  });
-
-  it.each([{ caches: undefined }, { caches: ['wrong:documents', 42] }])('uses the prefix for a worker entry with cache list $caches', async ({ caches }) => {
-    const { cacheStorage, state } = storage({ scope: null, generation: 7, caches });
-
-    await fallbackClear();
-
-    expect(cacheStorage.delete.mock.calls).toEqual([[documentsName], [payloadsName]]);
-    await expect(state()?.json()).resolves.toMatchObject({ scope: null, caches: initialState.caches, dropping: false });
-  });
-
-  it.each([{ changedAt: null }, { dropping: 'true' }])('rejects the invalid state %j before deleting pages', async (invalid) => {
-    const { cacheStorage, changes } = storage({ ...initialState, ...invalid });
-
-    await expect(fallbackClear()).rejects.toThrow('netjes: the offline cache state is invalid');
-    expect(cacheStorage.delete).not.toHaveBeenCalled();
-    expect(changes.filter(({ operation }) => operation !== 'match')).toEqual([]);
-  });
-
-  it('redraws zero and the current generation to invalidate a pending worker write', async () => {
-    const { state } = storage();
-    const getRandomValues = vi.fn((words: Uint32Array) => {
-      words.set([0xffe00001, 3]);
-      return words;
-    }).mockImplementationOnce((words) => words).mockImplementationOnce((words) => {
-      words.set([0, initialState.generation]);
-      return words;
-    });
-    vi.stubGlobal('crypto', { getRandomValues });
-
-    await fallbackClear();
-
-    await expect(state()?.json()).resolves.toMatchObject({ generation: 4_294_967_299 });
-    expect(getRandomValues).toHaveBeenCalledTimes(3);
-  });
-
-  it.each(['timeout', 'failed'])('rejects a keep request after %s without clearing any caches', async (failure) => {
+  it.each(['timeout', 'failed'])('rejects a keep request after %s', async (failure) => {
     vi.useFakeTimers();
-    const { cacheStorage } = storage();
     const posted = messages();
     const keeping = expect(netjes.keepOffline('/page')).rejects.toThrow(/netjes:/);
     const { reply } = await posted;
     if (failure === 'timeout') await vi.runAllTimersAsync();
     else reply(failed);
     await keeping;
-    expect(cacheStorage.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('clearOffline', () => {
+  it('clearOffline() deletes every page cache of the app and resolves', async () => {
+    const { held, storage } = cacheStorage([names.anon, names.signedIn, names.assets, names.shell]);
+
+    await expect(netjes.clearOffline()).resolves.toBeUndefined();
+
+    expect(storage.delete.mock.calls.map(([name]) => name).sort()).toEqual([names.anon, names.signedIn].sort());
+    expect([...held]).toEqual([names.assets, names.shell]);
+  });
+
+  it.each([
+    ['/docs', [names.anon], [names.assets, names.shell, names.rootPages, names.rootAssets, names.rootShell, names.nestedPages, names.nestedAssets, names.other]],
+    ['', [names.rootPages], [names.anon, names.assets, names.shell, names.rootAssets, names.rootShell, names.nestedPages, names.nestedAssets, names.other]],
+    ['/docs/v2', [names.nestedPages], [names.anon, names.assets, names.shell, names.rootPages, names.rootAssets, names.rootShell, names.nestedAssets, names.other]],
+  ])("keeps the app's assets and shell, another app's caches on the origin, and a nested base path's (base path '%s')", async (basePath, deleted, kept) => {
+    setBasePath(basePath);
+    const { held, storage } = cacheStorage([...deleted, ...kept]);
+
+    await netjes.clearOffline();
+
+    expect(storage.delete.mock.calls.map(([name]) => name)).toEqual(deleted);
+    expect([...held]).toEqual(kept);
+  });
+
+  it('lists again after deleting, and deletes a cache that appeared meanwhile', async () => {
+    const { held, storage } = cacheStorage([names.anon, names.assets]);
+    const remove = storage.delete.getMockImplementation()!;
+    // A worker opens the next visitor's cache between the first listing and its delete.
+    storage.delete.mockImplementationOnce(async (name) => {
+      held.add(names.signedIn);
+      return remove(name);
+    });
+
+    await netjes.clearOffline();
+
+    expect(storage.delete.mock.calls.map(([name]) => name)).toEqual([names.anon, names.signedIn]);
+    expect(storage.keys).toHaveBeenCalledTimes(3);
+    expect([...held]).toEqual([names.assets]);
+  });
+
+  it('resolves at once without Cache Storage, and rejects when a delete throws', async () => {
+    vi.stubGlobal('caches', undefined);
+    await expect(netjes.clearOffline()).resolves.toBeUndefined();
+
+    const { held, storage } = cacheStorage([names.anon]);
+    const error = new DOMException('storage unavailable', 'UnknownError');
+    storage.delete.mockRejectedValueOnce(error);
+    await expect(netjes.clearOffline()).rejects.toBe(error);
+    expect(held.has(names.anon)).toBe(true);
+
+    storage.keys.mockRejectedValueOnce(error);
+    await expect(netjes.clearOffline()).rejects.toBe(error);
+  });
+
+  it('needs no worker, no registration and no Web Locks, also in development', async () => {
+    vi.stubEnv('DEV', true);
+    vi.stubGlobal('navigator', {});
+    const { held } = cacheStorage([names.anon, names.shell]);
+    await netjes.clearOffline();
+    expect([...held]).toEqual([names.shell]);
+
+    vi.stubGlobal('navigator', { serviceWorker: { register, getRegistration } });
+    getRegistration.mockResolvedValue(undefined);
+    held.add(names.signedIn);
+    await netjes.clearOffline();
+    expect([...held]).toEqual([names.shell]);
+  });
+
+  it('posts no message to the worker', async () => {
+    const { held } = cacheStorage([names.anon]);
+
+    await netjes.clearOffline();
+
+    expect(held.size).toBe(0);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(getRegistration).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
   });
 });
