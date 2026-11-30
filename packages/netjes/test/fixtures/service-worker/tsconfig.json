@@ -1,0 +1,19 @@
+{
+  // An app's own service worker, type-checked as an app would: the WebWorker library and the browser's own event types,
+  // which have to fit what offlinePages() takes. `npm run typecheck` checks it.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "WebWorker"],
+    "types": [],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["sw.ts"]
+}

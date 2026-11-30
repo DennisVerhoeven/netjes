@@ -40,12 +40,20 @@ describe('the npm manifest', () => {
     const { './vite': plugin, './sidecar': sidecar, ...modules } = manifest.exports as Record<string, unknown>;
     expect(plugin).toEqual({ types: './vite/plugin.d.ts', default: './vite/plugin.mjs' });
     expect(sidecar).toBe('./sidecar/server.mjs');
-    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
+    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './service-worker', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
     for (const [entry, target] of Object.entries(modules)) {
       const file = /^\.\/dist\/([\w-]+)\.js$/.exec((target as { default?: string }).default ?? '')?.[1];
       expect(file, entry).toBeDefined();
       expect(target, entry).toEqual({ types: `./dist/${file}.d.ts`, default: `./dist/${file}.js` });
     }
+  });
+
+  it('keeps netjes/service-worker on its own: it imports nothing, and the main entry does not import it', async () => {
+    const worker = await readFile(fileURLToPath(new URL('../src/service-worker.ts', import.meta.url)), 'utf8');
+    expect(worker).not.toMatch(/^\s*(import|export)\b[^\n]*\bfrom\s/m);
+    expect(worker).not.toMatch(/\bimport\s*\(/);
+    const index = await readFile(fileURLToPath(new URL('../src/index.ts', import.meta.url)), 'utf8');
+    expect(index).not.toContain('service-worker');
   });
 
   describe('the packed tarball', () => {
