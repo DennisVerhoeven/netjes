@@ -252,6 +252,8 @@ The plugin adds Tailwind `@source` entries for listed page packages. If another 
 
 Setting `server.fs.allow` in the app's Vite config replaces the default workspace-root entry. Netjes adds its own real path and the real paths of the listed page packages to your list. Include the app root and any other workspace source directories Vite needs to serve.
 
+Why the app's own Vite and Tailwind run the dev server, and a package extends Netjes's flags by package name: [ADR 0077](../decisions/0077-the-app-supplies-vite-and-tailwind.md).
+
 ### Pages and links
 
 A package's pages read their props through its own generated file, and link with the components it exports, which put the mount in front of every href:

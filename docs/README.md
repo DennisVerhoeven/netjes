@@ -13,7 +13,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 
 ### Build
 
-- [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, the client router and its hooks, focus and announcements after a navigation, base paths, locales, endpoints next to pages and route warnings.
+- [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, the client router and its hooks, focus and announcements after a navigation, base paths, locales (the redirect to the visitor's locale, the default locale without a prefix, `hreflang` alternates), endpoints next to pages and route warnings.
 - [Data loading](guides/data-loading.md): page and layout loaders, shared props, public configuration, the generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#.
 - [Actions and forms](guides/actions-and-forms.md): server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads.
 - [Page packages](guides/page-packages.md): mounting a package's pages, loaders and actions at a prefix, how its folders merge with the app's, replacing one of its pages, protecting it, its 404, and writing a page package of your own.
@@ -27,7 +27,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 
 ### Publish
 
-- [Metadata](guides/metadata.md): titles and head tags from page files and from C#, the sitemap, `robots.txt` and `<Script>`.
+- [Metadata](guides/metadata.md): titles and head tags from page files and from C#, icon and manifest files, the viewport, the metadata base, an installable app, the sitemap, `robots.txt` and `<Script>`.
 - [Static export](guides/static-export.md): `netjes export`, static parameters, what cannot be exported, the sitemap, `robots.txt` and other endpoints as files (`.IncludeInExport()`), and Content-Security-Policy for exported pages.
 - [Redirects, rewrites and headers](guides/redirects-rewrites-headers.md): what Next.js configures in `next.config.js`, done with ASP.NET Core.
 
@@ -35,7 +35,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 
 - [Security](guides/security.md): the default headers, Content-Security-Policy in production and in Development and the warnings Netjes logs for a policy, zod without compiled parsers in the browser, antiforgery and origin checks, body limits, redirects and the other defaults.
 - [Testing](guides/testing.md): component and page tests with Vitest and `netjes/testing`, failing queries and fake timers included, a page's whole document with `renderDocument`, C# tests of loaders and actions and the test project a new app has, Playwright, a new app's suite and waiting for hydration, and the checks for CI.
-- [Deployment](guides/deployment.md): publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry and proxies.
+- [Deployment](guides/deployment.md): publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry, proxies and streamed responses through them.
 - [Coding agents](guides/coding-agents.md): `llms.txt`, the `AGENTS.md` and skill that new apps get, and `netjes agents` for existing ones.
 
 ## Reference

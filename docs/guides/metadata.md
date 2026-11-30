@@ -110,16 +110,7 @@ Icon and manifest files at the root of `app/` are served at the site root and li
 
 Inside `manifest.webmanifest`, write URLs relative to it (`"start_url": "."`, `"src": "icon.svg"`) so they hold under a base path too.
 
-An installable web app needs `manifest.webmanifest`, an `icon.svg` or PNG icons, an `apple-icon.png` and, for iOS, `metadata.appleWebApp`:
-
-```tsx
-// app/layout.tsx
-export const metadata: Metadata = {
-  title: { default: 'Field notes', template: '%s · Field notes' },
-  appleWebApp: { capable: true, title: 'Field notes', statusBarStyle: 'black-translucent' },
-};
-export const viewport: Viewport = { themeColor: '#b4441f' };
-```
+Why the server serves and links these files: [ADR 0072](../decisions/0072-metadata-files-are-served-and-linked-by-the-server.md). For an app people add to their home screen, see [An installable app](#an-installable-app).
 
 ## The viewport
 
@@ -144,6 +135,46 @@ export const viewport: Viewport = {
 - `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable` (`user-scalable=yes` or `no`), `viewportFit` and `interactiveWidget` go into the viewport tag. `themeColor`, one color or one per `media` query, writes a `theme-color` tag each and wins over `metadata.themeColor`. `colorScheme` writes `<meta name="color-scheme">`.
 - A route that exports no `metadata` gets the viewport too, and so does every not-found, error and global-error page, the document of a client render, and `renderDocument` in tests.
 - Don't render a `<meta name="viewport">` yourself: the document would have two. Move it to `export const viewport`. A `viewport` in `metadata.other`, or in `PageMetadata.Other` from C#, is left out, with a warning in development.
+
+Why every document has one viewport tag: [ADR 0073](../decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md).
+
+## An installable app
+
+An app people add to their home screen, and that opens without a network, is the files and settings of this guide together with a worker from the [offline guide](offline.md):
+
+- **The manifest and the icons**, as files at the root of `app/` ([icons and the manifest](#icons-and-the-manifest)): `manifest.webmanifest`, an `icon.svg` or PNG icons, and an `apple-icon.png`, which iOS uses for the home screen. Netjes links all of them from every page. Write the manifest's URLs relative to it, so they hold under a base path too:
+
+  ```json
+  {
+    "name": "Field notes",
+    "short_name": "Notes",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#faf8f3",
+    "theme_color": "#b4441f",
+    "icons": [
+      { "src": "icon.svg", "type": "image/svg+xml", "sizes": "any" },
+      { "src": "apple-icon.png", "type": "image/png", "sizes": "180x180" }
+    ]
+  }
+  ```
+
+- **`viewport`** in the root layout: `themeColor` for the browser's toolbar and, to draw under a notch, `viewportFit: 'cover'` (then pad the page with `env(safe-area-inset-*)`).
+- **`metadata.appleWebApp`**, for iOS: `capable`, a `title` for the icon, the `statusBarStyle` and `startupImage`s ([fields](#fields)).
+
+  ```tsx
+  // app/layout.tsx
+  export const metadata: Metadata = {
+    title: { default: 'Field notes', template: '%s · Field notes' },
+    appleWebApp: { capable: true, title: 'Field notes', statusBarStyle: 'black-translucent' },
+  };
+  export const viewport: Viewport = { themeColor: '#b4441f', viewportFit: 'cover' };
+  ```
+
+- **The start page, opted in to offline.** The manifest's `start_url` is the page the installed app opens. Mark that page `.AvailableOffline()`, and, online with the worker in control, load it as a document (a full page load or a reload of the `start_url`: the load that registers the worker is not stored, the next one is) or call `await keepOffline('/')` (the path of the `start_url`). Following a Netjes `<Link>` to it stores only its payload, so an offline launch could still show the fallback page. `"."` is the base path's root. Point `start_url` at the page itself: the worker stores no redirect, so a `start_url` that redirects (a path without a locale under `MapLocaleRedirect`, say) is not stored, and a page is stored under its URL with the query string, so a `start_url` with one is a page of its own.
+- **The worker.** `netjes({ serviceWorker: 'sw.ts' })` builds it to `/sw.js` and `registerServiceWorker()` installs it ([putting it in an app](offline.md#putting-it-in-an-app)). Give it a `fallback` page for the pages it has no copy of ([the fallback page](offline.md#the-fallback-page)). Netjes writes no worker and marks no page for you: without them an installed app needs the network, as a bookmark does.
+
+The [Blog example](../../examples/Blog/README.md) shows the manifest, the icons, an opted-in start page and the worker; its layout sets neither `viewport` nor `metadata.appleWebApp`, which are yours to add as above.
 
 ## The metadata base
 

@@ -88,6 +88,8 @@ Without `<dir>`, netjes asks for the folder when stdin and stdout are a terminal
 
 When installation fails, netjes prints where the app is and returns the package manager's exit code. Fix the error and run `npm install` or `pnpm install` in the app.
 
+Why it follows the package manager: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
+
 ## netjes dev
 
 ```text

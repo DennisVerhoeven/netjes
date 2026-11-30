@@ -32,7 +32,7 @@ The Cache API that a worker stores in is not an HTTP cache. It ignores `no-store
 ## Consequences
 
 - An app makes a page available offline with one convention on the server and a short worker built on `netjes/service-worker`; pages themselves change nothing.
-- A proxy in front of the app passes `X-Netjes-Offline` and `X-Netjes-Offline-Scope` through, or the worker stores nothing. A CDN or proxy that keeps a page (the app's own `Cache-Control` on a `CachePage` page) would replay one visitor's scope to others: it drops the header, or the app leaves such pages out of `AvailableOffline()`.
+- A proxy in front of the app passes `X-Netjes-Offline` and `X-Netjes-Offline-Scope` through, or the worker stores nothing. A CDN or proxy that keeps a page (the app's own `Cache-Control` on a `CachePage` page) would replay one visitor's scope to others. Every rendered page carries the header while any endpoint opts in, so such a cache drops it from every page it keeps, or does not keep pages; leaving a page out of `AvailableOffline()` does not remove it.
 - The scope is the request's user. An app that tells visitors apart some other way (its own cookie, no `ClaimsPrincipal`) does not mark those pages `AvailableOffline()`: they would all be stored as `anon`.
 - An app whose users carry only a name claim gets the scope `unknown`, and no stored pages, until it adds a `NameIdentifier` (or `sub`) claim.
 - An opted-in page's client navigations run all its layout loaders, and send their props, each time.

@@ -632,6 +632,8 @@ const locale = useLocale(); // 'nl' at /nl/about; null without AddNetjesLocaliza
 
 It leaves alone the app's own endpoints (`/api/...`), pages outside `[lang]`, posts and other methods, a path with a file extension, anything below `/_netjes/`, a URL no localized page answers, its route constraints included (it keeps its 404: `/docs` beside `app/[lang]/docs/[...rest]/page.tsx`, whose catch-all needs a segment) and a URL that names a locale, supported or not (`/NL/about` renders in `nl`, `/xx/about` stays a 404). Its answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. A location that could lead off the site, from a path such as `//evil.example`, is never sent. Without `MapLocaleRedirect`, a URL without a locale is a 404 as before.
 
+Why a path without a locale redirects: [ADR 0074](../decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md).
+
 ### The default locale without a prefix
 
 By default every locale is in the URL, the default one too (`/en/about`). `PrefixDefaultLocale = false` puts the default locale's pages at the URL without it:
@@ -651,11 +653,15 @@ builder.Services.AddNetjesLocalization(o =>
 - A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
 - With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`) where routing gives that URL to the same page; any other visitor, a crawler without `Accept-Language` included, gets the default locale's page, and so does that visitor where that culture's URL is another page's or an endpoint of the app's (`app.MapGet("/nl/reports", ...)` beside `app/[lang]/reports/page.tsx`). Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
 
+The decision, with the visitor's locale and the redirect from the prefixed URL: [ADR 0074](../decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md).
+
 ### Alternate locale URLs
 
 A successful localized page includes one `hreflang` link for each supported culture whose URL routes to the same page pattern, using the page's route values and dropping the query string. With a prefixed default locale, `x-default` points at the URL without the prefix where `MapLocaleRedirect` can redirect it. With an unprefixed default locale, `x-default` points at the default culture's unprefixed page where that URL is available. Set `Netjes:SiteUrl` or a [metadata base](metadata.md#the-metadata-base) for absolute URLs.
 
 An explicit `alternates.languages` in metadata replaces the generated list. Set it to `{}` to suppress the tags for a page. Set `NetjesLocalizationOptions.Alternates = false` to turn off generation for every page and the [sitemap](metadata.md#sitemap-and-robots).
+
+The alternates, the sitemap and the export follow the prefix mode: [ADR 0079](../decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md).
 
 ### A language switcher
 

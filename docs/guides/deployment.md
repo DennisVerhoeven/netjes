@@ -97,6 +97,8 @@ Both images run the published app as a non-root user under tini and check `/heal
 
 Pass `--compose` to `netjes new` for a standalone pnpm app to include the three Compose files and a `dev` stage. Use the same Compose commands and `APP_PORT` and `VITE_PORT` settings as above. The `dev` stage runs `pnpm dev` with frozen dependencies from the image and the source bind-mounted from the host. The production Compose file uses the `production` stage and mounts the Data Protection volume. In a pnpm workspace, use `pnpm dev` on the host and build the production image from the workspace root.
 
+Why the scaffold follows the package manager, and builds a workspace app's image from the workspace root: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
+
 ### A crash in a container
 
 The production image starts the app with `tini -s -- dotnet MyApp.dll`. tini is the container's first process, PID 1, and the app runs as its child. tini passes the signals it gets on to the app, so `docker stop` stops the app at once; it reaps processes left without a parent; and it exits with the app's exit code, or 128 plus the number of the signal that ended the app. A crash then ends the container with code 134, and `restart: always` starts it again.
@@ -326,7 +328,7 @@ A proxy in front of a Netjes app must pass these headers through unchanged:
 | `X-Netjes-Now` | response | The server's clock, which the client uses to judge how fresh seeded data is. |
 | `X-Netjes-Offline`, `X-Netjes-Offline-Scope` | response | With a page marked `AvailableOffline()`: which page responses the app's service worker may store, and whose they are, so it drops what it stored when the visitor changes. Without them, the worker stores nothing. |
 
-A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies). `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others: have it drop the header, or leave such pages out of `AvailableOffline()`. Netjes's own pages stay `no-store, private`.
+A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](caching.md#cdns-and-proxies). `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others. Every rendered page carries the header while any endpoint opts in, so have the cache drop it from every page it keeps, or not keep pages; leaving a page out of `AvailableOffline()` does not remove it. Netjes's own pages stay `no-store, private`.
 
 A proxy that rewrites `Host` makes every action fail the same-origin check until the app sees its public host. Forward the host as well (`ForwardedHeaders.XForwardedHost`, with `ForwardedHeadersOptions.AllowedHosts` set to your host names), or list the public origin in `AllowedActionOrigins`; see [security](security.md#server-actions-and-page-actions).
 
