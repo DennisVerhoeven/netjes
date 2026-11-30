@@ -395,11 +395,10 @@ export function isDotSegment(segment: string): boolean {
 }
 
 /**
- * A mount's URL as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
- * backslash, whitespace or control character. The mounted components put it in front of their hrefs.
+ * A path relative to the app root as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
+ * backslash, whitespace or control character.
  */
-function mountUrl(value: unknown, what: string): string | null {
-  if (value === null) return null;
+function appPath(value: unknown, what: string): string {
   const url = string(value, what);
   if (url === '/') return url;
   const [first, ...segments] = url.split('/');
@@ -410,7 +409,7 @@ function mountUrl(value: unknown, what: string): string | null {
 
 function mounts(value: unknown): Record<string, string | null> {
   const result: Record<string, string | null> = {};
-  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = mountUrl(url, `mounts.${name}`);
+  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = url === null ? null : appPath(url, `mounts.${name}`);
   return result;
 }
 
