@@ -199,10 +199,11 @@ internal sealed partial class MetadataFiles(NetjesContext context)
 
     /// <summary>
     /// Whether the request names a metadata file as it is written: the path of the request target, as sent, ends with the
-    /// path below the base path exactly, and nothing before it is a dot segment. So a percent-encoded name
-    /// (<c>/%69con.svg</c>) and a spelling the server normalizes to a name (<c>/x/../icon.svg</c>, <c>/./icon.svg</c>),
-    /// in origin form or in absolute form, are not served from the app directory. What comes before the name is the base
-    /// path as the client sent it, encoded or not, or nothing when a proxy took it off and the app put it back.
+    /// path below the base path exactly, and what comes before it is the base path as the client sent it, encoded or not,
+    /// or nothing when a proxy took it off and the app put it back. So a percent-encoded name (<c>/%69con.svg</c>), a
+    /// spelling the server normalizes to a name (<c>/x/../icon.svg</c>, <c>/./icon.svg</c>), in origin form or in absolute
+    /// form, and a rewrite that drops a folder (<c>/static/icon.svg</c> to <c>/icon.svg</c>) are not served from the app
+    /// directory.
     /// </summary>
     public static bool IsPlainRequest(HttpContext http)
     {
@@ -234,8 +235,23 @@ internal sealed partial class MetadataFiles(NetjesContext context)
             return false;
         }
 
-        // A segment that decodes to . or .. was removed by the server's normalization: the name was reached another way.
-        return !target[..^path.Length].Split('/').Any(segment => Uri.UnescapeDataString(segment) is "." or "..");
+        // What comes before the name is nothing (a proxy took the base path off) or the base path itself, decoded as the
+        // server decodes a path (%2F stays as it is). Anything else is a rewrite that dropped a folder, or a dot segment
+        // the server's normalization removed: the name was reached another way.
+        var prefix = target[..^path.Length];
+        if (prefix.Length == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            return string.Equals(PathString.FromUriComponent(prefix).Value, http.Request.PathBase.Value, StringComparison.Ordinal);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The content type of each metadata file, whatever the app's own static file mappings say.</summary>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Rewrite;
 using Netjes.Tests.Rendering;
 
 namespace Netjes.Tests.Endpoints;
@@ -340,6 +341,18 @@ public class MetadataFilesTests
         var response = await app.Client.SendAsync(request, Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Development_ARewriteThatDropsAFolder_DoesNotServeTheFile()
+    {
+        // /static/icon.svg is rewritten to /icon.svg: the target as sent ends with the name, but /static is no base path.
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true,
+            beforeNetjes: a => a.UseRewriter(new RewriteOptions().AddRewrite("^static/(.*)", "$1", skipRemainingRules: true)));
+
+        var response = await app.Client.GetAsync("/static/icon.svg", Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
