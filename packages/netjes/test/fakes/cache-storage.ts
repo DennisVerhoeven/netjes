@@ -1,0 +1,84 @@
+/**
+ * The Cache API as a service worker sees it, kept in memory. Like the browser's, a cache keeps one entry per URL: `put`
+ * replaces whatever was stored for the request's URL, whatever its headers, so a worker that keeps a document and a
+ * payload of one URL in one cache loses one of them. `match` ignores `Vary`, as the worker asks it to.
+ */
+type Entry = { status: number; statusText: string; headers: [string, string][]; body: ArrayBuffer };
+
+const keyOf = (request: RequestInfo | URL) => {
+  const url = new URL(typeof request === 'string' || request instanceof URL ? request : request.url);
+  url.hash = '';
+  return url.href;
+};
+
+export class FakeCache {
+  readonly entries = new Map<string, Entry>();
+
+  async put(request: RequestInfo | URL, response: Response): Promise<void> {
+    if (response.bodyUsed) throw new TypeError('FakeCache.put: the response body is already used');
+    // The browser reads the whole body before the entry exists; a body that never ends never stores.
+    const body = await response.arrayBuffer();
+    this.entries.set(keyOf(request), { status: response.status, statusText: response.statusText, headers: [...response.headers], body });
+  }
+
+  async match(request: RequestInfo | URL, _options?: CacheQueryOptions): Promise<Response | undefined> {
+    const entry = this.entries.get(keyOf(request));
+    if (!entry) return undefined;
+    return new Response(entry.body.slice(0), { status: entry.status, statusText: entry.statusText, headers: entry.headers });
+  }
+
+  async delete(request: RequestInfo | URL, _options?: CacheQueryOptions): Promise<boolean> {
+    return this.entries.delete(keyOf(request));
+  }
+
+  async keys(): Promise<readonly Request[]> {
+    return [...this.entries.keys()].map((url) => new Request(url));
+  }
+}
+
+export class FakeCacheStorage {
+  readonly caches = new Map<string, FakeCache>();
+  /** Set to make `delete` do nothing, as if the worker stopped before it got there. */
+  ignoreDeletes = false;
+
+  async open(name: string): Promise<FakeCache> {
+    let cache = this.caches.get(name);
+    if (!cache) {
+      cache = new FakeCache();
+      this.caches.set(name, cache);
+    }
+    return cache;
+  }
+
+  async has(name: string): Promise<boolean> {
+    return this.caches.has(name);
+  }
+
+  async delete(name: string): Promise<boolean> {
+    if (this.ignoreDeletes) return this.caches.has(name);
+    return this.caches.delete(name);
+  }
+
+  async keys(): Promise<string[]> {
+    return [...this.caches.keys()];
+  }
+
+  async match(request: RequestInfo | URL, options?: CacheQueryOptions): Promise<Response | undefined> {
+    for (const cache of this.caches.values()) {
+      const found = await cache.match(request, options);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  /** The names of the caches that hold an entry for `url`. */
+  holding(url: string): string[] {
+    const key = keyOf(url);
+    return [...this.caches].filter(([, cache]) => cache.entries.has(key)).map(([name]) => name);
+  }
+
+  /** The text of the entry for `url` in the cache `name`, if there is one. */
+  async text(name: string, url: string): Promise<string | undefined> {
+    return (await this.caches.get(name)?.match(url))?.text();
+  }
+}
