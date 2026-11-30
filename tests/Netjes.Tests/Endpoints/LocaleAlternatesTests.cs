@@ -141,14 +141,7 @@ public class LocaleAlternatesTests
             environment: "Production",
             prepareRoot: root =>
             {
-                var manifest = Path.Combine(root, "dist", "client", ".vite");
-                Directory.CreateDirectory(manifest);
-                File.WriteAllText(Path.Combine(manifest, "manifest.json"), """
-                    {
-                      "node_modules/netjes/dist/client-entry.js": { "file": "assets/client.js", "src": "node_modules/netjes/dist/client-entry.js", "isEntry": true },
-                      "app/[lang]/about/page.tsx": { "file": "assets/about.js", "src": "app/[lang]/about/page.tsx", "isDynamicEntry": true }
-                    }
-                    """);
+                LocaleAlternatesBuild.WriteClientManifest(root, pages);
                 LocaleAlternatesBuild.WriteServer(root, pages);
             },
             sidecar: LocaleAlternatesBuild.Sidecar,
@@ -166,6 +159,46 @@ public class LocaleAlternatesTests
             [("en", "https://site.example/nl/en/about"), ("nl", "https://site.example/nl/nl/about")],
             LocaleAlternatesBuild.HeadLinks(html));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Head_OmitsAUrlThatRoutesToAnotherPage(bool prefix)
+    {
+        string[] pages = ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"];
+        await using var app = await TestApp.StartAsync(
+            [],
+            environment: "Production",
+            prepareRoot: root =>
+            {
+                LocaleAlternatesBuild.WriteClientManifest(root, pages);
+                LocaleAlternatesBuild.WriteServer(root, pages);
+            },
+            sidecar: LocaleAlternatesBuild.Sidecar,
+            configure: o => o.SiteUrl = new Uri("https://site.example"),
+            services: s =>
+            {
+                s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = prefix;
+                });
+                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports")(s);
+            },
+            configureApp: a => a.UseNetjesLocalization());
+
+        var dutch = await app.GetDataJsonAsync("/nl/reports");
+        Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)dutch["page"]);
+
+        var englishPath = prefix ? "/en/reports" : "/reports";
+        using var response = await app.GetDocumentAsync(englishPath);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var links = LocaleAlternatesBuild.HeadLinks(await response.Content.ReadAsStringAsync(Ct));
+        (string, string)[] expected = prefix
+            ? [("en", $"https://site.example{englishPath}")]
+            : [("en", $"https://site.example{englishPath}"), ("x-default", $"https://site.example{englishPath}")];
+        Assert.Equal(expected, links);
+    }
 }
 
 internal static partial class LocaleAlternatesBuild
@@ -173,6 +206,21 @@ internal static partial class LocaleAlternatesBuild
     private static readonly string Repo = FindRepo();
 
     public static string Sidecar => Path.Combine(Repo, "packages", "netjes", "sidecar", "server.mjs");
+
+    public static void WriteClientManifest(string root, IEnumerable<string> pages)
+    {
+        var manifest = Path.Combine(root, "dist", "client", ".vite");
+        Directory.CreateDirectory(manifest);
+        var entries = pages.Select((page, i) => $$"""
+            "{{page}}": { "file": "assets/page{{i}}.js", "src": "{{page}}", "isDynamicEntry": true }
+            """);
+        File.WriteAllText(Path.Combine(manifest, "manifest.json"), $$"""
+            {
+              "node_modules/netjes/dist/client-entry.js": { "file": "assets/client.js", "src": "node_modules/netjes/dist/client-entry.js", "isEntry": true },
+              {{string.Join(",\n", entries)}}
+            }
+            """);
+    }
 
     public static void WriteServer(string root, IEnumerable<string> pages)
     {

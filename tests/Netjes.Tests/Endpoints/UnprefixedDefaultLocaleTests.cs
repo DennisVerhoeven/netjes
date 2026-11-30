@@ -1126,9 +1126,9 @@ public class UnprefixedDefaultLocaleTests
         s => s.AddSingleton<MatcherPolicy>(new AppPolicy(apply));
 
     /// <summary>A policy that takes the endpoints of a route with the literal <c>reports</c> out of routing's choice on the paths it picks.</summary>
-    private static Action<IServiceCollection> WithoutTheReportsPageWhere(Func<string, bool> when) => Policy((http, candidates) =>
+    internal static Action<IServiceCollection> WithoutTheReportsPageWhere(Func<string, bool> when, bool documentsOnly = false) => Policy((http, candidates) =>
     {
-        if (!when(http.Request.Path.Value ?? ""))
+        if (!when(http.Request.Path.Value ?? "") || (documentsOnly && http.Request.Headers.Accept != "text/html"))
         {
             return;
         }

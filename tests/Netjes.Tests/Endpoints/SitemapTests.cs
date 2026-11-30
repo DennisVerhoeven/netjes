@@ -131,6 +131,39 @@ public class SitemapTests
         Assert.DoesNotContain(xml.Descendants(Ns + "loc"), loc => loc.Value == "https://site.example/en/about");
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Sitemap_OmitsAUrlThatRoutesToAnotherPage(bool prefix, bool alternates)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/reports/page.tsx", "app/[lang]/[slug]/page.tsx"],
+            services: s =>
+            {
+                s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = prefix;
+                    o.Alternates = alternates;
+                });
+                UnprefixedDefaultLocaleTests.WithoutTheReportsPageWhere(path => path == "/nl/reports")(s);
+            },
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a => a.MapSitemap(new Uri("https://site.example")));
+
+        var xml = XDocument.Parse(await app.Client.GetStringAsync("/sitemap.xml", Ct));
+        XNamespace xhtml = "http://www.w3.org/1999/xhtml";
+        var entry = Assert.Single(xml.Root!.Elements(Ns + "url"));
+        var expectedUrl = prefix ? "https://site.example/en/reports" : "https://site.example/reports";
+        Assert.Equal(expectedUrl, (string?)entry.Element(Ns + "loc"));
+        var links = entry.Elements(xhtml + "link").ToArray();
+        string[] expectedLocales = !alternates ? [] : prefix ? ["en"] : ["en", "x-default"];
+        Assert.Equal(expectedLocales, links.Select(link => (string?)link.Attribute("hreflang")));
+        Assert.All(links, link => Assert.Equal(expectedUrl, (string?)link.Attribute("href")));
+    }
+
     /// <summary>Requirements that an endpoint's metadata states itself, without an <c>[Authorize]</c>.</summary>
     private sealed class SignedInRequirement : Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData
     {

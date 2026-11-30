@@ -89,6 +89,7 @@ internal sealed class StaticExportService(
     /// <summary>A URL no page serves, so the app answers with its 404 page.</summary>
     private const string NotFoundProbe = "/__netjes_export_404";
     private const string LocalizedNotFoundProbe = "/_netjes/__netjes_export_404";
+    private const string DocumentMediaType = "text/html";
 
     /// <summary>Left in the output so a later export knows the directory is its own to replace.</summary>
     internal const string Marker = ".netjes-export";
@@ -372,17 +373,18 @@ internal sealed class StaticExportService(
                 }
             }
 
-            if (localeValues.HasLocale && localization is { PrefixDefaultLocale: false })
+            if (localeValues.HasLocale)
             {
                 // Match the GET that will write the file, stopping after routing. No loader or other endpoint runs.
                 var probe = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+                probe.Request.Headers.Accept = DocumentMediaType;
                 if (address is not null)
                 {
                     probe.Request.Scheme = address.Scheme;
                     probe.Request.Host = new HostString(address.Authority);
                 }
 
-                await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: true);
+                entries = await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: true);
             }
 
             planned.AddRange(entries);
@@ -743,7 +745,7 @@ internal sealed class StaticExportService(
     private async Task<string?> RenderAsync(HttpClient client, string url, int expected, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Accept.ParseAdd("text/html");
+        request.Headers.Accept.ParseAdd(DocumentMediaType);
         using var response = await client.SendAsync(request, cancellationToken);
         var status = (int)response.StatusCode;
         if (status is >= 300 and < 400)

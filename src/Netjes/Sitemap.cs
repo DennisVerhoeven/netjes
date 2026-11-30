@@ -245,7 +245,7 @@ public static class SitemapEndpointRouteBuilderExtensions
                 RequestServices = services,
                 Request = { Scheme = siteUrl.Scheme, Host = new HostString(siteUrl.Authority) },
             };
-            await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: false);
+            entries = await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: false);
         }
 
         return SitemapEntries(entries, localization, export: false);

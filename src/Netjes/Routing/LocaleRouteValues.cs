@@ -84,42 +84,46 @@ internal sealed class LocaleRouteValues(PageRoute page, NetjesLocalizationOption
         }
     }
 
-    /// <summary>Use the unprefixed URL only when routing can give it to this localized page.</summary>
+    /// <summary>Keep locale URLs that route to their page, using the bare path where locale routing allows it.</summary>
     public static async Task<List<LocaleRouteEntry>> SelectPathsAsync(
         List<LocaleRouteEntry> entries, HttpContext http, NetjesLocalizationOptions? options, bool export)
     {
-        if (options is null || http.RequestServices.GetService<LocalizationMarker>() is not { Routing: { } routing } marker
-            || (options.PrefixDefaultLocale && (export || !options.Alternates || !marker.Redirects)))
+        if (options is null || http.RequestServices.GetService<LocalizationMarker>() is not { Routing: { } routing } marker)
         {
             return entries;
         }
 
-        Dictionary<LocaleGroup, bool> usablePaths = [];
-        for (var i = 0; i < entries.Count; i++)
+        var selected = new List<LocaleRouteEntry>(entries.Count);
+        var canUseBarePaths = !options.PrefixDefaultLocale || (!export && options.Alternates && marker.Redirects);
+        Dictionary<LocaleGroup, bool> usableBarePaths = [];
+        foreach (var entry in entries)
         {
-            var entry = entries[i];
-            if (entry.Group is not { UnprefixedPath: { } path } group || (options.PrefixDefaultLocale && Path.HasExtension(path)))
+            if (entry.Group.HasValue && !await routing.CanUsePagePathAsync(http, entry.Path, entry.Pattern))
             {
                 continue;
             }
 
-            if (!usablePaths.TryGetValue(group, out var usable))
+            if (!canUseBarePaths || entry.Group is not { UnprefixedPath: { } path } group
+                || (options.PrefixDefaultLocale && Path.HasExtension(path)))
             {
-                usable = await routing.CanUseBarePathAsync(http, path, group.Pattern);
-                usablePaths.Add(group, usable);
+                selected.Add(entry);
+                continue;
             }
 
-            if (usable)
+            if (!usableBarePaths.TryGetValue(group, out var usable))
             {
-                entries[i] = entry with
-                {
-                    Path = !options.PrefixDefaultLocale && entry.Locale == options.SupportedCultures[0] ? path : entry.Path,
-                    DefaultAlternate = path,
-                };
+                usable = await routing.CanUsePagePathAsync(http, path, group.Pattern, bare: true);
+                usableBarePaths.Add(group, usable);
             }
+
+            selected.Add(usable ? entry with
+            {
+                Path = !options.PrefixDefaultLocale && entry.Locale == options.SupportedCultures[0] ? path : entry.Path,
+                DefaultAlternate = path,
+            } : entry);
         }
 
-        return entries;
+        return selected;
     }
 
     public static Dictionary<string, string> Alternates(
