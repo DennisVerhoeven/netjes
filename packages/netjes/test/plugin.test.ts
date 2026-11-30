@@ -597,7 +597,7 @@ describe('netjes() defaults', () => {
       await symlink(path.join(modules, '@vitejs', 'plugin-react'), path.join(app.linked, 'node_modules', '@vitejs', 'plugin-react'), 'junction');
       await symlink(app.linked, path.join(app.root, 'node_modules', 'netjes'), 'junction');
       for (const [dir, name] of [[app.root, 'app-tailwind'], [app.linked, 'linked-tailwind']] as const) {
-        await app.write('node_modules/@tailwindcss/vite/package.json', '{"exports":"./index.mjs"}\n', dir);
+        await app.write('node_modules/@tailwindcss/vite/package.json', '{"exports":{".":{"import":"./index.mjs"}}}\n', dir);
         await app.write('node_modules/@tailwindcss/vite/index.mjs', `export default () => [{ name: '${name}', enforce: 'pre' }];\n`, dir);
       }
       await app.write('vite.config.mjs', "import netjes from 'netjes/vite';\nexport default { plugins: [netjes()] };\n");

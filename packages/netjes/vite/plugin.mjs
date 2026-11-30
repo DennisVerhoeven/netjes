@@ -1,7 +1,7 @@
 // @ts-check
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
@@ -87,13 +87,20 @@ const literalGlob = (file) => file.replace(/[()[\]{}*?|]|[!+@](?=\()/g, '\\$&');
 async function loadTailwind(root) {
   try {
     let entry;
+    const parentURL = pathToFileURL(path.join(root, 'package.json')).href;
+    // Use Node's import conditions with the app as the parent, without a startup flag for import.meta.resolve.
+    const hooks = registerHooks({
+      resolve: (specifier, context, nextResolve) => nextResolve(specifier, { ...context, parentURL }),
+    });
     try {
-      entry = createRequire(path.join(root, 'package.json')).resolve('@tailwindcss/vite');
+      entry = import.meta.resolve('@tailwindcss/vite');
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
+      if (!(error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND')) throw error;
+    } finally {
+      hooks.deregister();
     }
     /** @type {typeof import('@tailwindcss/vite')} */
-    const { default: plugin } = entry ? await import(pathToFileURL(entry).href) : await import('@tailwindcss/vite');
+    const { default: plugin } = entry ? await import(entry) : await import('@tailwindcss/vite');
     return plugin();
   } catch (error) {
     throw new Error(
