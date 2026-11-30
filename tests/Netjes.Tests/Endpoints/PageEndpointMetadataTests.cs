@@ -145,6 +145,24 @@ public class PageEndpointMetadataTests
         return Page.Props();
     }
 
+    [Fact]
+    public async Task AvailableOffline_PutsOfflinePageMetadataOnEachEndpointItIsPutOn()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/about/page.tsx", "app/kitchen/page.tsx", "app/plain/page.tsx", "app/team/page.tsx"],
+            map: a =>
+            {
+                a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline();
+                a.MapPageLoader("/plain", () => Page.Props());
+                a.MapGroup("/").AvailableOffline().MapPageLoader("/team", () => Page.Props());
+                a.MapGet("/render", () => Page.Render("/about")).AvailableOffline();
+            },
+            pages: p => p.AvailableOffline());
+
+        Assert.All(["/kitchen", "/team", "/render", "/", "/about"], route => Assert.NotNull(Get(app, route).Metadata.GetMetadata<OfflinePageMetadata>()));
+        Assert.Null(Get(app, "/plain").Metadata.GetMetadata<OfflinePageMetadata>());
+    }
+
     private static List<RouteEndpoint> Endpoints(TestApp app) =>
         [.. app.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()];
 
