@@ -29,8 +29,10 @@ describe('ClearSavedPages', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove saved pages' }));
 
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Saved pages removed.');
+    expect((await screen.findByText('Saved pages removed.')).getAttribute('aria-live')).toBe('polite');
     expect(deleted).toEqual([`netjes-offline:${location.origin}/:pages:anon:${'a'.repeat(32)}`]);
+    // The footer is on every page: it must not be the `status` that a page's own message is looked up by.
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('says so when the browser would not let it', async () => {
@@ -43,6 +45,6 @@ describe('ClearSavedPages', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove saved pages' }));
 
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Saved pages could not be removed.');
+    expect((await screen.findByText('Saved pages could not be removed.')).getAttribute('aria-live')).toBe('polite');
   });
 });

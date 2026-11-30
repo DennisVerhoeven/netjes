@@ -22,7 +22,9 @@ export function ClearSavedPages() {
       >
         Remove saved pages
       </button>
-      <span role="status" className="ml-2">
+      {/* A polite live region, which is what role="status" is, without the role: the pages of the app that report their
+          own status (a streamed report, a sent note) are found by that role, and the footer is on every page. */}
+      <span aria-live="polite" aria-atomic="true" className="ml-2">
         {result === 'removed' ? 'Saved pages removed.' : result === 'failed' ? 'Saved pages could not be removed.' : ''}
       </span>
     </>
