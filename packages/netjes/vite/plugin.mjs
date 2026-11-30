@@ -285,6 +285,7 @@ export default function netjes(options = {}) {
         ...test,
         ...base,
         appType: 'custom',
+        define: { __NETJES_DEV__: JSON.stringify(env.command === 'serve') },
         // One copy of each, even when netjes is linked (a `file:` dependency, npm link) and has its own node_modules.
         resolve: {
           dedupe: [

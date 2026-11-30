@@ -894,6 +894,12 @@ describe('the service worker build', () => {
     }
   }
 
+  it('sets the client development signal from the command regardless of mode', async () => {
+    const { plugin } = await core();
+    expect(callConfig(plugin, {}, { command: 'serve', mode: 'production' })?.define?.['__NETJES_DEV__']).toBe('true');
+    expect(callConfig(plugin, {}, { command: 'build', mode: 'development' })?.define?.['__NETJES_DEV__']).toBe('false');
+  });
+
   it('emits a single classic sw.js with the client manifest hash and keeps the client build', async () => {
     await withApp(async (root) => {
       await build({ root, configFile: false, logLevel: 'silent', plugins: [netjes({ tailwind: false, serviceWorker: 'worker.ts' })] });
