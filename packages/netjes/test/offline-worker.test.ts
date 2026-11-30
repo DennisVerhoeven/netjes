@@ -227,17 +227,19 @@ describe('clearOffline() with the worker', () => {
     expect(await offline(worker, '/docs/page')).toEqual({ document: expect.stringContaining('You are offline'), payload: 'error' });
   });
 
-  it('an answer on its way while clearOffline() ran is not stored: nothing was stored yet', async () => {
+  it("an answer on its way while clearOffline() ran is not stored: nothing was stored yet, and the worker's second request, begun after the clear, is stored by the ordinary rule", async () => {
     const worker = await start();
     servePage('/docs/page');
     const hold = holdNext('document', '/docs/page');
     const loading = open(worker, '/docs/page');
     await hold.arrived;
     await clearOffline();
+    expect(answers).toBe(1);
     hold.release();
     await loading;
 
-    // The answer on its way opened the visitor's cache and is not in it; the worker asked again after the clear.
+    // The visitor had no cache as the request began, and has one once its answer arrived (the answer opened it): the
+    // worker asks once more. That request began after clearOffline() resolved, with the visitor's cache there alone.
     expect(answers).toBe(2);
     expect(await stored()).toEqual([`<p>/docs/page document for ${SIGNED_IN}, answer 2</p>`]);
   });
@@ -277,5 +279,124 @@ describe('clearOffline() with the worker', () => {
     const shown = [await offline(worker, '/docs/page'), await offline(worker, '/docs/other')];
     expect(shown.map(({ document }) => document).join('\n')).not.toContain(SIGNED_IN);
     expect(shown[1]).toEqual({ document: expect.stringContaining('You are offline'), payload: 'error' });
+  });
+});
+
+describe("the worker's second request is an ordinary one", () => {
+  it.each([
+    ['', false],
+    [', also when clearOffline() ran while the worker replaced them', true],
+  ])('is not made when a cache of the visitor was one of two as the request began%s', async (_when, clearMeanwhile) => {
+    const worker = await start();
+    servePage('/docs/old');
+    await open(worker, '/docs/old');
+    const other = await storage.open(`${PAGES}B:${'f'.repeat(32)}`);
+    await other.put(`${ORIGIN}/docs/__netjes-offline/mark`, new Response(''));
+    expect(pageCaches()).toHaveLength(2);
+    servePage('/docs/x');
+    let cleared = false;
+    if (clearMeanwhile) {
+      const drop = storage.delete.bind(storage);
+      vi.spyOn(storage, 'delete').mockImplementation(async (name) => {
+        if (!cleared) {
+          cleared = true;
+          await clearOffline();
+          expect(pageCaches()).toEqual([]);
+        }
+        return drop(name);
+      });
+    }
+    const before = answers;
+    await open(worker, '/docs/x');
+
+    expect(cleared).toBe(clearMeanwhile);
+    expect({ requests: answers - before, saved: await stored() }).toEqual({ requests: 1, saved: [] });
+  });
+
+  it('is not stored when clearOffline() deletes its visitor\'s cache while it is on its way', async () => {
+    const worker = await start();
+    servePage('/docs/x');
+    const original = holdNext('document', '/docs/x');
+    const loading = open(worker, '/docs/x');
+    await original.arrived;
+    const second = holdNext('document', '/docs/x');
+    original.release();
+    await second.arrived;
+    await clearOffline();
+    second.release();
+    await loading;
+
+    expect(answers).toBe(2);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("after a sign-out and clearOffline(), is answered for the signed-out visitor: it opens that visitor's cache, is not stored, and is not asked for again", async () => {
+    const worker = await start();
+    servePage('/docs/x');
+    const original = holdNext('document', '/docs/x');
+    const loading = open(worker, '/docs/x');
+    await original.arrived;
+    visitor = 'anon';
+    await clearOffline();
+    original.release();
+    await loading;
+
+    expect(answers).toBe(2);
+    expect(pageCaches()).toEqual([expect.stringContaining(':pages:anon:')]);
+    expect(await stored()).toEqual([]);
+  });
+
+  it('is not made when a cache of the visitor with no page in it existed as the request began and clearOffline() deleted it', async () => {
+    const worker = await start();
+    network.route('/docs/unmarked', () => new Response('unmarked', { headers: { 'X-Netjes-Offline-Scope': SIGNED_IN } }));
+    await open(worker, '/docs/unmarked');
+    expect(pageCaches()).toHaveLength(1);
+    expect(await stored()).toEqual([]);
+    servePage('/docs/x');
+    const original = holdNext('document', '/docs/x');
+    const loading = open(worker, '/docs/x');
+    await original.arrived;
+    await clearOffline();
+    original.release();
+    await loading;
+
+    expect(answers).toBe(1);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("is stored as any page request is when it begins after clearOffline()'s last listing, which found no page cache", async () => {
+    const worker = await start();
+    servePage('/docs/x');
+    const original = holdNext('document', '/docs/x');
+    const loading = open(worker, '/docs/x');
+    await original.arrived;
+
+    // The clear's listing is taken now, and finds nothing; its answer reaches the page only after the second request began.
+    let listed = () => {};
+    let deliver = () => {};
+    const taken = new Promise<void>((resolve) => (listed = resolve));
+    const delivered = new Promise<void>((resolve) => (deliver = resolve));
+    const keys = storage.keys.bind(storage);
+    vi.spyOn(storage, 'keys').mockImplementationOnce(async () => {
+      const names = await keys();
+      expect(names.filter((name) => name.startsWith(PAGES))).toEqual([]);
+      listed();
+      await delivered;
+      return names;
+    });
+    const clearing = clearOffline();
+    await taken;
+    const second = holdNext('document', '/docs/x');
+    original.release();
+    await second.arrived;
+    deliver();
+    await clearing;
+    expect(await stored()).toEqual([]);
+    second.release();
+    await loading;
+
+    // The original answer, begun before clearOffline() was called, is not stored. The second request began after the
+    // clear's last listing, with the visitor's cache there alone, so it is stored like any page loaded at that moment.
+    expect({ requests: answers, saved: await stored() }).toEqual({ requests: 2, saved: [`<p>/docs/x document for ${SIGNED_IN}, answer 2</p>`] });
   });
 });
