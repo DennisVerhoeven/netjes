@@ -500,7 +500,7 @@ public class NodeSidecarTests
         Assert.Equal(
             "The Vite dev server did not start: Cannot find package 'some-plugin' imported from " +
             "/app/node_modules/.vite-temp/vite.config.ts.timestamp-1.mjs\n" +
-            $"Run `npm install` in '{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}', then start the app again.",
+            $"Run your package manager's install command (`npm install` or `pnpm install`) in '{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}', then start the app again.",
             ex.Message);
     }
 
@@ -515,7 +515,7 @@ public class NodeSidecarTests
         Assert.Equal(
             "The Vite dev server did not start: Cannot find module 'some-plugin'\nRequire stack:\n- /app/vite.config.cjs\n" +
             "- /app/node_modules/vite/dist/node/chunks/node.js\n" +
-            $"Run `npm install` in '{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}', then start the app again.",
+            $"Run your package manager's install command (`npm install` or `pnpm install`) in '{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}', then start the app again.",
             ex.Message);
     }
 
@@ -526,7 +526,7 @@ public class NodeSidecarTests
 
         var ex = await Assert.ThrowsAsync<NetjesStartupException>(() => sidecar.StartAsync(Ct));
 
-        Assert.Contains("npm run build", ex.Message);
+        Assert.Contains("your package manager's build command (`npm run build` or `pnpm run build`)", ex.Message);
     }
 
     [Fact]

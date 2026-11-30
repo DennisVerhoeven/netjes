@@ -513,8 +513,8 @@ internal sealed partial class NodeSidecar(
         if (!File.Exists(context.SidecarScript))
         {
             failure = new NetjesStartupException(context.Mode == NetjesMode.Development
-                ? $"Cannot find the netjes sidecar at '{context.SidecarScript}'. Run `npm install` in '{context.Root}'."
-                : $"Cannot find the netjes sidecar at '{context.SidecarScript}'. Run `npm run build` in '{context.Root}'.");
+                ? $"Cannot find the netjes sidecar at '{context.SidecarScript}'. Run your package manager's install command (`npm install` or `pnpm install`) in '{context.Root}'."
+                : $"Cannot find the netjes sidecar at '{context.SidecarScript}'. Run your package manager's build command (`npm run build` or `pnpm run build`) in '{context.Root}'.");
             return false;
         }
 
