@@ -180,4 +180,6 @@ For an app whose worker is built on `offlinePages()`, registered at the base pat
 
 ## More
 
-[Caching](caching.md) for what browsers and proxies keep, [Rendering and streaming](rendering-and-streaming.md) for streamed payloads and failed navigations, and [Security](security.md) for the Content-Security-Policy a worker needs. [An installable app](metadata.md#an-installable-app) puts the manifest, the icons and the start page together. The decisions behind this guide are [ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md), which pages are stored and for whom, and [ADR 0076](../decisions/0076-build-service-workers-as-a-classic-script.md), how the worker is built.
+[Caching](caching.md) for what browsers and proxies keep, [Rendering and streaming](rendering-and-streaming.md) for streamed payloads and failed navigations, and [Security](security.md) for the Content-Security-Policy a worker needs.
+
+[An installable app](metadata.md#an-installable-app) puts the manifest, the icons and the start page together. The decisions behind this guide are [ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md), which pages are stored and for whom, and [ADR 0076](../decisions/0076-build-service-workers-as-a-classic-script.md), how the worker is built.
