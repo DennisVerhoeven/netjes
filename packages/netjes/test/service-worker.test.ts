@@ -20,6 +20,8 @@ beforeEach(() => {
   vi.stubGlobal('caches', storage);
   vi.stubGlobal('fetch', network.fetch);
   vi.stubGlobal('registration', { scope: `${ORIGIN}/` });
+  // No Web Locks unless a test brings them: Node has its own, which some Node versions lack.
+  vi.stubGlobal('navigator', {});
 });
 
 afterEach(() => {
@@ -69,8 +71,8 @@ function serveAsset(path: string, body = `/* ${path} */`) {
 }
 
 function serveFallback(path = '/offline') {
-  network.route(path, () => new Response(html('You are offline', { stylesheets: ['/assets/app-1.css'] }), { headers: { 'Content-Type': 'text/html' } }));
-  serveAsset('/assets/app-1.css');
+  network.route(path, () => new Response(html('You are offline', { stylesheets: ['/assets/app-AAAA0001.css'] }), { headers: { 'Content-Type': 'text/html' } }));
+  serveAsset('/assets/app-AAAA0001.css');
 }
 
 async function start(options: OfflinePagesOptions = {}): Promise<OfflinePages> {
@@ -106,13 +108,13 @@ describe('the requests the worker takes', () => {
       new FakeFetchEvent(new Request(`${ORIGIN}/a/page`, { method: 'HEAD' }), 'navigate'),
       navigation('https://other.test/a/page'),
       payloadRequest('https://other.test/a/page'),
-      new FakeFetchEvent(new Request('https://cdn.test/a/assets/app-1.js'), 'cors'),
+      new FakeFetchEvent(new Request('https://cdn.test/a/assets/app-AAAA0001.js'), 'cors'),
       navigation(`${ORIGIN}/b/page`),
       navigation(`${ORIGIN}/ab/page`),
       navigation(`${ORIGIN}/a%2Fpage`),
       navigation(`${ORIGIN}/A/page`),
       payloadRequest(`${ORIGIN}/about`),
-      new FakeFetchEvent(new Request(`${ORIGIN}/assets/app-1.js`), 'cors'),
+      new FakeFetchEvent(new Request(`${ORIGIN}/assets/app-AAAA0001.js`), 'cors'),
       new FakeFetchEvent(new Request(`${ORIGIN}/a/images/logo.png`), 'no-cors'),
     ];
     for (const event of events) {
@@ -124,7 +126,7 @@ describe('the requests the worker takes', () => {
 
   it('takes page loads, payloads and built assets below the base path', async () => {
     const worker = await start({ basePath: '/a', fallback: undefined });
-    for (const event of [navigation(`${ORIGIN}/a`), navigation(`${ORIGIN}/a/page`), payloadRequest(`${ORIGIN}/a/page?q=1`), new FakeFetchEvent(new Request(`${ORIGIN}/a/assets/app-1.js`), 'cors')]) {
+    for (const event of [navigation(`${ORIGIN}/a`), navigation(`${ORIGIN}/a/page`), payloadRequest(`${ORIGIN}/a/page?q=1`), new FakeFetchEvent(new Request(`${ORIGIN}/a/assets/app-AAAA0001.js`), 'cors')]) {
       expect(worker.handle(event), event.request.url).toBe(true);
       await event.answer();
       await event.done();
@@ -463,6 +465,39 @@ describe("the visitor's scope", () => {
     });
   });
 
+  it('stores no late answer when two workers cleared at once and one read the state before the other wrote it', async () => {
+    const first = await start({ fallback: undefined });
+    const second = offlinePages({ fallback: undefined });
+    const slow = storage.pauseNextMatch(`netjes-offline:${ORIGIN}/:state`);
+    const secondClear = second.clear();
+    await slow.reading;
+    const firstGeneration = await first.clear();
+    // Begun after the first clear, and before the second one wrote what it decided.
+    visitor = 'A';
+    servePage('/p');
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    first.handle(late);
+    await network.arrival('/p');
+    slow.resume();
+    const secondGeneration = await secondClear;
+    expect(secondGeneration).not.toBe(firstGeneration);
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+    expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
+  });
+
+  it('changes the state under a Web Lock where the browser has them', async () => {
+    const names: string[] = [];
+    vi.stubGlobal('navigator', {
+      locks: { request: (name: string, work: () => Promise<unknown>) => (names.push(name), work()) },
+    });
+    const worker = await start({ fallback: undefined });
+    await worker.clear();
+    expect(names).toContain(`netjes-offline:${ORIGIN}/:state`);
+  });
+
   it('reads the scope it stored under after a restart', async () => {
     const first = await start();
     await storeAs(first, 'A', '/a');
@@ -482,13 +517,33 @@ describe("the visitor's scope", () => {
   });
 });
 
+describe('storage that fails', () => {
+  it('still answers from the network when the caches cannot be opened', async () => {
+    servePage('/page');
+    serveAsset('/assets/app-AAAA0001.js');
+    const worker = await start({ fallback: undefined });
+    storage.broken = true;
+    expect((await open(worker, '/page')).text).toContain('<h1>/page for anon</h1>');
+    expect(JSON.parse((await data(worker, '/page')).text).url).toBe('/page');
+    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/app-AAAA0001.js`), 'cors'))).text).toBe('/* /assets/app-AAAA0001.js */');
+  });
+
+  it('fails the installation when the fallback answers anything but a 200', async () => {
+    network.route('/offline', () => new Response(html('Made'), { status: 201, headers: { 'Content-Type': 'text/html' } }));
+    const worker = offlinePages({ fallback: '/offline' });
+    const install = new FakeExtendableEvent();
+    worker.install(install);
+    await expect(install.done()).rejects.toThrow(/201/);
+  });
+});
+
 describe('keep and clear', () => {
   it('keep() stores the document, the payload and the assets of each page', async () => {
-    servePage('/checklist', { assets: { stylesheets: ['/assets/app-1.css'], scripts: ['/assets/entry-1.js'], modulePreloads: ['/assets/chunk-1.js'] } });
+    servePage('/checklist', { assets: { stylesheets: ['/assets/app-AAAA0001.css'], scripts: ['/assets/entry-AAAA0001.js'], modulePreloads: ['/assets/chunk-AAAA0001.js'] } });
     servePage('/start');
-    serveAsset('/assets/app-1.css');
-    serveAsset('/assets/entry-1.js');
-    serveAsset('/assets/chunk-1.js');
+    serveAsset('/assets/app-AAAA0001.css');
+    serveAsset('/assets/entry-AAAA0001.js');
+    serveAsset('/assets/chunk-AAAA0001.js');
     const worker = await start({ fallback: undefined });
     await worker.keep(['/checklist#step-2', '/start']);
 
@@ -497,7 +552,7 @@ describe('keep and clear', () => {
     expect((await open(worker, '/checklist')).text).toContain('<h1>/checklist for anon</h1>');
     expect(JSON.parse((await data(worker, '/checklist')).text).url).toBe('/checklist');
     expect((await open(worker, '/start')).text).toContain('<h1>/start for anon</h1>');
-    for (const asset of ['/assets/app-1.css', '/assets/entry-1.js', '/assets/chunk-1.js']) {
+    for (const asset of ['/assets/app-AAAA0001.css', '/assets/entry-AAAA0001.js', '/assets/chunk-AAAA0001.js']) {
       const { text } = await go(worker, new FakeFetchEvent(new Request(ORIGIN + asset), 'cors'));
       expect(text).toBe(`/* ${asset} */`);
     }
@@ -529,6 +584,22 @@ describe('keep and clear', () => {
     network.release('/p');
     await expect(kept).rejects.toThrow(/visitor changed/);
     expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
+  });
+
+  it('keep() fails when the visitor changes between the pages it stores', async () => {
+    network.route('/manual', (request) => {
+      const data = request.headers.get('X-Netjes-Data') === '1';
+      const headers = { 'Content-Type': data ? 'application/json' : 'text/html', 'X-Netjes-Offline': '1', 'X-Netjes-Offline-Scope': data ? 'B' : 'A' };
+      return new Response(data ? '{"kind":"page"}' : html('/manual'), { headers });
+    });
+    const worker = await start({ fallback: undefined });
+    await expect(worker.keep('/manual')).rejects.toThrow(/visitor changed/);
+    expect(storage.holding(`${ORIGIN}/manual`)).toEqual([]);
+
+    const event = new FakeMessageEvent({ type: 'netjes:keep', urls: ['/manual'] });
+    worker.message(event);
+    await event.done();
+    expect(event.port.messages).toEqual([{ type: 'netjes:failed' }]);
   });
 
   it('clear() deletes every stored page but keeps the fallback', async () => {
@@ -564,7 +635,8 @@ describe('keep and clear', () => {
     event.port.onMessage = () => (storedWhenAcknowledged = storage.holding(`${ORIGIN}/a`));
     expect(worker.message(event)).toBe(true);
     await event.done();
-    expect(event.port.messages).toEqual([{ type: 'netjes:done', generation: before + 1 }]);
+    expect(event.port.messages).toEqual([{ type: 'netjes:done', generation: expect.any(Number) }]);
+    expect((event.port.messages[0] as { generation: number }).generation).not.toBe(before);
     expect(storedWhenAcknowledged).toEqual([]);
   });
 
@@ -592,14 +664,14 @@ describe('assets', () => {
   it('stores the built assets a stored document lists, and no others', async () => {
     servePage('/page', {
       assets: {
-        stylesheets: ['/assets/app-1.css', 'https://cdn.test/assets/font.css'],
-        modulePreloads: ['/assets/chunk-1.js?v=1&amp;x=2'],
-        scripts: ['/assets/entry-1.js', '/other/script.js'],
+        stylesheets: ['/assets/app-AAAA0001.css', 'https://cdn.test/assets/font.css'],
+        modulePreloads: ['/assets/chunk&#45;AAAA0001.js'],
+        scripts: ['/assets/entry-AAAA0001.js', '/other/script.js'],
       },
     });
-    serveAsset('/assets/app-1.css');
-    serveAsset('/assets/chunk-1.js?v=1&x=2');
-    serveAsset('/assets/entry-1.js');
+    serveAsset('/assets/app-AAAA0001.css');
+    serveAsset('/assets/chunk-AAAA0001.js');
+    serveAsset('/assets/entry-AAAA0001.js');
     serveAsset('/other/script.js');
     const worker = await start({ fallback: undefined });
     await open(worker, '/page');
@@ -607,35 +679,62 @@ describe('assets', () => {
     expect(network.requests.some((r) => r.url.startsWith('https://cdn.test'))).toBe(false);
 
     network.state = 'down';
-    for (const asset of ['/assets/app-1.css', '/assets/chunk-1.js?v=1&x=2', '/assets/entry-1.js']) {
+    for (const asset of ['/assets/app-AAAA0001.css', '/assets/chunk-AAAA0001.js', '/assets/entry-AAAA0001.js']) {
       expect((await go(worker, new FakeFetchEvent(new Request(ORIGIN + asset), 'cors'))).text).toBe(`/* ${asset} */`);
     }
-    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/missing.js`), 'cors'))).response.type).toBe('error');
+    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/missing-AAAA0009.js`), 'cors'))).response.type).toBe('error');
+  });
+
+  it('leaves files under /assets without a build hash, or with a query, to the browser', async () => {
+    const worker = await start({ fallback: undefined });
+    for (const path of ['/assets/readme.txt', '/assets/app.js', '/assets/app-AAAA0001.js?x=1', '/assets/notes-AAAA0001.txt', '/assets/sub/app-AAAA0001.js']) {
+      const event = new FakeFetchEvent(new Request(ORIGIN + path), 'cors');
+      expect(worker.handle(event), path).toBe(false);
+    }
+  });
+
+  it('stores no listed asset without a build hash, and none that came by a redirect or with another status', async () => {
+    servePage('/page', { assets: { scripts: ['/assets/readme.txt', '/assets/moved-AAAA0003.js', '/assets/made-AAAA0004.js', '/assets/app-AAAA0001.js'] } });
+    serveAsset('/assets/readme.txt');
+    serveAsset('/assets/app-AAAA0001.js');
+    network.route('/assets/made-AAAA0004.js', () => new Response('made', { status: 201 }));
+    network.route('/assets/moved-AAAA0003.js', () => {
+      const response = new Response('<h1>Sign in</h1>', { headers: { 'Content-Type': 'text/html' } });
+      Object.defineProperty(response, 'redirected', { value: true });
+      return response;
+    });
+    const worker = await start({ fallback: undefined });
+    await open(worker, '/page');
+    expect(network.requestsFor('/assets/readme.txt')).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/assets/moved-AAAA0003.js`)).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/assets/made-AAAA0004.js`)).toEqual([]);
+    expect(storage.holding(`${ORIGIN}/assets/app-AAAA0001.js`)).toEqual([`netjes-offline:${ORIGIN}/:assets`]);
+    await expect(worker.keep('/page')).rejects.toThrow(/assets/);
   });
 
   it("keeps a stored document's assets after a deploy and drops those no stored document lists", async () => {
-    servePage('/a', { assets: { scripts: ['/assets/a-1.js'] } });
-    servePage('/b', { assets: { scripts: ['/assets/b-1.js'] } });
-    serveAsset('/assets/a-1.js');
-    serveAsset('/assets/b-1.js');
-    serveAsset('/assets/b-2.js');
+    servePage('/a', { assets: { scripts: ['/assets/a-AAAA0001.js'] } });
+    servePage('/b', { assets: { scripts: ['/assets/b-AAAA0001.js'] } });
+    serveAsset('/assets/a-AAAA0001.js');
+    serveAsset('/assets/b-AAAA0001.js');
+    serveAsset('/assets/b-AAAA0002.js');
     const worker = await start({ fallback: undefined });
     await open(worker, '/a');
     await open(worker, '/b');
     // A deploy: /b now lists its new build.
-    servePage('/b', { assets: { scripts: ['/assets/b-2.js'] } });
+    servePage('/b', { assets: { scripts: ['/assets/b-AAAA0002.js'] } });
     await open(worker, '/b');
 
     network.state = 'down';
     const asset = async (path: string) => (await go(worker, new FakeFetchEvent(new Request(ORIGIN + path), 'cors'))).response;
-    expect((await asset('/assets/a-1.js')).ok).toBe(true);
-    expect((await asset('/assets/b-2.js')).ok).toBe(true);
-    expect((await asset('/assets/b-1.js')).type).toBe('error');
+    expect((await asset('/assets/a-AAAA0001.js')).ok).toBe(true);
+    expect((await asset('/assets/b-AAAA0002.js')).ok).toBe(true);
+    expect((await asset('/assets/b-AAAA0001.js')).type).toBe('error');
   });
 
   it("keeps the fallback's assets when no page is stored", async () => {
-    servePage('/a', { assets: { scripts: ['/assets/a-1.js'] } });
-    serveAsset('/assets/a-1.js');
+    servePage('/a', { assets: { scripts: ['/assets/a-AAAA0001.js'] } });
+    serveAsset('/assets/a-AAAA0001.js');
     const worker = await start();
     await open(worker, '/a');
     await worker.clear();
@@ -644,8 +743,8 @@ describe('assets', () => {
     await activate.done();
 
     network.state = 'down';
-    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/app-1.css`), 'cors'))).response.ok).toBe(true);
-    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/a-1.js`), 'cors'))).response.type).toBe('error');
+    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/app-AAAA0001.css`), 'cors'))).response.ok).toBe(true);
+    expect((await go(worker, new FakeFetchEvent(new Request(`${ORIGIN}/assets/a-AAAA0001.js`), 'cors'))).response.type).toBe('error');
   });
 });
 
