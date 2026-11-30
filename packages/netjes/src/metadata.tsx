@@ -143,7 +143,7 @@ export function resolveMetadata(
   layouts: readonly (Metadata | undefined)[],
   page: Metadata | undefined,
   server?: Metadata,
-  base: { siteUrl?: string | undefined; basePath?: string | undefined } = {},
+  base: { siteUrl?: string | undefined; basePath?: string | undefined; localeAlternates?: Record<string, string> | undefined } = {},
 ): ResolvedMetadata {
   let resolved: ResolvedMetadata = {};
   let template: string | undefined;
@@ -167,7 +167,9 @@ export function resolveMetadata(
     if (icons) resolved.icons = { ...resolved.icons, ...icons };
     if (other) resolved.other = { ...resolved.other, ...other };
   }
-  return fillTwitter(withAbsoluteUrls(resolved, metadataBase ?? null, base.basePath ?? ''));
+  const generatedLanguages = resolved.alternates?.languages === undefined ? base.localeAlternates : undefined;
+  if (generatedLanguages !== undefined) resolved.alternates = { ...resolved.alternates, languages: generatedLanguages };
+  return fillTwitter(withAbsoluteUrls(resolved, metadataBase ?? null, base.basePath ?? '', generatedLanguages !== undefined));
 }
 
 /** Warnings given in this process (development only): each once. */
@@ -187,7 +189,7 @@ const ABSOLUTE = /^[a-z][a-z\d+.-]*:/i;
  * with it already, as `<Link>` does; another relative one against the base path's folder. Without a base they stay as
  * given, and a relative image, which a link preview cannot load, is warned about once in development.
  */
-function withAbsoluteUrls(resolved: ResolvedMetadata, base: string | URL | null, basePath: string): ResolvedMetadata {
+function withAbsoluteUrls(resolved: ResolvedMetadata, base: string | URL | null, basePath: string, appRelativeLanguages: boolean): ResolvedMetadata {
   const root = base === null ? null : String(base).replace(/\/+$/, '');
   const absolute = (url: string): string => {
     if (root === null || url === '' || ABSOLUTE.test(url)) return url;
@@ -210,10 +212,12 @@ function withAbsoluteUrls(resolved: ResolvedMetadata, base: string | URL | null,
   const result: ResolvedMetadata = { ...resolved };
   if (resolved.alternates) {
     const { canonical, languages } = resolved.alternates;
+    // Generated paths are known to be below the app's base path, even when their first segment has the same name.
+    const languageUrl = (path: string) => appRelativeLanguages ? `${root ?? ''}${basePath}${path}` : absolute(path);
     result.alternates = {
       ...resolved.alternates,
       ...(canonical !== undefined ? { canonical: absolute(canonical) } : {}),
-      ...(languages ? { languages: Object.fromEntries(Object.entries(languages).map(([lang, href]) => [lang, absolute(href)])) } : {}),
+      ...(languages ? { languages: Object.fromEntries(Object.entries(languages).map(([lang, href]) => [lang, languageUrl(href)])) } : {}),
     };
   }
   if (resolved.openGraph) {

@@ -28,6 +28,8 @@ internal sealed record PagePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DraftMode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Locale,
+    // Alternate locales by tag, as paths below the app's base path. JsonObject preserves the configured tags.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? LocaleAlternates,
     // Each mounted page package's URL for this request, by npm name (a JsonObject, which no DictionaryKeyPolicy renames).
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? Mounts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentPayload? Document)

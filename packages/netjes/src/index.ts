@@ -25,7 +25,7 @@ export {
 } from './href.ts';
 export { Image, type ImageProps } from './image.tsx';
 export { Link, type LinkProps } from './link.tsx';
-export { useLocale } from './locale.ts';
+export { useAlternateLocales, useLocale } from './locale.ts';
 export type { ErrorPageProps, LayoutProps } from './modules.ts';
 export {
   type Mounted,

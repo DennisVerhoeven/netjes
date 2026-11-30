@@ -1628,6 +1628,7 @@ export function RouterProvider({
             pageKey={pageKeyOf(view.loaded)}
             retry={() => void router.refresh()}
             metadata={view.loaded.payload.metadata}
+            localeAlternates={view.loaded.payload.localeAlternates}
           />
         </ErrorBoundary>
       </Shell>

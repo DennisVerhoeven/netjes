@@ -88,6 +88,7 @@ internal sealed class StaticExportService(
 
     /// <summary>A URL no page serves, so the app answers with its 404 page.</summary>
     private const string NotFoundProbe = "/__netjes_export_404";
+    private const string LocalizedNotFoundProbe = "/_netjes/__netjes_export_404";
 
     /// <summary>Left in the output so a later export knows the directory is its own to replace.</summary>
     internal const string Marker = ".netjes-export";
@@ -131,12 +132,13 @@ internal sealed class StaticExportService(
 
     private async Task<int> ExportAsync(string output, CancellationToken cancellationToken)
     {
-        var (pages, endpointFiles, problems, warnings) = await PlanAsync();
+        using var client = services.GetRequiredService<ExportClient>().Create();
+        var (pages, endpointFiles, problems, warnings) = await PlanAsync(client.BaseAddress);
         List<OutputFile> files =
         [
             new("/" + Marker, "the export's marker"),
             new("/404.html", "the not-found page"),
-            .. pages.Select(page => new OutputFile(page.Url.TrimEnd('/') + "/index.html", $"{page.Url} ({page.Pattern})")),
+            .. pages.Select(page => new OutputFile(page.Path.TrimEnd('/') + "/index.html", $"{page.Path} ({page.Pattern})")),
             .. endpointFiles.Select(file => new OutputFile(file.Url, $"{file.Url} ({file.Route})")),
         ];
         problems.AddRange(ClientBuildProblems(endpointFiles));
@@ -155,7 +157,7 @@ internal sealed class StaticExportService(
         }
 
         // Before the first request: MapSitemap lists these pages in the export.
-        services.GetRequiredService<ExportPlan>().Pages = [.. pages.Select(page => (page.Url, page.Pattern))];
+        services.GetRequiredService<ExportPlan>().SetPages(pages);
         var queryStrings = services.GetRequiredService<ILoggerFactory>().CreateLogger(QueryStringCategory);
         foreach (var warning in warnings)
         {
@@ -187,10 +189,10 @@ internal sealed class StaticExportService(
         Directory.CreateDirectory(output);
         await File.WriteAllTextAsync(Path.Combine(output, Marker), "Written by netjes export; the next export replaces this directory.\n", cancellationToken);
         CopyClientBuild(output);
-        using var client = services.GetRequiredService<ExportClient>().Create();
         var failures = 0;
-        foreach (var (url, _) in pages)
+        foreach (var page in pages)
         {
+            var url = page.Path;
             var html = await RenderAsync(client, url, StatusCodes.Status200OK, cancellationToken);
             if (html is null)
             {
@@ -201,7 +203,9 @@ internal sealed class StaticExportService(
             await WriteAsync(FileFor(output, url), html, cancellationToken);
         }
 
-        if (await RenderAsync(client, NotFoundProbe, StatusCodes.Status404NotFound, cancellationToken) is { } notFound)
+        // A localized slug page could answer or redirect an unprefixed probe. Locale routing leaves /_netjes alone.
+        var notFoundProbe = services.GetService<LocalizationMarker>() is null ? NotFoundProbe : LocalizedNotFoundProbe;
+        if (await RenderAsync(client, notFoundProbe, StatusCodes.Status404NotFound, cancellationToken) is { } notFound)
         {
             await WriteAsync(Path.Combine(output, "404.html"), notFound, cancellationToken);
         }
@@ -274,9 +278,6 @@ internal sealed class StaticExportService(
         return problems;
     }
 
-    /// <summary>A URL to render and the page pattern it comes from.</summary>
-    private sealed record PlannedPage(string Url, string Pattern);
-
     /// <summary>
     /// A file the export writes: its path in the output as a URL path (<c>/about/index.html</c>, each segment as the URL
     /// has it), and what writes it, for the messages (<c>/about (/about)</c>).
@@ -299,11 +300,12 @@ internal sealed class StaticExportService(
     /// The URL of every page to render and of every endpoint to write as a file, or why some page or endpoint cannot be
     /// exported, and the warnings about what it would write (<see cref="QueryStringWarnings"/>).
     /// </summary>
-    private async Task<(List<PlannedPage> Pages, List<PlannedFile> Files, List<string> Problems, List<ExportWarning> Warnings)> PlanAsync()
+    private async Task<(List<LocaleRouteEntry> Pages, List<PlannedFile> Files, List<string> Problems, List<ExportWarning> Warnings)> PlanAsync(Uri? address)
     {
         var table = services.GetRequiredService<IRouteTableProvider>().Current;
         var endpoints = services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
-        var planned = new List<PlannedPage>();
+        var planned = new List<LocaleRouteEntry>();
+        var localization = LocaleRouteValues.Options(services);
         var exported = new List<ExportedPage>();
         var problems = new List<string>();
         // A fallback policy protects every endpoint without authorization metadata of its own.
@@ -348,19 +350,21 @@ internal sealed class StaticExportService(
                 continue;
             }
 
-            if (get?.Metadata.GetMetadata<StaticParamsMetadata>() is not { } staticParams)
+            var localeValues = new LocaleRouteValues(page, localization);
+            var staticParams = get?.Metadata.GetMetadata<StaticParamsMetadata>();
+            if (staticParams is null && localeValues.NeedsStaticParams)
             {
                 problems.Add($"{page.Pattern} is dynamic; list the pages to export with .StaticParams(...) on its loader, or .ExcludeFromExport().");
                 continue;
             }
 
-            var urls = new List<string>();
+            var entries = new List<LocaleRouteEntry>();
             await using var scope = services.CreateAsyncScope();
-            foreach (var values in staticParams.Parameters(scope.ServiceProvider))
+            foreach (var values in staticParams?.Parameters(scope.ServiceProvider) ?? [new RouteValueDictionary()])
             {
                 try
                 {
-                    urls.Add(UrlFor(page, new RouteValueDictionary(values)));
+                    entries.AddRange(localeValues.Expand(new RouteValueDictionary(values), row => UrlFor(page, row, localeValues.HasLocale)));
                 }
                 catch (ArgumentException ex)
                 {
@@ -368,8 +372,21 @@ internal sealed class StaticExportService(
                 }
             }
 
-            planned.AddRange(urls.Select(url => new PlannedPage(url, page.Pattern)));
-            exported.Add(new(page, get, urls));
+            if (localeValues.HasLocale && localization is { PrefixDefaultLocale: false })
+            {
+                // Match the GET that will write the file, stopping after routing. No loader or other endpoint runs.
+                var probe = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+                if (address is not null)
+                {
+                    probe.Request.Scheme = address.Scheme;
+                    probe.Request.Host = new HostString(address.Authority);
+                }
+
+                await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: true);
+            }
+
+            planned.AddRange(entries);
+            exported.Add(new(page, get, [.. entries.Select(entry => entry.Path)]));
         }
 
         var files = PlanFiles(endpoints, fallback, problems);
@@ -667,7 +684,7 @@ internal sealed class StaticExportService(
         .Select(segment => Uri.UnescapeDataString(segment).Normalize(NormalizationForm.FormC).TrimEnd('.', ' ').ToUpperInvariant())
         .Where(segment => segment.Length > 0));
 
-    private static string UrlFor(PageRoute page, RouteValueDictionary values)
+    private static string UrlFor(PageRoute page, RouteValueDictionary values, bool escapeLiterals)
     {
         var parameters = page.Parameters.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
         var segments = new List<string>();
@@ -676,7 +693,7 @@ internal sealed class StaticExportService(
             var name = segment.Trim('[', ']').TrimStart('.');
             if (!segment.StartsWith('[') || !parameters.TryGetValue(name, out var parameter))
             {
-                segments.Add(segment);
+                segments.Add(escapeLiterals ? Uri.EscapeDataString(segment) : segment);
                 continue;
             }
 

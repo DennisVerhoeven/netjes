@@ -216,11 +216,39 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         // And the URL without the prefix is routed back here: routing gives it to no endpoint of the app's own, and the
         // path with the prefix, asked as that request would ask it, to this page.
         return SafeLocation.StaysOnTheSite(location) && !IsLocale(first) && !IsReserved(first)
-            && await RouteAsync(http, rest) is { Failed: false } target && IsLeftOver(target.Endpoint)
-            && await RouteAsync(http, WithLocale(_default, rest)) is { Failed: false } back && IsSamePage(back.Endpoint, page)
+            && await ResolvesWithoutLocaleAsync(http, rest, page.Metadata.GetMetadata<PageEndpointMetadata>()!.Pattern!, allowRootRedirect: false)
             ? location
             : null;
     }
+
+    /// <summary>Whether a query-free GET can reach this page at its bare path, directly or by the locale redirect.</summary>
+    public async Task<bool> CanUseBarePathAsync(HttpContext http, string path, string pattern)
+    {
+        if (!SafeLocation.StaysOnTheSite(path))
+        {
+            return false;
+        }
+
+        var (method, query) = (http.Request.Method, http.Request.QueryString);
+        http.Request.Method = HttpMethods.Get;
+        http.Request.QueryString = QueryString.Empty;
+        try
+        {
+            return await ResolvesWithoutLocaleAsync(http, PathString.FromUriComponent(path).Value!, pattern, allowRootRedirect: options.PrefixDefaultLocale);
+        }
+        finally
+        {
+            http.Request.Method = method;
+            http.Request.QueryString = query;
+        }
+    }
+
+    private async Task<bool> ResolvesWithoutLocaleAsync(HttpContext http, string path, string pattern, bool allowRootRedirect) =>
+        await RouteAsync(http, path) is { Failed: false } target
+        && (IsLeftOver(target.Endpoint) || (allowRootRedirect && target.Endpoint?.Metadata.GetMetadata<LocaleRedirectMetadata>() is not null))
+        && await RouteAsync(http, WithLocale(_default, path)) is { Failed: false, Endpoint: { } endpoint }
+        && IsLocalizedPage(endpoint)
+        && string.Equals(endpoint.Metadata.GetMetadata<PageEndpointMetadata>()!.Pattern, pattern, StringComparison.Ordinal);
 
     /// <summary>What routing chose for a path, with the request's method, host and headers.</summary>
     private sealed record Routed(Endpoint? Endpoint, RouteValueDictionary Values, bool Failed);

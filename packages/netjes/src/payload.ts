@@ -136,6 +136,8 @@ export type PagePayload = {
   basePath?: string;
   /** The request culture, with `AddNetjesLocalization`. */
   locale?: string;
+  /** The current page’s alternate locale URLs, relative to the app root. */
+  localeAlternates?: Record<string, string>;
   /**
    * Each mounted page package's URL for this request, by npm name, without the base path: `/help`, `/acme/help`, or `/`
    * for a package mounted at the root. Null when the request has no value for one of the prefix's parameters. Left out
@@ -381,6 +383,14 @@ function pagePayload(json: Json): PagePayload {
   if (json.renderedAt !== undefined && json.renderedAt !== null) payload.renderedAt = number(json.renderedAt, 'renderedAt');
   if (json.basePath !== undefined && json.basePath !== null) payload.basePath = string(json.basePath, 'basePath');
   if (json.locale !== undefined && json.locale !== null) payload.locale = string(json.locale, 'locale');
+  if (json.localeAlternates !== undefined && json.localeAlternates !== null) {
+    payload.localeAlternates = Object.fromEntries(
+      Object.entries(object(json.localeAlternates, 'localeAlternates')).map(([locale, path]) => {
+        const field = `localeAlternates.${locale}`;
+        return [languageTag(locale, field), appPath(path, field)];
+      }),
+    );
+  }
   if (json.mounts !== undefined && json.mounts !== null) payload.mounts = mounts(json.mounts);
   if (json.draftMode !== undefined && json.draftMode !== null) {
     if (typeof json.draftMode !== 'boolean') fail('draftMode must be a boolean');

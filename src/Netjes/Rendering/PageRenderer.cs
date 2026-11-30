@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
+using Netjes.Export;
 using Netjes.Routing;
 using Netjes.Sidecar;
 
@@ -638,8 +640,11 @@ internal sealed class PageRenderer(
                 ? [.. intercepts.Select(i => new InterceptPayload(i.Segment, i.Slot, i.Page, ParamsOrNull(SlotPattern.ParamsFor(PartsOf(i.Pattern), UrlSegments(http)))))]
                 : null,
             DraftMode: draftMode,
-            BasePath: http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null,
+            BasePath: http.Request.PathBase.HasValue ? http.Request.PathBase.ToUriComponent() : null,
             Locale: locale,
+            LocaleAlternates: status == StatusCodes.Status200OK && pageKind is null && route is not null
+                ? await LocaleAlternatesForAsync(http, route)
+                : null,
             Mounts: MountsFor(http),
             Document: documentAssets is null
                 ? null
@@ -1339,6 +1344,33 @@ internal sealed class PageRenderer(
         }
 
         return result;
+    }
+
+    private async Task<JsonObject?> LocaleAlternatesForAsync(HttpContext http, string pattern)
+    {
+        var services = http.RequestServices;
+        if (LocaleRouteValues.Options(services) is not { Alternates: true } options || routes.Current.Find(pattern) is not { } route)
+        {
+            return null;
+        }
+
+        var localeValues = new LocaleRouteValues(route, options);
+        if (!localeValues.HasLocale || http.Request.RouteValues[options.RouteParameter] is not string)
+        {
+            return null;
+        }
+
+        var values = new RouteValueDictionary(http.Request.RouteValues);
+        values.Remove(options.RouteParameter);
+        var candidates = localeValues.Expand(values, row => LocaleRouteValues.PathFor(route, row, escapeLiterals: true));
+        var export = context.Command is { Name: "export" };
+        var entries = export
+            ? services.GetRequiredService<ExportPlan>().InGroup(candidates.FirstOrDefault()?.Group)
+            : await LocaleRouteValues.SelectPathsAsync([.. candidates], http, options, export: false);
+        var alternates = LocaleRouteValues.Alternates(entries, options, export);
+        return alternates.Count == 0
+            ? null
+            : new JsonObject(alternates.Select(link => KeyValuePair.Create<string, JsonNode?>(link.Key, JsonValue.Create(link.Value))));
     }
 
     private static IReadOnlyDictionary<string, object?>? ParamsOrNull(Dictionary<string, object?>? values) => values is { Count: > 0 } ? values : null;
