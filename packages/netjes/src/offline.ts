@@ -75,17 +75,22 @@ export async function keepOffline(href: Href | readonly Href[]): Promise<void> {
   await send(registration.active, { type: 'netjes:keep', urls }, KEEP_TIMEOUT_MS);
 }
 
+/** What follows `<prefix>:pages:` in a page cache's name: the visitor's scope and the cache's random id, nothing more. */
+const PAGE_CACHE_REST = /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/;
+
 /**
- * Deletes this app's stored pages: every cache whose name starts with the worker's page prefix for the app's base path,
- * listed again until none is left. It needs no worker and sends no message. Sign the visitor out first, then await it.
+ * Deletes this app's stored pages: every cache the worker named as a page cache of the app's base path, listed again
+ * until none is left. It needs no worker and sends no message. Sign the visitor out first, then await it.
  */
 export async function clearOffline(): Promise<void> {
   if (typeof caches === 'undefined') return;
-  // The worker names a visitor's cache `netjes-offline:<registration scope>:pages:<scope>:<id>`, registered at the base path.
+  // The worker names a visitor's cache `netjes-offline:<registration scope>:pages:<scope>:<id>`, registered at the base
+  // path. The whole name counts: a nested app at `/docs/:pages:x` has caches that start with this prefix too.
   const prefix = `netjes-offline:${new URL(`${basePath()}/`, window.location.href).href}:pages:`;
+  const isPageCache = (name: string) => name.startsWith(prefix) && PAGE_CACHE_REST.test(name.slice(prefix.length));
   // A worker can open a cache after a listing; it opens at most one per page response, so this ends.
   for (;;) {
-    const names = (await caches.keys()).filter((name) => name.startsWith(prefix));
+    const names = (await caches.keys()).filter(isPageCache);
     if (names.length === 0) return;
     await Promise.all(names.map((name) => caches.delete(name)));
   }

@@ -22,6 +22,13 @@ const names = {
   other: 'app-data',
 };
 
+/** The caches of an app at /docs/:pages:x, nested in /docs: each name begins as the /docs app's page caches do. */
+const colliding = {
+  pages: 'netjes-offline:https://example.com/docs/:pages:x/:pages:anon:0123456789abcdef0123456789abcdef',
+  assets: 'netjes-offline:https://example.com/docs/:pages:x/:assets',
+  shell: 'netjes-offline:https://example.com/docs/:pages:x/:shell',
+};
+
 class TestMessageChannel {
   port1 = { onmessage: (_event: { data: unknown }) => {}, close: vi.fn() };
   port2 = { postMessage: (data: unknown) => this.port1.onmessage({ data }) };
@@ -189,6 +196,36 @@ describe('clearOffline', () => {
 
     expect(storage.delete.mock.calls.map(([name]) => name)).toEqual(deleted);
     expect([...held]).toEqual(kept);
+  });
+
+  it('takes no cache of a nested app whose path begins as its page caches do', async () => {
+    const nested = [colliding.pages, colliding.assets, colliding.shell];
+    const { held, storage } = cacheStorage([names.anon, names.signedIn, names.assets, names.shell, ...nested]);
+
+    await netjes.clearOffline();
+
+    expect(storage.delete.mock.calls.map(([name]) => name)).toEqual([names.anon, names.signedIn]);
+    expect([...held]).toEqual([names.assets, names.shell, ...nested]);
+
+    // The nested app's own clear takes its page cache only.
+    setBasePath('/docs/:pages:x');
+    held.add(names.anon);
+    await netjes.clearOffline();
+    expect([...held]).toEqual([names.assets, names.shell, colliding.assets, colliding.shell, names.anon]);
+  });
+
+  it.each([
+    ['an id in capitals', 'netjes-offline:https://example.com/docs/:pages:anon:0123456789ABCDEF0123456789ABCDEF'],
+    ['a short id', 'netjes-offline:https://example.com/docs/:pages:anon:0123456789abcdef'],
+    ['no scope', 'netjes-offline:https://example.com/docs/:pages::0123456789abcdef0123456789abcdef'],
+    ['a scope of 65 characters', `netjes-offline:https://example.com/docs/:pages:${'a'.repeat(65)}:0123456789abcdef0123456789abcdef`],
+    ['a name that goes on', 'netjes-offline:https://example.com/docs/:pages:anon:0123456789abcdef0123456789abcdef:x'],
+  ])('keeps a cache the worker would not name: %s', async (_case, name) => {
+    const { held } = cacheStorage([names.anon, name]);
+
+    await netjes.clearOffline();
+
+    expect([...held]).toEqual([name]);
   });
 
   it('lists again after deleting, and deletes a cache that appeared meanwhile', async () => {
