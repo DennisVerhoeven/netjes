@@ -19,7 +19,7 @@ const version = JSON.parse(await readFile(new URL('../package.json', import.meta
 
 // Every command, its usage line and its own options, as `netjes help <command>` must show them.
 const COMMANDS: [string, string, string[]][] = [
-  ['new', 'netjes new <dir> [options]', ['--name <Name>', '--packages', '--skip-install']],
+  ['new', 'netjes new <dir> [options]', ['--name <Name>', '--packages', '--package-manager <npm|pnpm>', '--skip-install']],
   ['dev', 'netjes dev [options]', ['--no-watch']],
   ['build', 'netjes build [options]', []],
   ['start', 'netjes start [options]', ['--dll <path>']],

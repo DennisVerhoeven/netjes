@@ -1,0 +1,15 @@
+**/node_modules
+**/.pnpm-store
+**/bin
+**/obj
+**/dist
+**/.vite
+**/test-results
+**/playwright-report
+__APP_DIR__/publish
+__APP_DIR__/tests
+__APP_DIR__/e2e
+**/.git
+**/.env
+**/.env.*
+!**/.env.example

@@ -1,5 +1,5 @@
 // @ts-check
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,12 +142,12 @@ export function fillNames(text, names) {
  * on a line of its own: what is between `<!--netjes:if name-->` and `<!--netjes:else-->` or `<!--netjes:end-->` stays
  * when the app has `name`, and what is between `<!--netjes:else-->` and `<!--netjes:end-->` stays when it does not.
  * @param {string} text
- * @param {{ tests: boolean; e2e: boolean }} has what the app has: a C# test project, a Playwright suite
+ * @param {{ tests: boolean; e2e: boolean; pnpm?: boolean }} has what the app has
  */
 export function keepSections(text, has) {
   return text.replace(
-    /^<!--netjes:if (tests|e2e)-->\n([\s\S]*?)(?:^<!--netjes:else-->\n([\s\S]*?))?^<!--netjes:end-->\n/gm,
-    (_, /** @type {'tests' | 'e2e'} */ name, /** @type {string} */ kept, /** @type {string | undefined} */ otherwise) =>
+    /^<!--netjes:if (tests|e2e|pnpm)-->\n([\s\S]*?)(?:^<!--netjes:else-->\n([\s\S]*?))?^<!--netjes:end-->\n/gm,
+    (_, /** @type {'tests' | 'e2e' | 'pnpm'} */ name, /** @type {string} */ kept, /** @type {string | undefined} */ otherwise) =>
       has[name] ? kept : (otherwise ?? ''),
   );
 }
@@ -158,11 +158,51 @@ export const readTemplate = (file) => readFile(path.join(TEMPLATE, file), 'utf8'
 /** @param {string} from @param {string} to */
 const toPosix = (from, to) => path.relative(from, to).split(path.sep).join('/');
 
+/** @param {string} target @param {'npm' | 'pnpm' | undefined} requested @param {string | undefined} userAgent */
+export async function packageSetup(target, requested, userAgent) {
+  if (requested === 'npm') return { manager: requested };
+  /** @type {'npm' | 'pnpm'} */
+  let manager = requested === 'pnpm' || userAgent?.startsWith('pnpm/') ? 'pnpm' : 'npm';
+  for (let dir = path.dirname(target); ; dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'pnpm-workspace.yaml');
+    if (statSync(manifest, { throwIfNoEntry: false })?.isFile()) {
+      const appDir = toPosix(dir, target);
+      if (/[\r\n]/.test(appDir)) throw new Error('workspace app folders cannot contain line breaks in the Docker build context');
+      return { manager: /** @type {const} */ ('pnpm'), appDir, matched: await workspaceIncludes(manifest, appDir) };
+    }
+    if (statSync(path.join(dir, 'pnpm-lock.yaml'), { throwIfNoEntry: false })?.isFile()) manager = 'pnpm';
+    if (path.dirname(dir) === dir) return { manager };
+  }
+}
+
+/** @param {string} manifest @param {string} appDir */
+async function workspaceIncludes(manifest, appDir) {
+  const { parse } = await import('yaml');
+  /** @type {unknown} */
+  const settings = parse(await readFile(manifest, 'utf8'), { merge: true });
+  if (settings == null) return false;
+  if (typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${manifest} must contain a YAML mapping`);
+  const globs = 'packages' in settings ? settings.packages : undefined;
+  if (globs == null) return false;
+  if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === 'string' && glob.length > 0)) {
+    throw new Error(`${manifest} must list nonempty strings under packages`);
+  }
+  if (appDir.split('/').some((part) => part === 'node_modules' || part === 'bower_components')) return false;
+  // pnpm matches package manifests, so `apps/shop/**` includes `apps/shop/package.json` itself.
+  const isExclusion = (/** @type {string} */ glob) => glob.startsWith('!') && !glob.startsWith('!(');
+  const patterns = globs.filter((glob) => !isExclusion(glob));
+  const excludes = globs.filter((glob) => isExclusion(glob) && (!glob.startsWith('!!') || glob.startsWith('!!(')))
+    .map((glob) => glob.slice(1));
+  const matches = (/** @type {string} */ glob) =>
+    path.posix.matchesGlob(`${appDir}/package.json`, path.posix.join(glob, 'package.json'));
+  return patterns.some(matches) && !excludes.some(matches);
+}
+
 /**
  * Copies the template into `target`, filling in the names and how Netjes is referenced: the local checkout
  * (ProjectReference + a `file:` dependency) or the published packages.
  * @param {string} target
- * @param {{ name?: string; packages?: boolean }} options
+ * @param {{ name?: string; packages?: boolean; manager?: 'npm' | 'pnpm'; workspace?: { appDir: string; dockerBuild: string } }} options
  */
 export async function scaffold(target, options = {}) {
   const found = await namesFor(target, options.name);
@@ -180,6 +220,9 @@ export async function scaffold(target, options = {}) {
     : // Exact versions: the C# and npm halves speak one payload protocol, and a bare NuGet version is a minimum.
       `  <ItemGroup>\n    <PackageReference Include="Netjes" Version="[${version}]" />\n  </ItemGroup>\n`;
   const dependency = root ? `file:${toPosix(target, path.join(root, 'packages', 'netjes'))}` : version;
+  const pnpm = options.manager === 'pnpm';
+  const workspace = options.workspace;
+  const dockerfile = workspace ? 'Dockerfile.workspace' : pnpm ? 'Dockerfile.pnpm' : 'Dockerfile';
 
   /** @param {string} text */
   const fill = (text) =>
@@ -189,10 +232,32 @@ export async function scaffold(target, options = {}) {
   async function copy(from, to) {
     await mkdir(to, { recursive: true });
     for (const entry of await readdir(from)) {
-      const source = path.join(from, entry);
-      const destination = path.join(to, fill(RENAMED.get(entry) ?? entry));
+      const top = from === TEMPLATE;
+      if (top && (entry.startsWith('Dockerfile.') || (pnpm && entry.startsWith('docker-compose')))) continue;
+      const source = path.join(from, top && entry === 'Dockerfile' ? dockerfile : entry);
+      const name = top && workspace && entry === '.dockerignore' ? 'Dockerfile.dockerignore' : (RENAMED.get(entry) ?? entry);
+      const destination = path.join(to, fill(name));
       if ((await stat(source)).isDirectory()) await copy(source, destination);
-      else await writeFile(destination, fill(keepSections(await readFile(source, 'utf8'), { tests: true, e2e: true })));
+      else {
+        const template = name === 'Dockerfile.dockerignore' ? path.join(TEMPLATE, 'Dockerfile.workspace.dockerignore') : source;
+        let content = fill(keepSections(await readFile(template, 'utf8'), { tests: true, e2e: true, pnpm }));
+        if (workspace && entry === 'Dockerfile') {
+          const dir = `"${workspace.appDir.replace(/["\\$]/g, '\\$&')}"`;
+          content = content.replaceAll('__APP_DIR__', () => dir);
+        }
+        if (workspace && name === 'Dockerfile.dockerignore') {
+          const dir = workspace.appDir.replace(/[\\*?\[]/g, '\\$&');
+          content = content.replaceAll('__APP_DIR__', () => dir);
+        }
+        if (pnpm && top && entry === 'README.md') {
+          content = content.replaceAll('npm run dev', 'pnpm dev').replaceAll('npm run ', 'pnpm run ')
+            .replaceAll('npm test', 'pnpm test').replaceAll('npx ', 'pnpm exec ')
+            .replace(/^dotnet publish -c Release$/m, 'dotnet publish -c Release -p:NetjesBuildCommand="pnpm run build"');
+          content = content.replace('__DOCKER_BUILD__', () => workspace?.dockerBuild ?? 'docker build .')
+            .replace('__DOCKER_CONTEXT__', workspace ? 'workspace root' : 'app folder');
+        }
+        await writeFile(destination, content);
+      }
     }
   }
 

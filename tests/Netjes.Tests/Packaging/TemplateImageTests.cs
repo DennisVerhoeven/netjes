@@ -33,6 +33,8 @@ public sealed class TemplateImageTests : IAsyncDisposable
     public static TheoryData<string, string> Images => new()
     {
         { "packages/netjes/template/Dockerfile", "App" },
+        { "packages/netjes/template/Dockerfile.pnpm", "App" },
+        { "packages/netjes/template/Dockerfile.workspace", "App" },
         { "examples/Blog/Dockerfile", "Blog" },
         { "examples/TaskBoard/Dockerfile", "TaskBoard" },
     };
@@ -105,7 +107,9 @@ public sealed class TemplateImageTests : IAsyncDisposable
     /// </summary>
     private async Task BuildAsync(string dockerfile, string app, string program)
     {
-        var text = (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), dockerfile), Ct)).Replace("__NAME__", app, StringComparison.Ordinal);
+        var text = (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), dockerfile), Ct))
+            .Replace("__NAME__", app, StringComparison.Ordinal)
+            .Replace("__APP_DIR__", "\"apps/web\"", StringComparison.Ordinal);
         var copiedFrom = CopiedFrom(text, "production");
         Assert.True(copiedFrom.All(stage => stage is "build" or "node" or "tini"),
             $"{dockerfile}: the production stage copies from {string.Join(", ", copiedFrom)}, but this test stands in for build and node only, and builds tini");
@@ -128,7 +132,7 @@ public sealed class TemplateImageTests : IAsyncDisposable
         // takes them from the build cache rather than adding new ones to it.
         await RunAsync(Dotnet(), [
             "publish", Path.Combine(_dir, "src"), "-c", "Release", "-o", Path.Combine(_dir, "build", "app"),
-            "-p:DebugType=none", $"-p:PathMap={_dir}=/src",
+            "-p:UseSharedCompilation=false", "-p:DebugType=none", $"-p:PathMap={_dir}=/src",
         ], TimeSpan.FromMinutes(5), check: true, Ct);
 
         // The image's health check runs it.

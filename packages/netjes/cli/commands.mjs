@@ -10,7 +10,7 @@ import { agents } from './agents.mjs';
 import { checkProject, checkTools, formatChecks } from './info.mjs';
 import { findPackage } from './packages.mjs';
 import { formatRoutes } from './routes.mjs';
-import { packageVersion, scaffold } from './scaffold.mjs';
+import { packageSetup, packageVersion, scaffold } from './scaffold.mjs';
 import { printError } from './terminal.mjs';
 
 /**
@@ -252,8 +252,9 @@ function settingsPort(settings, prefix) {
 /**
  * Where things are in a new app, as `netjes new` points them out.
  * @param {string} name
+ * @param {'npm' | 'pnpm'} manager
  */
-function layout(name) {
+function layout(name, manager) {
   const rows = [
     ['app/', 'the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them'],
     ['components/', 'React components, each with a Vitest test'],
@@ -261,8 +262,8 @@ function layout(name) {
     ['Program.cs', `the ASP.NET Core app (${name}.csproj)`],
     ['generated/netjes.ts', 'types and zod schemas from C#, rewritten by netjes generate; never edit it'],
     [`tests/${name}.Tests/`, `C# tests of loaders and actions, run by dotnet test tests/${name}.Tests`],
-    ['e2e/', 'Playwright tests against a development and a production server, run by npm run test:e2e'],
-    ['Dockerfile', 'and the docker-compose files: Docker for development and production'],
+    ['e2e/', `Playwright tests against a development and a production server, run by ${manager} run test:e2e`],
+    ['Dockerfile', manager === 'pnpm' ? 'Docker for production' : 'and the docker-compose files: Docker for development and production'],
   ];
   const width = Math.max(...rows.map(([entry]) => (entry ?? '').length)) + 2;
   return rows.map(([entry, what]) => `  ${(entry ?? '').padEnd(width)}${what}`).join('\n');
@@ -286,10 +287,21 @@ export const COMMANDS = {
         description: 'Use the Netjes NuGet and npm packages even when netjes runs from a Netjes checkout',
         default: 'off; outside a checkout the packages are used anyway',
       },
-      'skip-install': { type: 'boolean', description: 'Do not run npm install in the new app', default: 'off' },
+      'package-manager': {
+        type: 'string',
+        value: '<npm|pnpm>',
+        description: 'The package manager to use when scaffolding and installing',
+        default: 'pnpm when detected, otherwise npm',
+      },
+      'skip-install': { type: 'boolean', description: 'Do not install packages in the new app', default: 'off' },
     },
     examples: ['netjes new my-shop', 'netjes new my-shop --name Shop --skip-install'],
     async run({ io, cwd, args, options }) {
+      const requested = options['package-manager'];
+      if (requested !== undefined && requested !== 'npm' && requested !== 'pnpm') {
+        printError(io, 'netjes new: --package-manager must be npm or pnpm');
+        return 1;
+      }
       const dir = args[0] ?? (await io.prompt?.('Folder for the new app: '))?.trim();
       if (!dir) {
         printError(io, 'netjes new: which folder? e.g. `netjes new my-app`');
@@ -297,28 +309,51 @@ export const COMMANDS = {
       }
       const target = path.resolve(cwd, dir);
       const shown = shellPath(displayPath(io.cwd, target));
+      /** @type {'npm' | 'pnpm'} */
+      let manager;
       try {
+        const setup = await packageSetup(target, requested, io.env.npm_config_user_agent);
+        manager = setup.manager;
+        const workspace = setup.appDir === undefined ? undefined : {
+          appDir: setup.appDir,
+          dockerBuild: `docker build -f ${shellPath(`${setup.appDir}/Dockerfile`)} .`,
+        };
         const { names, mode } = await scaffold(target, {
           ...(typeof options.name === 'string' ? { name: options.name } : {}),
           packages: options.packages === true,
+          manager,
+          workspace,
         });
         const source = mode === 'checkout' ? 'referencing this Netjes checkout' : `using the Netjes ${await packageVersion()} packages`;
-        io.stdout(`Created ${names.dotnet} in ${shown} (${source})\n\n${layout(names.dotnet)}\n`);
+        io.stdout(`Created ${names.dotnet} in ${shown} (${source})\n\n${layout(names.dotnet, manager)}\n`);
+        if (workspace && !setup.matched) {
+          io.stderr(`Warning: ${workspace.appDir} is not matched by the packages globs in pnpm-workspace.yaml. Include it in packages and run pnpm install before building the image.\n`);
+        }
+        if (manager === 'pnpm') {
+          const build = workspace?.dockerBuild ?? 'docker build .';
+          const context = workspace ? 'workspace root' : 'app folder';
+          io.stdout(`\nCompose files were omitted. Develop on the host and run \`${build}\` from the ${context} to build the image.\n`);
+        }
       } catch (error) {
         printError(io, `netjes new: ${error instanceof Error ? error.message : String(error)}`);
         return 1;
       }
       if (!options['skip-install']) {
-        const code = await io.spawn({ command: 'npm', args: ['install'], cwd: target, env: baseEnv(io) });
+        const code = await io.spawn({ command: manager, args: ['install'], cwd: target, env: baseEnv(io) });
         if (code !== 0) {
           printError(
             io,
-            `netjes new: npm install failed (exit code ${code}). The app is in ${target}: fix what npm reported, then run \`npm install\` there.`,
+            `netjes new: ${manager} install failed (exit code ${code}). The app is in ${target}: fix what ${manager} reported, then run \`${manager} install\` there.`,
           );
           return code;
         }
       }
-      const steps = [`cd ${shown}`, ...(options['skip-install'] ? ['npm install'] : []), 'npm run dev    then open http://localhost:5080'];
+      const steps = [
+        `cd ${shown}`,
+        ...(options['skip-install'] ? [`${manager} install`] : []),
+        `${manager === 'pnpm' ? 'pnpm dev' : 'npm run dev'}    then open http://localhost:5080`,
+        ...(manager === 'pnpm' ? ['pnpm run build    build the client and server bundles'] : []),
+      ];
       io.stdout(`\nNext:\n${steps.map((step) => `  ${step}\n`).join('')}`);
       return 0;
     },
