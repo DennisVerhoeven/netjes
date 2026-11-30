@@ -653,7 +653,7 @@ builder.Services.AddNetjesLocalization(o =>
 
 ### Alternate locale URLs
 
-A successful localized page includes one `hreflang` link per supported culture, using the page's route values and dropping the query string. With a prefixed default locale, `x-default` points at the URL without the prefix where `MapLocaleRedirect` can redirect it. With an unprefixed default locale, `x-default` points at the default culture's unprefixed page where that URL is available. Set `Netjes:SiteUrl` or a [metadata base](metadata.md#the-metadata-base) for absolute URLs.
+A successful localized page includes one `hreflang` link for each supported culture whose URL routes to the same page pattern, using the page's route values and dropping the query string. With a prefixed default locale, `x-default` points at the URL without the prefix where `MapLocaleRedirect` can redirect it. With an unprefixed default locale, `x-default` points at the default culture's unprefixed page where that URL is available. Set `Netjes:SiteUrl` or a [metadata base](metadata.md#the-metadata-base) for absolute URLs.
 
 An explicit `alternates.languages` in metadata replaces the generated list. Set it to `{}` to suppress the tags for a page. Set `NetjesLocalizationOptions.Alternates = false` to turn off generation for every page and the [sitemap](metadata.md#sitemap-and-robots).
 

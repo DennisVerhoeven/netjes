@@ -245,7 +245,7 @@ The request culture the page was rendered in with `AddNetjesLocalization`, such 
 function useAlternateLocales(): { locale: string; href: string }[];
 ```
 
-The current page's generated alternate locale URLs. The paths start with `/` and are relative to the app root, without the base path or query string. The list includes `x-default` when available and is empty when the page has no generated alternates. Client navigation updates the list. See [A language switcher](../guides/routing.md#a-language-switcher).
+The current page's generated alternate locale URLs. Each locale URL routes to the same page pattern. The paths start with `/` and are relative to the app root, without the base path or query string. The list includes `x-default` when available and is empty when the page has no generated alternates. Client navigation updates the list. See [A language switcher](../guides/routing.md#a-language-switcher).
 
 ### Offline pages
 

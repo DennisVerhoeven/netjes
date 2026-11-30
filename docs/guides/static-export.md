@@ -37,7 +37,7 @@ app.MapPageLoader("/docs/[...path]", (string path, DocsStore docs) => /* ... */)
 - Each value becomes a directory name, so it must not be empty, `.` or `..`, or contain `/`, `\`, `:` or a NUL character. The export refuses it otherwise.
 - `MapSitemap` uses the same lists for the dynamic pages in `sitemap.xml` (see [metadata](metadata.md)).
 
-With [locale routing](routing.md#locales), the export fills `[lang]` from `SupportedCultures`. A page such as `app/[lang]/about/page.tsx` needs no `.StaticParams(...)`. For `app/[lang]/posts/[slug]/page.tsx`, give each row a `slug` to export it in every culture, or give it a `slug` and a `lang` to export it in that culture only.
+With [locale routing](routing.md#locales), the export fills `[lang]` from `SupportedCultures` and includes each locale URL that routes to the intended page pattern. A page such as `app/[lang]/about/page.tsx` needs no `.StaticParams(...)`. For `app/[lang]/posts/[slug]/page.tsx`, give each row a `slug` to export it in every culture, or give it a `slug` and a `lang` to export it in that culture only.
 
 Every listed page must answer 200. A loader that returns `Page.NotFound()` for a listed value fails the export, naming the URL.
 

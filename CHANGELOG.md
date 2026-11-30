@@ -35,6 +35,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Fixed
 
+- Generated locale alternates, sitemap entries and static exports include only translations whose URLs route to the intended page. To include a translation, make its URL route to the same page pattern. See [Alternate locale URLs](docs/guides/routing.md#alternate-locale-urls).
 - Docker scaffolds for pnpm workspace apps now install transitive workspace dependencies, preserve the workspace root's `.dockerignore` rules at scaffold time and keep sibling packages' `bin`, `obj` and `dist` inputs available. For an existing workspace scaffold, update the filter to `--filter "{./${APP_DIR}}..."`, scope those three generated exclusions to the app folder and append your root ignore rules to `Dockerfile.dockerignore`. See [Deployment](docs/guides/deployment.md#pnpm-images).
 
 ## [0.0.5] - 2026-11-23
