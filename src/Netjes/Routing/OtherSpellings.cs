@@ -52,7 +52,7 @@ internal sealed class OtherSpellings(NetjesContext context)
             || ReExecute.IsReExecution(http)
             || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
             || http.Features.Get<IExceptionHandlerFeature>() is not null
-            || LocationFor(http, endpoint.RoutePattern.PathSegments) is not { } location)
+            || LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint)) is not { } location)
         {
             return next(http);
         }
@@ -66,6 +66,15 @@ internal sealed class OtherSpellings(NetjesContext context)
         http.Response.Headers.Location = location;
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// The segments the request's path spells: the route's, without the locale for an unprefixed URL, whose path is the
+    /// visitor's and was routed with the default locale in front (<see cref="UnprefixedLocaleFeature"/>).
+    /// </summary>
+    private static IReadOnlyList<RoutePatternPathSegment> SegmentsOfTheVisitorsPath(HttpContext http, RouteEndpoint endpoint) =>
+        http.Features.Get<UnprefixedLocaleFeature>() is not null && endpoint.RoutePattern.PathSegments.Count > 0
+            ? [.. endpoint.RoutePattern.PathSegments.Skip(1)]
+            : endpoint.RoutePattern.PathSegments;
 
     /// <summary>
     /// The file's spelling of the URL the client sent, or null when it is that spelling already, when the request
@@ -135,7 +144,7 @@ internal sealed class OtherSpellings(NetjesContext context)
         }
 
         var result = location.ToString();
-        return StaysOnTheSite(result) ? result : null;
+        return SafeLocation.StaysOnTheSite(result) ? result : null;
     }
 
     /// <summary>
@@ -232,10 +241,22 @@ internal sealed class OtherSpellings(NetjesContext context)
         return false;
     }
 
-    // Escaped as PathString escapes a path, so that it decodes to the literal: a '%' first, since PathString keeps
-    // anything that looks like an escape already (a folder named a%41 would go out as aA otherwise).
-    private static string Escaped(string literal) =>
-        new PathString("/" + literal.Replace("%", "%25", StringComparison.Ordinal)).ToUriComponent()[1..];
+    private static string Escaped(string literal) => SafeLocation.Escape("/" + literal)[1..];
+}
+
+/// <summary>
+/// The checks a redirect Netjes builds from a request's own path goes through before it is sent: the redirect to another
+/// spelling of a page's URL (<see cref="OtherSpellings"/>) and the locale redirects.
+/// </summary>
+internal static class SafeLocation
+{
+    /// <summary>
+    /// <paramref name="path"/> (a decoded path, as <see cref="PathString.Value"/> holds it) escaped as PathString escapes a
+    /// path, so that the server decodes it to the same path again: a '%' first, since PathString keeps anything that looks
+    /// like an escape already (a folder named a%41 would go out as aA otherwise).
+    /// </summary>
+    public static string Escape(string path) =>
+        new PathString(path.Replace("%", "%25", StringComparison.Ordinal)).ToUriComponent();
 
     /// <summary>
     /// Whether a browser, or a client that decodes the location first, takes it for a path on this site: one slash and
@@ -244,7 +265,7 @@ internal sealed class OtherSpellings(NetjesContext context)
     /// newlines), nothing beyond ASCII (no header carries it), no backslash (a slash to a browser) and no '#' (the end of
     /// the path). A target can hold each of those, since Kestrel takes them as sent.
     /// </summary>
-    private static bool StaysOnTheSite(string location)
+    public static bool StaysOnTheSite(string location)
     {
         foreach (var c in location)
         {

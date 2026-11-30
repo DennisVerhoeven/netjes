@@ -84,13 +84,13 @@ builder.Services.AddLocalization();
 // ...
 app.UseNetjes();
 app.UseNetjesLocalization(); // after UseNetjes: it reads the [lang] route value
-app.MapLocaleRedirect();     // "/" → "/nl" for a Dutch browser
+app.MapLocaleRedirect();     // "/" → "/nl", "/about" → "/nl/about" for a Dutch browser
 ```
 
 Loaders run with `CultureInfo.CurrentCulture` set, so formatting and `IStringLocalizer<T>` follow the URL.
 
 - Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, because an output-cached copy would otherwise serve the first visitor's language to everyone. If such pages are not cached and should follow the browser, add `AcceptLanguageHeaderRequestCultureProvider` to `RequestLocalizationOptions.RequestCultureProviders` yourself (and vary any caching by `Accept-Language`).
-- Netjes turns off parent-culture fallback, so a name matches only a configured culture exactly: list `nl-BE` as well as `nl` if both should match. The `/` redirect from `MapLocaleRedirect` is separate: it sends an `nl-BE` browser to `/nl`.
+- Netjes turns off parent-culture fallback, so a name matches only a configured culture exactly: list `nl-BE` as well as `nl` if both should match. The redirect from `MapLocaleRedirect` is separate: it sends an `nl-BE` browser to `/nl`. It also follows a cookie you name in `LocaleCookie`, and `PrefixDefaultLocale = false` puts the default locale at URLs without a prefix ([The locale redirect](routing.md#the-locale-redirect)).
 - An unsupported locale renders the 404 page in the default culture. Any other endpoint whose route has the locale parameter (a minimal API at `/{lang}/api/...`) answers a bare 404 for one too, so give a parameter that is not a locale another name.
 - A supported locale in another case (`/EN/about`) reaches loaders and `params.lang` as configured (`en`).
 - The route parameter is `lang` unless you set `NetjesLocalizationOptions.RouteParameter`.

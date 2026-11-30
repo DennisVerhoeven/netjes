@@ -157,6 +157,46 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         }
     }
 
+    /// <summary>
+    /// Under <see cref="NetjesLocalizationOptions.PrefixDefaultLocale"/> false, the pages outside the locale parameter
+    /// whose URLs have the shape of a localized page's URL without its locale, each with that localized page:
+    /// <c>app/about/page.tsx</c> and <c>app/[lang]/about/page.tsx</c>, or <c>app/[id]/page.tsx</c> and
+    /// <c>app/[lang]/[slug]/page.tsx</c>. Routing gives those URLs to the page outside, so the default culture's page
+    /// would never answer them. Shapes are compared as routing matches: literals in any case, and any parameter's name.
+    /// </summary>
+    public static IEnumerable<(PageRoute Page, PageRoute Localized)> UnprefixedCollisions(RouteTable table, string parameter)
+    {
+        var localeSegment = "[" + parameter + "]";
+        var outside = new Dictionary<string, PageRoute>(StringComparer.Ordinal);
+        var localized = new List<(string Shape, PageRoute Page)>();
+        foreach (var page in table.Pages)
+        {
+            var parts = page.Pattern.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts is [var first, ..] && string.Equals(first, localeSegment, StringComparison.OrdinalIgnoreCase))
+            {
+                localized.Add((Shape(parts.Skip(1)), page));
+            }
+            else
+            {
+                outside.TryAdd(Shape(parts), page);
+            }
+        }
+
+        foreach (var (shape, page) in localized)
+        {
+            if (outside.TryGetValue(shape, out var other))
+            {
+                yield return (other, page);
+            }
+        }
+
+        static string Shape(IEnumerable<string> parts) => "/" + string.Join('/', parts.Select(part =>
+            part.StartsWith("[[...", StringComparison.Ordinal) ? "[[...]]"
+            : part.StartsWith("[...", StringComparison.Ordinal) ? "[...]"
+            : part.StartsWith('[') ? "[]"
+            : part.ToLowerInvariant()));
+    }
+
     // The template is one of the constants above, so log sinks keep the file, parameter and pattern as fields.
     public void Log(RouteWarning warning) => logger.LogWarning(warning.Template, warning.Arguments);
 

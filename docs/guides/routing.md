@@ -608,7 +608,7 @@ builder.Services.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]);
 // ...
 app.UseNetjes();
 app.UseNetjesLocalization(); // after UseNetjes: it reads the [lang] route value
-app.MapLocaleRedirect();     // "/" redirects to the browser's best locale, /nl for nl-BE
+app.MapLocaleRedirect();     // "/" and "/about" redirect to the visitor's locale, /nl and /nl/about for nl-BE
 ```
 
 ```tsx
@@ -622,6 +622,66 @@ const locale = useLocale(); // 'nl' at /nl/about; null without AddNetjesLocaliza
 - A supported locale in another case (`/EN/about`) reaches loaders and `params.lang` as configured (`en`).
 - Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, so an output-cached page cannot serve one visitor's language to everyone. Parent-culture fallback is off: list `nl-BE` as well as `nl` if both should match a request culture provider you add yourself. `MapLocaleRedirect` still sends an `nl-BE` browser to `/nl`.
 - `NetjesLocalizationOptions.RouteParameter` names another parameter than `lang`.
+
+### The locale redirect
+
+`MapLocaleRedirect` sends a visitor to their locale where the URL names none. The visitor's locale is the culture in the cookie `LocaleCookie` names, when you set one and it holds a supported culture's name (in any case; nothing else in it counts), then the best supported match for the browser's `Accept-Language` (a supported `nl-BE` for `nl-BE`, else `nl`), then the default. It answers:
+
+- `/`, with a 307 to `/nl`, query string kept;
+- every other `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, with a 307 there: `/about?tab=team` goes to `/nl/about?tab=team`, under the base path too. A client navigation gets a redirect payload, which the router follows.
+
+It leaves alone the app's own endpoints (`/api/...`), pages outside `[lang]`, posts and other methods, a path with a file extension, anything below `/_netjes/`, a URL no localized page answers, its route constraints included (it keeps its 404: `/docs` beside `app/[lang]/docs/[...rest]/page.tsx`, whose catch-all needs a segment) and a URL that names a locale, supported or not (`/NL/about` renders in `nl`, `/xx/about` stays a 404). Its answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. A location that could lead off the site, from a path such as `//evil.example`, is never sent. Without `MapLocaleRedirect`, a URL without a locale is a 404 as before.
+
+### The default locale without a prefix
+
+By default every locale is in the URL, the default one too (`/en/about`). `PrefixDefaultLocale = false` puts the default locale's pages at the URL without it:
+
+```csharp
+builder.Services.AddNetjesLocalization(o =>
+{
+    o.SupportedCultures = ["en", "nl"];
+    o.PrefixDefaultLocale = false; // /about is English, /nl/about Dutch
+});
+```
+
+- `/about` renders `app/[lang]/about/page.tsx` in the default culture: `useLocale()`, `params.lang`, the loaders and `<html lang>` say `en`. It runs the page's own endpoints, so its `MapPageLoader` loader, its `MapPageAction` action, their authorization and every other convention (`CachePage`, `MapPages()`'s, a layout loader's) apply as at `/en/about`. `usePathname()`, the payload's URL, `Request.Path` in a loader or an action and the URL a sign-in redirect comes back to say `/about`.
+- `/en/about` and `/EN/about`, as a visitor sends them, answer a permanent redirect to `/about` (a client navigation gets a redirect payload), so each page has one URL. The prefix stays where the URL without it would lead elsewhere: `/en/nl`, the default locale's page for the slug `nl`, is not redirected to `/nl`, the Dutch home, `/en/api/ping` is not redirected to an endpoint of the app's at `/api/ping`, and `/en/_netjes/...`, in any case, is not redirected below Netjes's own `/_netjes/`. Write the default locale's links without the locale, since a link with it costs a redirect, except to those pages, which keep it (`/en/nl`): the URL without it is another page. The generated file lists each localized page's URL without the locale too, so `route('/about')` builds it and `isHref('/about')` takes it.
+- The locale parameter takes only supported cultures: with `app/[lang]/page.tsx` and `app/[lang]/[slug]/page.tsx`, `/` is the default home, `/nl` the Dutch home, `/pricing` the slug page in the default culture and `/nl/pricing` the slug page in Dutch.
+- A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`, `app/page.tsx` beside `app/[lang]/page.tsx`, or a page package's page mounted below `/[lang]`) stops startup with a `RouteConflictException`, naming both files.
+- A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
+- With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`) where routing gives that URL to the same page; any other visitor, a crawler without `Accept-Language` included, gets the default locale's page, and so does that visitor where that culture's URL is another page's or an endpoint of the app's (`app.MapGet("/nl/reports", ...)` beside `app/[lang]/reports/page.tsx`). Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
+
+### A language switcher
+
+To let a visitor choose, link to the other locale's URL and remember the choice in the cookie `LocaleCookie` names, so the redirect follows it next time:
+
+```csharp
+builder.Services.AddNetjesLocalization(o =>
+{
+    o.SupportedCultures = ["en", "nl"];
+    o.LocaleCookie = "locale";
+});
+```
+
+```tsx
+'use client';
+import { Link, useLocale } from 'netjes';
+
+export function LanguageSwitcher({ path }: { path: string }) {
+  const current = useLocale();
+  return ['en', 'nl'].filter((locale) => locale !== current).map((locale) => (
+    <Link
+      key={locale}
+      href={`/${locale}${path}`}
+      onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
+    >
+      {locale.toUpperCase()}
+    </Link>
+  ));
+}
+```
+
+Netjes only reads the cookie; set it however suits the app, from a server action too. It matters only for URLs without a locale: a URL that names one always wins.
 
 [Redirects, rewrites and headers](redirects-rewrites-headers.md) shows how to send translated strings to the client through shared props.
 

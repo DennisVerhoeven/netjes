@@ -21,7 +21,8 @@ internal sealed class TypeScriptGenerator(
     LayoutLoaderRegistry layoutLoaders,
     RouteSources sources,
     IOptions<JsonOptions> json,
-    IOptions<NetjesOptions> options)
+    IOptions<NetjesOptions> options,
+    IOptions<NetjesLocalizationOptions> localization)
 {
     /// <summary>
     /// Names the generated file declares, imports or uses from the global scope: a C# type of the same name would
@@ -91,8 +92,20 @@ internal sealed class TypeScriptGenerator(
         var linked = (package is null ? table.Pages : table.Pages.Where(route => sources.PackageOf(route)?.Name == package.Name))
             .Select(route => (Key: Key(route.Pattern), Parameters: (IReadOnlyList<RouteParameter>)
                 [.. route.Parameters.Where(p => prefix is null || !prefix.Parameters.Contains(p.Name, StringComparer.OrdinalIgnoreCase))]))
-            .OrderBy(route => route.Key, StringComparer.Ordinal)
             .ToList();
+        if (package is null && localization.Value is { PrefixDefaultLocale: false } unprefixed)
+        {
+            // The default locale's pages are at their URLs without the locale too, which links in that locale use.
+            var locale = "[" + unprefixed.RouteParameter + "]";
+            linked.AddRange([.. linked
+                .Where(route => route.Key.Split('/', StringSplitOptions.RemoveEmptyEntries) is [var first, ..]
+                    && string.Equals(first, locale, StringComparison.OrdinalIgnoreCase))
+                .Select(route => (
+                    Key: route.Key.IndexOf('/', 1) is var below and > 0 ? route.Key[below..] : "/",
+                    Parameters: (IReadOnlyList<RouteParameter>)[.. route.Parameters.Where(p => !string.Equals(p.Name, unprefixed.RouteParameter, StringComparison.OrdinalIgnoreCase))]))]);
+        }
+
+        linked = [.. linked.DistinctBy(route => route.Key, StringComparer.Ordinal).OrderBy(route => route.Key, StringComparer.Ordinal)];
         var pages = table.Pages
             .Where(route => sources.PackageOf(route)?.Name == package?.Name)
             .Select(route => (Key: Key(route.Pattern), route.Pattern, Type: PagePropsType(all, route.Pattern)))

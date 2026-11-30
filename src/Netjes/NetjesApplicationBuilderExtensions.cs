@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Netjes;
 using Netjes.Rendering;
@@ -117,6 +118,13 @@ public static class NetjesApplicationBuilderExtensions
         // A re-executed request starts at routing and goes on only to a page.
         app.Use(reExecute.StartHere);
         app.UseRouting();
+        // First after routing, which it may run again: the locale redirects and the unprefixed default locale.
+        if (app.ApplicationServices.GetService<LocalizationMarker>() is { } localization)
+        {
+            var options = app.ApplicationServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
+            app.Use(new LocaleRouting(options, localization, app.ApplicationServices.GetRequiredService<ShortCircuitRoutes>(), reExecute).InvokeAsync);
+        }
+
         app.Use(ReExecute.PagesOnly);
         // Ahead of authentication, the output cache and the endpoint: a redirect's URL that no page answers is loaded as
         // a document instead, and its endpoint runs then.

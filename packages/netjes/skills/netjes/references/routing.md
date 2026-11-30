@@ -88,7 +88,7 @@ A page package is an npm package and a NuGet package of one version that bring p
 
 ## Base path and locales
 
-`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it.
+`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it. `MapLocaleRedirect` sends `/` and any URL without a locale that a localized page answers (`/about`) to the visitor's locale with a 307: the cookie `LocaleCookie` names, then `Accept-Language`, then the default. `PrefixDefaultLocale = false` serves the default locale at URLs without it (`/about` in English, `/nl/about` in Dutch) through the page's own loader, actions and authorization, and redirects `/en/about` permanently to `/about`; write default-locale links without the locale.
 
 ## More
 

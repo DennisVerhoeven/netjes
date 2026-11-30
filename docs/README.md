@@ -127,6 +127,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0071 – A navigation that fails keeps the page, and a redirect to no page loads a document](decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md)
 - [0072 – Metadata files live at the app root, are served at the site root and are linked by the server](decisions/0072-metadata-files-are-served-and-linked-by-the-server.md)
 - [0073 – SiteUrl is the metadata base, and every document has one viewport tag](decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md)
+- [0074 – Paths without a locale redirect to the visitor's locale, and the default locale can go without a prefix](decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md)
 - [0075 – Pages opt in to offline storage, and the server marks what may be stored and whose it is](decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)
 - [0077 – The app supplies Vite and Tailwind](decisions/0077-the-app-supplies-vite-and-tailwind.md)
 
