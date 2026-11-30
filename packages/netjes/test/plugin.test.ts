@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -969,7 +969,7 @@ describe('vite build with metadata files', () => {
   async function buildWithFiles(
     files: Record<string, string>,
     inspect: (root: string) => Promise<void> = async () => {},
-    options: { ssr?: boolean; appDir?: string } = {},
+    options: { ssr?: boolean; appDir?: string; before?: (root: string) => Promise<boolean>; inspect?: (root: string) => Promise<void> } = {},
   ) {
     const root = await mkdtemp(path.join(tmpdir(), 'netjes-plugin-'));
     try {
@@ -978,6 +978,7 @@ describe('vite build with metadata files', () => {
         await mkdir(path.dirname(path.join(root, file)), { recursive: true });
         await writeFile(path.join(root, file), contents);
       }
+      if (options.before && !(await options.before(root))) return;
       await build({
         root,
         configFile: false,
@@ -986,6 +987,7 @@ describe('vite build with metadata files', () => {
         plugins: [netjes({ tailwind: false, ...(options.appDir ? { appDir: options.appDir } : {}) })],
       });
       await inspect(root);
+      await options.inspect?.(root);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1023,6 +1025,24 @@ describe('vite build with metadata files', () => {
         expect(written).toContain('manifest.json');
       },
     );
+  });
+
+  it('copies and lists a metadata file that is a link to a file, as the server reads it, and no link to a folder', async () => {
+    await buildWithFiles({ 'shared/icon.svg': '<svg>shared</svg>', 'shared/manifest.json/x': '' }, async () => {}, {
+      before: async (root) => {
+        try {
+          await symlink(path.join(root, 'shared/icon.svg'), path.join(root, 'app/icon.svg'));
+          await symlink(path.join(root, 'shared/manifest.json'), path.join(root, 'app/manifest.json'));
+        } catch {
+          return false; // Windows without the right to make links
+        }
+        return true;
+      },
+      inspect: async (root) => {
+        expect(JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'))).toEqual({ files: ['icon.svg'] });
+        expect(await readFile(path.join(root, 'dist/client/icon.svg'), 'utf8')).toBe('<svg>shared</svg>');
+      },
+    });
   });
 
   it('follows a custom appDir', async () => {

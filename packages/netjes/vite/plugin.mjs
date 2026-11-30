@@ -1,6 +1,6 @@
 // @ts-check
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,20 +54,30 @@ const isTailwindStylesheet = (id) =>
 const METADATA_FILE = /^(?:favicon\.ico|icon[0-9]*\.(?:ico|png|svg|jpg|jpeg)|apple-icon[0-9]*\.(?:png|jpg|jpeg)|manifest\.(?:webmanifest|json))$/;
 
 /**
- * The metadata files at the root of a folder, in ordinal order.
+ * The metadata files at the root of a folder, in ordinal order: files, and links to files, as the .NET app reads them
+ * in development.
  * @param {string} dir
  * @returns {Promise<string[]>}
  */
 async function metadataFiles(dir) {
+  /** @type {import('node:fs').Dirent[]} */
+  let entries;
   try {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isFile() && METADATA_FILE.test(entry.name))
-      .map((entry) => entry.name)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    entries = await readdir(dir, { withFileTypes: true });
   } catch {
     return [];
   }
+  const found = await Promise.all(
+    entries
+      .filter((entry) => METADATA_FILE.test(entry.name))
+      .map(async (entry) => {
+        if (entry.isFile()) return entry.name;
+        if (!entry.isSymbolicLink()) return null;
+        const target = await stat(path.join(dir, entry.name)).catch(() => null);
+        return target?.isFile() ? entry.name : null;
+      }),
+  );
+  return found.filter((name) => name !== null).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The URL the .NET dev asset resolver points browsers at. */
