@@ -90,7 +90,10 @@ const SCOPE_VALUE = /^[A-Za-z0-9_-]{1,64}$/;
 const PAGE_CACHE_REST = /^[A-Za-z0-9_-]{1,64}:[0-9a-f]{32}$/;
 
 type PageKind = 'document' | 'payload';
-/** What handling a response did: stored it (in `cache`), opened a cache for its visitor, or nothing. */
+/**
+ * What handling a response did: stored it (in `cache`), opened a cache for its visitor or found that visitor's cache
+ * without a page yet (`opened`: ask again), or nothing.
+ */
 type Settled = { outcome: 'stored'; cache: string; complete: boolean } | { outcome: 'opened' | 'none' };
 
 /**
@@ -113,6 +116,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   const markKey = new URL('__netjes-offline/mark', scopeUrl).href;
   const keyPrefix = { document: new URL('__netjes-offline/document?url=', scopeUrl).href, payload: new URL('__netjes-offline/payload?url=', scopeUrl).href };
   const keyOf = (kind: PageKind, url: string) => keyPrefix[kind] + encodeURIComponent(url);
+  const isPageKey = (request: Request) => request.url.startsWith(keyPrefix.document) || request.url.startsWith(keyPrefix.payload);
   const networkTimeout = options.networkTimeout ?? 3000;
 
   const pageUrl = (href: string): URL => {
@@ -185,8 +189,11 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
    * Into the one cache there is, only when it is the one the request saw and holds the response's visitor. Another
    * visitor, no cache or several: when nothing changed since the request began, every page cache is deleted and one is
    * opened for the response's visitor (`opened`, for a storable response: ask again), without storing the response.
+   * A visitor's first page is always the answer to a second request: a storable response that finds the visitor's cache
+   * holding no page yet (an unmarked page opened it) is not stored either, and is `opened`, unless it is that second
+   * request's answer (`again`).
    */
-  async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined): Promise<Settled> {
+  async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
     const storable =
       visitor !== null &&
@@ -220,6 +227,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
             await caches.delete(only);
             return { outcome: 'none' };
           }
+          if (!again && !(await cache.keys()).some(isPageKey)) return { outcome: 'opened' };
           // Storage failed since the request began, here or in another request: nothing is stored until it recovered.
           if (broken) return { outcome: 'none' };
           try {
@@ -254,10 +262,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   }
 
   /** A request of the worker's own: records the caches, asks, and handles the answer. */
-  async function askAndSettle(kind: PageKind, url: string): Promise<Settled> {
+  async function askAndSettle(kind: PageKind, url: string, again = false): Promise<Settled> {
     const start = await began();
     if (start === undefined) return { outcome: 'none' };
-    return settle(kind, url, await ask(kind, url), start);
+    return settle(kind, url, await ask(kind, url), start, again);
   }
 
   /** Stores the built assets a document lists, then drops those no stored document lists. */
@@ -365,9 +373,9 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const background = fromNetwork
       .then(async ({ copy, start }) => {
         if (copy === undefined) return;
-        // The first marked page after a sign-in, a clear or a first visit opens the visitor's cache without being
-        // stored: ask for it once more, so the page the visitor opened is there offline.
-        if ((await settle(kind, url, copy, start)).outcome === 'opened') await askAndSettle(kind, url);
+        // The first marked page after a sign-in, a clear or a first visit is not stored (it opened the visitor's cache,
+        // or found it without a page): ask for it once more, so the page the visitor opened is there offline.
+        if ((await settle(kind, url, copy, start)).outcome === 'opened') await askAndSettle(kind, url, true);
       })
       .catch(() => undefined);
     const offline = async () => (await quietly(storedCopy(kind, url))) ?? (kind === 'document' ? await quietly(fallback()) : undefined) ?? Response.error();
@@ -410,8 +418,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     const outside = pages.find((url) => !belowBase(url));
     if (outside) throw new Error(`netjes: ${outside.href} is not a page of this app`);
     if (!locks()) throw new Error('netjes: this browser has no Web Locks, so the worker stores no pages');
-    // One request after the other. The first one that opens the visitor's cache is asked again once; after that, every
-    // page must land in that one cache, and it must still be the only one at the end.
+    // One request after the other. The first one that opens the visitor's cache, or finds it without a page, is asked
+    // again once; after that, every page must land in that one cache, and it must still be the only one at the end.
     let cache: string | undefined;
     let askedAgain = false;
     for (const url of pages) {
@@ -421,7 +429,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
           settled = await askAndSettle(kind, url.href);
           if (settled.outcome === 'opened' && !askedAgain) {
             askedAgain = true;
-            settled = await askAndSettle(kind, url.href);
+            settled = await askAndSettle(kind, url.href, true);
           }
         } catch (error) {
           throw new Error(`netjes: could not keep ${url.href} offline: the network failed`, { cause: error });

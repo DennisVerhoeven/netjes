@@ -459,6 +459,28 @@ describe('one visitor at a time', () => {
     expect(await (await storage.match(documentKey('/p'), { cacheName: name! }))?.text()).toContain('answer 2');
   });
 
+  it('asks once more for the first marked page also when an unmarked page opened the cache, and stores that answer', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    visitor = 'B';
+    servePage('/other', { offline: false });
+    await open(worker, '/other');
+    const [name] = pageCaches();
+    expect(name).toContain(':pages:B:');
+    expect([...storage.caches.get(name!)!.entries.keys()]).toEqual([MARK]);
+
+    servePage('/m');
+    await open(worker, '/m');
+    expect(network.requestsFor('/m')).toHaveLength(2);
+    expect(network.requestsFor('/m')[1]?.headers.get('Accept')).toContain('text/html');
+    expect(pageCaches()).toEqual([name]);
+    expect(await (await storage.match(documentKey('/m'), { cacheName: name! }))?.text()).toContain('answer 2');
+    // The cache holds a page now: the next marked answers are stored as they come.
+    await data(worker, '/m');
+    expect(network.requestsFor('/m')).toHaveLength(3);
+    expect(storage.holding(payloadKey('/m'))).toEqual([name]);
+  });
+
   it('asks again once, and not again when that answer opens a cache too', async () => {
     network.route('/p', () => {
       const answer = (answers.get('/p') ?? 0) + 1;
