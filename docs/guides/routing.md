@@ -625,12 +625,12 @@ const locale = useLocale(); // 'nl' at /nl/about; null without AddNetjesLocaliza
 
 ### The locale redirect
 
-`MapLocaleRedirect` sends a visitor to their locale where the URL names none. The visitor's locale is the culture in the cookie `LocaleCookie` names, when you set one and it holds a supported culture, then the best supported match for the browser's `Accept-Language` (`nl-BE` gets `nl`), then the default. It answers:
+`MapLocaleRedirect` sends a visitor to their locale where the URL names none. The visitor's locale is the culture in the cookie `LocaleCookie` names, when you set one and it holds a supported culture's name (in any case; nothing else in it counts), then the best supported match for the browser's `Accept-Language` (a supported `nl-BE` for `nl-BE`, else `nl`), then the default. It answers:
 
-- `/`, with a 307 to `/nl`;
+- `/`, with a 307 to `/nl`, query string kept;
 - every other `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, with a 307 there: `/about?tab=team` goes to `/nl/about?tab=team`, under the base path too. A client navigation gets a redirect payload, which the router follows.
 
-It leaves alone the app's own endpoints (`/api/...`), pages outside `[lang]`, posts and other methods, a path with a file extension, anything below `/_netjes/`, a URL no localized page answers (it keeps its 404) and a URL that names a locale, supported or not (`/NL/about` renders in `nl`, `/xx/about` stays a 404). Its answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. A location that could lead off the site, from a path such as `//evil.example`, is never sent. Without `MapLocaleRedirect`, a URL without a locale is a 404 as before.
+It leaves alone the app's own endpoints (`/api/...`), pages outside `[lang]`, posts and other methods, a path with a file extension, anything below `/_netjes/`, a URL no localized page answers, its route constraints included (it keeps its 404: `/docs` beside `app/[lang]/docs/[...rest]/page.tsx`, whose catch-all needs a segment) and a URL that names a locale, supported or not (`/NL/about` renders in `nl`, `/xx/about` stays a 404). Its answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. A location that could lead off the site, from a path such as `//evil.example`, is never sent. Without `MapLocaleRedirect`, a URL without a locale is a 404 as before.
 
 ### The default locale without a prefix
 
@@ -645,10 +645,11 @@ builder.Services.AddNetjesLocalization(o =>
 ```
 
 - `/about` renders `app/[lang]/about/page.tsx` in the default culture: `useLocale()`, `params.lang`, the loaders and `<html lang>` say `en`. It runs the page's own endpoints, so its `MapPageLoader` loader, its `MapPageAction` action, their authorization and every other convention (`CachePage`, `MapPages()`'s, a layout loader's) apply as at `/en/about`. `usePathname()`, the payload's URL, `Request.Path` in a loader or an action and the URL a sign-in redirect comes back to say `/about`.
-- `/en/about` and `/EN/about`, as a visitor sends them, answer a permanent redirect to `/about` (a client navigation gets a redirect payload), so each page has one URL. Write the default locale's links without the locale; a link with it costs a redirect.
+- `/en/about` and `/EN/about`, as a visitor sends them, answer a permanent redirect to `/about` (a client navigation gets a redirect payload), so each page has one URL. The prefix stays where the URL without it would lead elsewhere: `/en/nl`, the default locale's page for the slug `nl`, is not redirected to `/nl`, the Dutch home, and `/en/api/ping` is not redirected to an endpoint of the app's at `/api/ping`. Write the default locale's links without the locale; a link with it costs a redirect. The generated file lists each localized page's URL without the locale too, so `route('/about')` builds it and `isHref('/about')` takes it.
 - The locale parameter takes only supported cultures: with `app/[lang]/page.tsx` and `app/[lang]/[slug]/page.tsx`, `/` is the default home, `/nl` the Dutch home, `/pricing` the slug page in the default culture and `/nl/pricing` the slug page in Dutch.
-- A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`, or `app/page.tsx` beside `app/[lang]/page.tsx`) stops startup, naming both files.
-- With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`); any other visitor, a crawler without `Accept-Language` included, gets the default locale's page. Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale and varies on nothing.
+- A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`, `app/page.tsx` beside `app/[lang]/page.tsx`, or a page package's page mounted below `/[lang]`) stops startup with a `RouteConflictException`, naming both files.
+- A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
+- With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`); any other visitor, a crawler without `Accept-Language` included, gets the default locale's page. Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
 
 ### A language switcher
 
