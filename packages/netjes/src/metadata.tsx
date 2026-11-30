@@ -179,8 +179,8 @@ export function warnOnce(key: string, message: string) {
   console.warn(message);
 }
 
-/** A URL with a scheme (`https:`, `data:`) or a protocol-relative one (`//cdn`): never resolved. */
-const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+/** A URL with a scheme (`https:`, `data:`): never resolved. */
+const ABSOLUTE = /^[a-z][a-z\d+.-]*:/i;
 
 /**
  * The listed URLs made absolute against `base` (ADR 0073): a root-relative path under the base path, unless it starts
@@ -191,12 +191,14 @@ function withAbsoluteUrls(resolved: ResolvedMetadata, base: string | URL | null,
   const root = base === null ? null : String(base).replace(/\/+$/, '');
   const absolute = (url: string): string => {
     if (root === null || url === '' || ABSOLUTE.test(url)) return url;
+    // A network-path reference (//cdn.example/x) takes the base's scheme only: it names its own host.
+    if (url.startsWith('//')) return new URL(url, `${root}/`).href;
     if (!url.startsWith('/')) return new URL(url, `${root}${basePath}/`).href;
     const under = basePath && (url === basePath || url.startsWith(`${basePath}/`) || url.startsWith(`${basePath}?`) || url.startsWith(`${basePath}#`));
     return `${root}${under ? '' : basePath}${url}`;
   };
   const images = (list: ResolvedImage[] | undefined) => {
-    if (root === null && list?.some((image) => !ABSOLUTE.test(image.url))) {
+    if (root === null && list?.some((image) => !ABSOLUTE.test(image.url) && !image.url.startsWith('//'))) {
       warnOnce(
         'relative-image',
         'netjes: a page has a relative og:image or twitter:image, and no metadata base to resolve it against, so link previews cannot load it. ' +
@@ -302,6 +304,19 @@ function robotsContent(robots: Metadata['robots']): string | undefined {
 }
 
 /**
+ * A `viewport` among `other`'s names, in any case: the route tree writes the one viewport tag every document has, from
+ * `export const viewport`, so a second one is left out, with a warning in development.
+ */
+function isViewport(name: string): boolean {
+  if (name.trim().toLowerCase() !== 'viewport') return false;
+  warnOnce(
+    'other-viewport',
+    "netjes: metadata.other sets a viewport, which Netjes leaves out: every document has one viewport tag. Set it with export const viewport in a layout or page.",
+  );
+  return true;
+}
+
+/**
  * The tags for resolved metadata; rendered anywhere, React puts them in <head>. The theme color is written with the
  * viewport (`HeadTags`), and `metadata.manifest` is left out when the app has a manifest file, which the document links.
  */
@@ -361,9 +376,11 @@ export function MetadataTags({ metadata, manifestFile = false }: { metadata: Res
           {!!image.alt && <meta name="twitter:image:alt" content={image.alt} />}
         </Fragment>
       ))}
-      {Object.entries(metadata.other ?? {}).map(([name, content]) => (
-        <meta key={name} name={name} content={content} />
-      ))}
+      {Object.entries(metadata.other ?? {})
+        .filter(([name]) => !isViewport(name))
+        .map(([name, content]) => (
+          <meta key={name} name={name} content={content} />
+        ))}
     </>
   );
 }

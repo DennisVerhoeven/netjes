@@ -143,7 +143,7 @@ export const viewport: Viewport = {
 - The layouts' viewports and the page's merge as metadata does, outermost first, field by field: a page's `maximumScale` replaces the layout's and keeps the rest.
 - `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable` (`user-scalable=yes` or `no`), `viewportFit` and `interactiveWidget` go into the viewport tag. `themeColor`, one color or one per `media` query, writes a `theme-color` tag each and wins over `metadata.themeColor`. `colorScheme` writes `<meta name="color-scheme">`.
 - A route that exports no `metadata` gets the viewport too, and so does every not-found, error and global-error page, the document of a client render, and `renderDocument` in tests.
-- Don't render a `<meta name="viewport">` yourself: the document would have two. Move it to `export const viewport`.
+- Don't render a `<meta name="viewport">` yourself: the document would have two. Move it to `export const viewport`. A `viewport` in `metadata.other`, or in `PageMetadata.Other` from C#, is left out, with a warning in development.
 
 ## The metadata base
 

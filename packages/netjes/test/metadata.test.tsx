@@ -449,6 +449,23 @@ describe('viewport', () => {
     expect(html).not.toContain('<title>');
   });
 
+  it("keeps a viewport in metadata.other out of the head, from the files or from C#, and warns", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const html = await htmlFor(
+        { metadata: { other: { viewport: 'width=500', 'x-kept': 'yes' } } satisfies Metadata },
+        {},
+        { metadata: { other: { VIEWPORT: 'width=600' } } },
+      );
+
+      expect(html.match(/<meta name="viewport"[^>]*>/gi)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
+      expect(html).toContain('<meta name="x-kept" content="yes"/>');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('metadata.other sets a viewport'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('writes the default viewport for a route without a viewport or metadata', async () => {
     const html = await htmlFor({});
 
@@ -565,6 +582,17 @@ describe('metadataBase', () => {
     expect(resolved.openGraph?.url).toBe('https://acme.test/docs/post');
     expect(resolved.openGraph?.images?.map((image) => image.url)).toEqual(['https://acme.test/docs/og.png', 'https://cdn.test/og.png']);
     expect(resolved.twitter?.images).toEqual([{ url: 'https://acme.test/docs/tw.png', alt: 'Card' }]);
+  });
+
+  it('gives a network-path URL the scheme of the base, and leaves it as it is without one', () => {
+    const images = { openGraph: { images: '//cdn.example/card.png' }, alternates: { canonical: '//www.acme.test/post' } } satisfies Metadata;
+
+    const resolved = resolveMetadata([], images, undefined, { siteUrl: 'https://acme.test', basePath: '/docs' });
+
+    expect(resolved.openGraph?.images?.[0]?.url).toBe('https://cdn.example/card.png');
+    expect(resolved.alternates?.canonical).toBe('https://www.acme.test/post');
+    expect(resolveMetadata([], images, undefined, { siteUrl: 'http://acme.test' }).openGraph?.images?.[0]?.url).toBe('http://cdn.example/card.png');
+    expect(resolveMetadata([], images).alternates?.canonical).toBe('//www.acme.test/post');
   });
 
   it('does not add the base path twice to a path that starts with it', () => {
