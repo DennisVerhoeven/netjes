@@ -4,6 +4,14 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- `netjes/tsconfig.strict-app.json` exports the strict TypeScript compiler options. A page package can extend it by package name and set its own `include` and ambient `types`. If a linked page package's config has a missing base, install the shared config as a devDependency of the workspace package that references it or extend an installed config by package name. [Page packages](docs/guides/page-packages.md#pnpm-workspaces)
+
+### Changed
+
+- The dev sidecar uses the app's Vite, and the Vite plugin uses the app's `@tailwindcss/vite`, including when `netjes` is linked into a workspace. An app that already declares compatible versions can keep its config. In a pnpm workspace, declare both tools in the app's devDependencies if they were only available through hoisting. [Vite plugin](docs/reference/vite-plugin.md#the-dev-server)
+
 ## [0.0.5] - 2026-11-23
 
 ### Added

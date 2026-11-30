@@ -12,7 +12,7 @@ export default defineConfig({
 });
 ```
 
-The plugin returns a list of plugins: `@vitejs/plugin-react`, the Netjes plugin itself, with page packages a plugin that adds them to the app's Tailwind CSS build, and `@tailwindcss/vite` unless Tailwind is off. Put any plugins of your own next to it in `plugins`.
+`netjes()` adds its own `@vitejs/plugin-react` and the Netjes plugin. It integrates `@tailwindcss/vite` unless Tailwind is off and adds a stylesheet hook for listed page packages. Put any plugins of your own next to it in `plugins`.
 
 ## Options
 
@@ -39,7 +39,7 @@ netjes({
 
 `query` options are written into the browser bundle as literals, so they can be plain values only: numbers (`Infinity` too), strings, booleans, `null`, arrays and plain objects. A function, such as a `retry` callback, fails when the config loads, with an error naming the option; set those per query, as in `useQuery({ retry })`.
 
-With Tailwind on, a missing `@tailwindcss/vite` fails the config with a message saying to install it (`npm install -D tailwindcss @tailwindcss/vite`) or to pass `tailwind: false`. `packages` together with `tailwind: false` fails the config too: page packages style their pages with Tailwind classes.
+With Tailwind on, the plugin resolves `@tailwindcss/vite` from the app's Vite root first and falls back to resolution from `netjes` when the app cannot find it. If loading fails, install it (`npm install -D tailwindcss @tailwindcss/vite`) or pass `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
 
 ## What it adds
 
@@ -74,6 +74,7 @@ Every path is relative and stays inside the package: no `..` or `.`, no leading 
 For each package in `packages`, the plugin:
 
 - finds it in the nearest `node_modules`, by its real path, so a package that a workspace or `npm link` links in is read where it lies;
+- checks the `tsconfig.json` of a linked package at build start, following each `extends` from the config that declares it. If a base cannot be resolved, the error names the package, the config, the reference and how to fix it;
 - adds its convention files to the page module map, each imported by its real path, under its file id: the package's name, its folder of pages and the file's path there (`@netjes-examples/help-center/app/(center)/articles/[slug]/page.tsx`). The id is the same wherever the package is installed;
 - adds an `@import` of its `css`, unless the app's stylesheet imports that file already (by `<name>/<css>` or by a relative path), and an `@source` for each of its `sources`, after the `@import "tailwindcss"` of the app's stylesheet, on the same line. Tailwind's own detection leaves out `node_modules` and every folder outside the app. Both paths are relative to the stylesheet, with `/`, so the package need not export its CSS. The import may have options, as in `@import "tailwindcss" source(none)`;
 - writes it into the client build's record ([Builds](#builds)), and stops both builds on a route handler in it, named by its file id;
@@ -135,6 +136,8 @@ Both builds stop on a route handler in `appDir` or in a page package's folder of
 
 The TypeScript sources ship in the package too: the declaration maps and source maps point at them, so an editor's go to definition and a stack trace lead to the TypeScript.
 
+An app or a page package can extend `netjes/tsconfig.strict-app.json` for the strict React and TypeScript compiler options and set its own `include` and `compilerOptions.types`. See [pnpm workspaces](../guides/page-packages.md#pnpm-workspaces) for a page package's config.
+
 A new app has three configs. `tsconfig.json` lists no files and points to the two others, as in create-vite's React-TS template. `tsconfig.node.json` checks `vite.config.ts`, `playwright.config.ts`, `e2e/` and `scripts/` with Node's types. `tsconfig.app.json` checks every other `.ts` and `.tsx` file in the app, the Vitest tests included, without them, so a component that reads `process` fails the check. `npm run typecheck` runs `tsc -p` on those two, since `tsc -b` would write `.tsbuildinfo` files. `tsc -p tsconfig.json` and a bare `tsc` check nothing and exit 0, since that config lists no files. [Add Netjes to an existing app](../getting-started.md#add-netjes-to-an-existing-app) shows all three ([ADR 0048](../decisions/0048-a-new-app-has-a-csharp-test-project-and-a-playwright-suite.md)).
 
 ### Vitest defaults
@@ -156,6 +159,7 @@ Under Vitest 5, an inline project in `test.projects` that changes no Vite option
 
 In development the .NET app starts a Node process that runs the Vite dev server with this config, and renders pages through it. The browser loads modules and hot updates from that server, on its own port.
 
+- The process resolves Vite from the app root, so the dev server uses the app's installed Vite even when `netjes` is linked from elsewhere. If it finds no app Vite, it tries resolution from `netjes`. If the app's version is outside the `vite` peer range (`>=7`), it logs one warning at startup and uses the same fallback.
 - It listens on port 5173, which `Netjes:ViteDevPort` changes, with `strictPort`: the browser loads modules and hot updates from that port, so when something else has it the dev server does not move to another one. It waits up to five seconds for the port, saying so in the log, since the app that `dotnet watch` restarted may still be letting go of it; when the app begins to stop, its dev server lets go of the port at once, while the app finishes its requests. A port that is still taken after the wait makes the app log that the port is in use and how to move Vite (`Netjes__ViteDevPort=5174`), in one line, and stop with exit code 1; `netjes dev` checks the port before it starts the app.
 - When it does not start for another reason, such as an error in `vite.config.ts` or a package the config imports that is not installed, the app logs what Vite reported, its code frame included, and what to do (`npm install` for a package it cannot find), in one log entry, and stops with exit code 1.
 - It binds to `localhost`. `NETJES_VITE_HOST=0.0.0.0` in the environment of `npm run dev` exposes it to the network, as the template's development container does; `NETJES_VITE_ORIGIN` sets the origin the browser uses, when it reaches the server by another address.

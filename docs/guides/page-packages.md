@@ -232,6 +232,26 @@ The `netjes` field marks a page package, and `peerDependencies.netjes` names the
 
 Every path is relative and stays inside the package. The package ships its pages and components as TypeScript, and its styles as Tailwind classes, which the app's build compiles ([Vite plugin](../reference/vite-plugin.md#page-packages)). It ships no `public/` folder: an image or a font is an import, which Vite bundles.
 
+### pnpm workspaces
+
+In a pnpm workspace with isolated dependencies, keep `netjes`, `react`, and other shared runtime libraries your pages import in the page package's `peerDependencies`. Also declare compatible versions in its `devDependencies` so its own typecheck and tests can resolve them. The app supplies the shared peers and declares its own `vite`, `tailwindcss`, and `@tailwindcss/vite` in its `devDependencies`.
+
+A page package can use Netjes's strict TypeScript flags by package name. Set `include` to the package's files and set `types` to the ambient types they need. This example checks browser-only pages and components.
+
+```json
+{
+  "extends": "netjes/tsconfig.strict-app.json",
+  "compilerOptions": { "types": [] },
+  "include": ["app", "src", "generated"]
+}
+```
+
+Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference. This also works when the app and the page package have separate `node_modules` directories.
+
+The plugin adds Tailwind `@source` entries for listed page packages. If another workspace library supplies components with Tailwind classes and Tailwind does not scan it, add an `@source` in the app's stylesheet. Use a path relative to that stylesheet. For example, `apps/site/app/globals.css` can include `@source "../../../packages/ui/src";`.
+
+Setting `server.fs.allow` in the app's Vite config replaces the default workspace-root entry. Netjes adds its own real path and the real paths of the listed page packages to your list. Include the app root and any other workspace source directories Vite needs to serve.
+
 ### Pages and links
 
 A package's pages read their props through its own generated file, and link with the components it exports, which put the mount in front of every href:
