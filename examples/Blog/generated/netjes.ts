@@ -5,7 +5,7 @@ import { deferred } from 'netjes/zod';
 import { z } from 'zod';
 
 /** Every page's URL pattern. */
-export const routePatterns = ["/", "/about", "/blog", "/blog/[slug]", "/docs/[...path]", "/guestbook", "/help", "/help/articles/[slug]", "/help/contact", "/streaming"] as const;
+export const routePatterns = ["/", "/about", "/blog", "/blog/[slug]", "/docs/[...path]", "/guestbook", "/help", "/help/articles/[slug]", "/help/contact", "/offline", "/streaming"] as const;
 
 /** Whether a URL that comes from data (a CMS, shared props) is one of the app's pages or another site. */
 export function isHref(value: string): value is Href {
@@ -80,6 +80,8 @@ export const GuestbookProps = z.object({
   values: SignForm.nullable(),
 });
 export type GuestbookProps = z.infer<typeof GuestbookProps>;
+export const NoProps = z.object({});
+export type NoProps = z.infer<typeof NoProps>;
 export const SlowReport = z.object({
   items: z.number().int(),
   generatedBy: z.string(),
@@ -100,6 +102,10 @@ export const SiteProps = z.object({
   navigation: z.array(NavLink),
 });
 export type SiteProps = z.infer<typeof SiteProps>;
+export const EditionResponse = z.object({
+  edition: z.string(),
+});
+export type EditionResponse = z.infer<typeof EditionResponse>;
 export const LikesResponse = z.object({
   slug: z.string(),
   likes: z.number().int(),
@@ -129,6 +135,7 @@ export const pages = {
   "/blog/[slug]": PostProps,
   "/docs/[...path]": DocProps,
   "/guestbook": GuestbookProps,
+  "/offline": NoProps,
   "/streaming": StreamingProps,
 } as const;
 
@@ -137,6 +144,7 @@ export const sharedProps = SiteProps;
 
 /** JSON endpoints by method and route: what they accept and return. */
 export const api = {
+  "GET /api/docs/edition": { response: EditionResponse },
   "GET /api/posts/{slug}/likes/": { response: LikesResponse },
   "POST /api/posts/{slug}/likes/": { request: LikeRequest, response: LikesResponse },
 } as const;
@@ -147,6 +155,7 @@ export const api = {
  * other endpoint one for GET, if it answers GET, and one for POST, if it reads a form.
  */
 export type EndpointParams = {
+  "GET /api/docs/edition": Record<string, never>;
   "GET /api/posts/{slug}/likes/": { slug: string };
   "GET /docs": Record<string, never>;
   "GET /robots.txt": Record<string, never>;
@@ -155,6 +164,7 @@ export type EndpointParams = {
 };
 export type EndpointKey = keyof EndpointParams;
 const endpointTemplates: Record<EndpointKey, string> = {
+  "GET /api/docs/edition": "/api/docs/edition",
   "GET /api/posts/{slug}/likes/": "/api/posts/{slug}/likes",
   "GET /docs": "/docs",
   "GET /robots.txt": "/robots.txt",
@@ -202,11 +212,12 @@ export type RouteParams = {
   "/help": Record<string, never>;
   "/help/articles/[slug]": { slug: string };
   "/help/contact": Record<string, never>;
+  "/offline": Record<string, never>;
   "/streaming": Record<string, never>;
 };
 export type RoutePattern = keyof RouteParams;
 /** The URLs the app's pages serve. */
-export type Route = '/' | '/about' | '/blog' | `/blog/${string}` | `/docs/${string}` | '/guestbook' | '/help' | `/help/articles/${string}` | '/help/contact' | '/streaming';
+export type Route = '/' | '/about' | '/blog' | `/blog/${string}` | `/docs/${string}` | '/guestbook' | '/help' | `/help/articles/${string}` | '/help/contact' | '/offline' | '/streaming';
 /** What `<Link href>` and `router.push` accept: the app's routes, with a query or fragment, or another site. */
 export type Href = Route | `${Route}?${string}` | `${Route}#${string}` | `?${string}` | `#${string}` | `http://${string}` | `https://${string}` | `mailto:${string}` | `tel:${string}`;
 

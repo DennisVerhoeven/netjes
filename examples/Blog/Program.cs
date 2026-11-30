@@ -17,8 +17,9 @@ builder.Services.AddNetjes(options =>
     // <WebVitals /> in the root layouts reports Core Web Vitals; they become netjes.web_vitals.* metrics.
     options.CollectWebVitals = true;
 
-    // Only scripts Netjes rendered (and what they load) may run.
-    options.ContentSecurityPolicy = "script-src 'nonce-{nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'self'";
+    // Only scripts Netjes rendered (and what they load) may run. 'strict-dynamic' ignores 'self' in script-src, and a
+    // worker falls back to script-src without a directive of its own, so the app's service worker (sw.ts) needs worker-src.
+    options.ContentSecurityPolicy = "script-src 'nonce-{nonce}' 'strict-dynamic'; worker-src 'self'; object-src 'none'; base-uri 'self'";
 
     // Available in every page and layout through useSharedProps(sharedProps); typed in generated/netjes.ts, where
     // each Href is the Href schema, so the links reach <Link> checked against the app's pages.
@@ -88,6 +89,8 @@ app.MapHelpCenter("/help")
 var siteUrl = new Uri(app.Configuration["SiteUrl"] ?? "http://localhost:5080");
 app.MapSitemap(siteUrl);
 app.MapRobotsTxt(siteUrl);
+// The page a service worker shows for a page it has no copy of while the network is down (sw.ts, `fallback`).
+app.MapPageLoader("/offline", () => Page.Props()).AvailableOffline();
 app.MapPages();
 
 app.Run();
