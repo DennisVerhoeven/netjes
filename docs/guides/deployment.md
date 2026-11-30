@@ -25,6 +25,12 @@ The published folder runs without `node_modules`. Three MSBuild properties chang
 | `NetjesBuildCommand` | `npm run build` | The command that builds the client. |
 | `NetjesRoot` | the project's folder | Where `package.json` and `dist/` are. |
 
+For a pnpm app, set the build command when publishing from the host:
+
+```bash
+dotnet publish -c Release -o bin/publish -p:NetjesBuildCommand="pnpm run build"
+```
+
 `netjes build` does the client build on its own (it also writes the generated types first), and `netjes start` runs the app in Production from the project or a published `.dll` (run from the `.dll`'s folder). See the [CLI reference](../reference/cli.md).
 
 ## What the server needs
@@ -39,16 +45,20 @@ When the app finds no build, or cannot start Node.js, it says so in one line and
 
 ```text
 crit: Netjes.Rendering.ViteManifestProvider[0]
-      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, build first: `npm run build` in '/app'.
+      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev` or `pnpm dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, run your package manager's build command (`npm run build` or `pnpm run build`) in '/app'.
 ```
 
-For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.`, and for a build without the sidecar script `` Cannot find the netjes sidecar at '/app/dist/server/netjes-sidecar.mjs'. Run `npm run build` in '/app'. ``. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](testing.md#the-app-over-http)).
+For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.` For a build without the sidecar script, the message gives the missing path and the npm and pnpm build commands. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](testing.md#the-app-over-http)).
 
 Exit code 1 is for these failures only, and in Development for a Vite dev server that does not start ([the sidecar pool](rendering-and-streaming.md#the-sidecar-pool)). An exception that nothing catches, such as one thrown from `Program.cs` or on a thread the app starts itself, ends the app as .NET ends any process that crashes: it prints the exception with its stack and aborts, which is exit code 134 (SIGABRT) on Linux and macOS. That includes Netjes's other startup checks, such as page files in a `pages/` folder or two pages that match the same URLs: `UseNetjes()` and `MapPages()` throw their exception into `Program.cs`. `Environment.FailFast` and a stack overflow end it the same way. A request's exceptions do not end it: ASP.NET Core catches them, and Netjes renders a page's as its [error page](rendering-and-streaming.md#error-pages). The host catches one from a `BackgroundService`, logs it and stops the app with exit code 0. In a container, the abort ends the process only under an init; see [a crash in a container](#a-crash-in-a-container).
 
 ## Docker
 
-Every app made with `netjes new` has a `Dockerfile` and three Compose files. An app scaffolded from a Netjes checkout references that checkout instead of the packages, and the Docker build cannot see the checkout, so pass `--packages` there.
+An app scaffolded from a Netjes checkout references the checkout. Pass `--packages` when scaffolding an app to build with the generated Dockerfile so Docker can restore the published packages.
+
+### npm and Compose
+
+An npm app made with `netjes new` has a `Dockerfile` and three Compose files.
 
 ```bash
 docker compose up                                                     # development: dotnet watch + Vite HMR on http://localhost:8080
@@ -75,6 +85,15 @@ The Compose files:
 - `docker-compose.prod.yml` publishes the app on port 8080, or `APP_PORT`, and runs the container read-only, with a `tmpfs` at `/tmp`, `no-new-privileges`, every capability dropped, limits of one CPU and 512 MB, `restart: always`, and a named volume for ASP.NET Core's Data Protection keys, which sign antiforgery tokens and the draft mode cookie, so they survive restarts and new images.
 
 ASP.NET Core logs a warning at startup that those keys are not encrypted at rest. Encrypt them with one of the `ProtectKeysWith...` methods (a certificate, Azure Key Vault) if that matters where you run.
+
+### pnpm images
+
+Develop on the host with `pnpm dev`. The pnpm templates omit the Compose files and provide a production Dockerfile. Run `pnpm install` and commit the lockfile before building.
+
+- For a standalone app, run `docker build .` from the app folder. The `deps` stage reads `package.json` and `pnpm-lock.yaml` and runs `pnpm install --frozen-lockfile`.
+- For an app in a workspace, include the app in the `packages` globs in `pnpm-workspace.yaml` and build from the workspace root with `docker build -f apps/my-app/Dockerfile .`. Use the actual app path for `-f`. The workspace context keeps local packages and vendored tarballs available to the filtered, frozen install. Docker uses the `Dockerfile.dockerignore` next to the app's Dockerfile for that context.
+
+Both images run the published app as a non-root user under tini and check `/healthz` on port 8080. The client stage uses `pnpm run build` and the .NET stage publishes its output with `NetjesSkipClientBuild=true`.
 
 ### A crash in a container
 

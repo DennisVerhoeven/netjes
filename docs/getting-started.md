@@ -39,6 +39,8 @@ Next:
 
 The folder name gives the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` picks another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, since the two halves speak one protocol. [The netjes command](reference/cli.md#netjes-new) lists the options.
 
+For pnpm, run `pnpm dlx netjes new my-app`, then `cd my-app` and `pnpm dev`. See [pnpm images](guides/deployment.md#pnpm-images) for Docker.
+
 ## What is in it
 
 ```text

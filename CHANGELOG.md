@@ -4,6 +4,14 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- `netjes new` detects pnpm from its launcher or a workspace manifest or lockfile above the app. Use `--package-manager npm|pnpm` to choose explicitly. Run `pnpm dev` on the host for a new pnpm app. Commit its lockfile and build with `docker build .` for a standalone app, or include the app in the workspace `packages` globs and build with `docker build -f <app>/Dockerfile .` from the workspace root. See [CLI](docs/reference/cli.md#netjes-new) and [Deployment](docs/guides/deployment.md#pnpm-images).
+
+### Changed
+
+- Missing JavaScript dependencies and builds now report both the npm and pnpm commands in startup errors. Run the command for the app's package manager. Existing apps need no code changes.
+
 ## [0.0.5] - 2026-11-23
 
 ### Added
