@@ -40,14 +40,16 @@ export type OfflinePagesOptions = {
 
 /**
  * The worker's state, stored as JSON in the cache `<prefix>:state` under the key `__netjes-offline-state` resolved
- * against the registration's scope (`https://example.com/docs/__netjes-offline-state`). It exists whenever a page is
- * stored. The worker changes it, and the stored pages, only under the Web Lock named like that cache, `<prefix>:state`.
+ * against the registration's scope (`https://example.com/docs/__netjes-offline-state`). The worker writes it when it
+ * activates and before the first request it takes, so it exists before any page can be stored. The worker changes it,
+ * and the stored pages, only under the Web Lock named like that cache, `<prefix>:state`.
  *
- * Code in the page that changes it (a clear after the worker did not answer) finds it in every cache whose name ends
- * in `:state` and that holds that key, takes the Web Lock with the cache's name, reads the entry again, writes it back
- * with a `generation` no one wrote before (a random safe integer other than 0) and the same `scope` and `caches`, and
- * deletes the caches `caches` lists, all while it holds the lock. A page that does not take the lock can lose to a
- * store in progress. In a browser without Web Locks the worker stores and serves no pages.
+ * Code in the page that clears the stored pages (after the worker did not answer) finds the entry in every cache whose
+ * name ends in `:state` and that holds that key, and for each: takes the Web Lock with the cache's name; reads the
+ * entry again; writes it back with the same `scope` and `caches`, a `generation` no one wrote before (a random safe
+ * integer other than 0 and the one there), `changedAt` set to `Date.now()` and `dropping: true`; deletes the caches
+ * `caches` lists; writes it once more with `dropping: false`; and only then releases the lock. A page that does not take
+ * the lock can lose to a store under way. In a browser without Web Locks the worker stores and serves no pages.
  */
 export type OfflineState = {
   /** The visitor the stored pages belong to (`X-Netjes-Offline-Scope`), or `null` when none is recorded. */
@@ -56,6 +58,13 @@ export type OfflineState = {
   generation: number;
   /** The names of the caches that hold the visitor's pages: the documents and the payloads. */
   caches: string[];
+  /** When `generation` last changed, in Unix milliseconds (`Date.now()`). */
+  changedAt: number;
+  /**
+   * True from the moment a change is written until the caches in `caches` are deleted. While it is true no stored page
+   * is shown, and the next writer that takes the lock deletes them and sets it to false.
+   */
+  dropping: boolean;
 };
 
 /** The part of an `ExtendableEvent` (install, activate) the worker uses. */
@@ -109,8 +118,8 @@ const STORED_TIMING = 'netjes-stored';
 const UNKNOWN_SCOPE = 'unknown';
 
 type PageKind = 'documents' | 'payloads';
-/** The visitor the stored pages belong to, and the last change of either. */
-type State = { scope: string | null; generation: number };
+/** The state as the worker reads it: `OfflineState` without the cache names, and whether an entry exists. */
+type State = { scope: string | null; generation: number; changedAt: number | undefined; dropping: boolean; exists: boolean };
 
 /** The path below which the worker's state entry lives, under the registration's scope. */
 const OFFLINE_STATE_PATH = '__netjes-offline-state';
@@ -168,19 +177,23 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   }
 
   // The last generation this instance read or wrote, and the visitors it saw in responses but could not record (storage
-  // failed), each with the generation its request began in. While one is pending, no stored page is shown: they may be
-  // someone else's.
+  // failed), each with the generation and the time its request began in. While one is pending, no stored page is
+  // shown: they may be someone else's.
   let known: number | undefined;
   const pending = new Map<string, Seen>();
-  const see = (scope: string, generation: number | undefined) => pending.set(`${generation ?? ''} ${scope}`, { scope, generation });
+  const see = (scope: string, generation: number | undefined, startedAt: number) => {
+    const key = `${generation ?? ''} ${scope}`;
+    const before = pending.get(key);
+    pending.set(key, { scope, generation, startedAt: Math.max(startedAt, before?.startedAt ?? startedAt) });
+  };
 
   async function readState(): Promise<State> {
     const entry = await (await caches.open(names.state)).match(stateKey);
-    let state: State = { scope: null, generation: 0 };
+    let state: State = { scope: null, generation: 0, changedAt: undefined, dropping: false, exists: false };
     if (entry) {
       try {
         const value: unknown = await entry.json();
-        if (isState(value)) state = value;
+        if (isState(value)) state = { scope: value.scope, generation: value.generation, changedAt: value.changedAt, dropping: value.dropping === true, exists: true };
       } catch {
         // An unreadable entry counts as none.
       }
@@ -190,9 +203,14 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   }
 
   async function writeState(state: State): Promise<void> {
-    const entry: OfflineState = { scope: state.scope, generation: state.generation, caches: [names.documents, names.payloads] };
-    const body = JSON.stringify(entry);
-    await (await caches.open(names.state)).put(stateKey, new Response(body, { headers: { 'Content-Type': 'application/json' } }));
+    const entry: OfflineState = {
+      scope: state.scope,
+      generation: state.generation,
+      caches: [names.documents, names.payloads],
+      changedAt: state.changedAt ?? Date.now(),
+      dropping: state.dropping,
+    };
+    await (await caches.open(names.state)).put(stateKey, new Response(JSON.stringify(entry), { headers: { 'Content-Type': 'application/json' } }));
     known = state.generation;
   }
 
@@ -201,35 +219,62 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     await caches.delete(names.payloads);
   }
 
-  /**
-   * Drops every stored page, then writes a new generation with `scope`; under the lock. The pages go first: when
-   * deleting them fails, nothing is written, so the change can be made again from the same generation.
-   */
-  async function changeScope(current: State, scope: string | null): Promise<State> {
+  /** Finishes a change whose pages were not all deleted yet (by this worker, another one or the page); under the lock. */
+  async function tidy(current: State): Promise<State> {
+    if (!current.dropping) return current;
     await dropPages();
-    const next = { scope, generation: nextGeneration(current.generation) };
-    await writeState(next);
-    return next;
+    const done = { ...current, dropping: false };
+    await writeState(done);
+    return done;
   }
 
   /**
-   * Records the visitors responses showed while storage failed, once storage works. A response begun in a generation
-   * that has moved since is too late to count, and changes nothing. Of those begun in the current generation, one
-   * visitor other than the recorded one becomes the scope; two or more (a sign-out, and a late answer for the visitor
-   * before) leave no scope at all. A response begun when this instance knew no generation (it started while storage
-   * failed) cannot be placed: for a visitor other than the recorded one, the worker drops every stored page and leaves
-   * the state as it is.
+   * Writes a new generation with `scope`, marked as still dropping, deletes every stored page, then writes that the
+   * pages are gone; under the lock. The mark makes every instance show no stored page and finish the delete when it
+   * failed halfway.
+   */
+  async function changeScope(current: State, scope: string | null): Promise<State> {
+    const next: State = { scope, generation: nextGeneration(current.generation), changedAt: Date.now(), dropping: true, exists: true };
+    await writeState(next);
+    return tidy(next);
+  }
+
+  /**
+   * The generation a request begins in. Writes the state when there is none yet, so a clear by the page always finds
+   * an entry to change, and finishes a change that is still dropping.
+   */
+  async function begin(): Promise<number> {
+    const state = await readState();
+    if (state.exists && !state.dropping) return state.generation;
+    return serial(async () => {
+      const current = await readState();
+      if (!current.exists) {
+        const first: State = { scope: null, generation: nextGeneration(0), changedAt: Date.now(), dropping: false, exists: true };
+        await writeState(first);
+        return first.generation;
+      }
+      return (await tidy(current)).generation;
+    });
+  }
+
+  /**
+   * Records the visitors responses showed while storage failed, once storage works. A response whose request began
+   * before the last change (in another generation, or, when this instance knew no generation then, earlier than the
+   * state's `changedAt`) is too late to count, and changes nothing. Of the others, one visitor other than the recorded
+   * one becomes the scope; two or more (a sign-out, and a late answer for the visitor before) leave no scope at all.
    */
   async function settle(): Promise<void> {
     if (pending.size === 0 || !webLocks()) return;
     await serial(async () => {
       const seen = [...pending];
       if (seen.length === 0) return;
-      const current = await readState();
-      const placed = new Set(seen.filter(([, s]) => s.generation === current.generation).map(([, s]) => s.scope));
-      const unplaced = seen.filter(([, s]) => s.generation === undefined).map(([, s]) => s.scope);
-      if ([...placed].some((scope) => scope !== current.scope)) await changeScope(current, placed.size === 1 ? ([...placed][0] ?? null) : null);
-      else if (unplaced.some((scope) => scope !== current.scope)) await dropPages();
+      const current = await tidy(await readState());
+      const counted = new Set<string>();
+      for (const [, s] of seen) {
+        const counts = s.generation === undefined ? current.changedAt === undefined || current.changedAt <= s.startedAt : s.generation === current.generation;
+        if (counts) counted.add(s.scope);
+      }
+      if ([...counted].some((scope) => scope !== current.scope)) await changeScope(current, counted.size === 1 ? ([...counted][0] ?? null) : null);
       for (const [key] of seen) pending.delete(key);
     });
   }
@@ -246,13 +291,14 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     key: string,
     response: Response,
     generation: number,
+    startedAt: number,
     sameScope = false,
   ): Promise<{ generation: number; stored: boolean } | undefined> {
     const scope = response.headers.get(SCOPE_HEADER);
     let handled: { state: State; changed: boolean } | undefined;
     try {
       handled = await serial(async () => {
-        const current = await readState();
+        const current = await tidy(await readState());
         // Begun before the last change of visitor or the last clear: it may belong to the visitor before.
         if (current.generation !== generation) return undefined;
         if (scope !== null && scope !== current.scope) return { state: await changeScope(current, scope), changed: true };
@@ -260,7 +306,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       });
     } catch (error) {
       // The scope could not be recorded: show no stored page until it is.
-      if (scope !== null) see(scope, generation);
+      if (scope !== null) see(scope, generation, startedAt);
       throw error;
     }
     if (handled === undefined) {
@@ -359,7 +405,12 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     if (pending.size > 0) return undefined;
     const entry = await (await caches.open(names[kind])).match(key, { ignoreVary: true });
     if (!entry) return undefined;
-    const { scope } = await readState();
+    const { scope, dropping } = await readState();
+    if (dropping) {
+      // A change whose pages are not all deleted yet: finish it, and show nothing meanwhile.
+      await quietly(serial(async () => tidy(await readState())));
+      return undefined;
+    }
     if (scope === null || entry.headers.get(SCOPE_HEADER) !== scope) return undefined;
     return kind === 'documents' ? markStored(entry) : entry;
   }
@@ -372,13 +423,14 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
 
   function servePage(kind: PageKind, request: Request): { response: Promise<Response>; background: Promise<unknown> } {
     const key = withoutHash(request.url);
+    const startedAt = Date.now();
     // The generation when the request began: a response to it is stored only if no change came meanwhile. Storage
     // that fails leaves the page to the network, with nothing stored.
     const started = (async () => {
       if (!webLocks()) return undefined;
       await quietly(settle());
       try {
-        return (await readState()).generation;
+        return await begin();
       } catch {
         return undefined;
       }
@@ -391,10 +443,10 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     });
     const background = fromNetwork
       .then(async ({ response, copy, generation }): Promise<unknown> => {
-        if (copy && generation !== undefined) return store(kind, key, copy, generation);
+        if (copy && generation !== undefined) return store(kind, key, copy, generation, startedAt);
         const scope = response.headers.get(SCOPE_HEADER);
         if (scope === null || !webLocks()) return undefined;
-        see(scope, await knownAtStart);
+        see(scope, await knownAtStart, startedAt);
         return settle();
       })
       .catch(() => undefined);
@@ -439,7 +491,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     if (!webLocks()) throw new Error('netjes: this browser has no Web Locks, so the worker stores no pages');
     // One request after the other. The first response may change the scope (the first page a worker sees, or a visitor
     // it had not seen yet); after it, any change, by a response or a clear, fails the batch.
-    let { generation } = await readState();
+    let generation = await begin();
     let first = true;
     for (const url of pages) {
       for (const [kind, headers] of [
@@ -452,7 +504,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         } catch (error) {
           throw new Error(`netjes: could not keep ${url.href} offline: the network failed`, { cause: error });
         }
-        const result = await store(kind, url.href, response, generation, !first);
+        const result = await store(kind, url.href, response, generation, Date.now(), !first);
         if (!result?.stored) {
           throw new Error(`netjes: could not keep ${url.href} offline: the server did not mark it, its assets failed, or the visitor changed`);
         }
@@ -492,8 +544,15 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       event.waitUntil(
         serial(async () => {
           // Without Web Locks no page is served, so none is kept.
-          if (webLocks()) await dropOtherScopes();
-          else await dropPages();
+          if (webLocks()) {
+            const current = await readState();
+            // The state is there before any request, for a clear by the page to find.
+            if (!current.exists) await writeState({ scope: null, generation: nextGeneration(0), changedAt: Date.now(), dropping: false, exists: true });
+            else await tidy(current);
+            await dropOtherScopes();
+          } else {
+            await dropPages();
+          }
           await dropUnlistedAssets();
         }),
       );
@@ -540,8 +599,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
 /** A file name Vite gives a built file: a name, `-` or `.`, a content hash, and an extension of the kinds it emits. */
 const BUILT_ASSET = /^[^/%]+[-.][A-Za-z0-9_-]{8,}\.(?:m?js|css|woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|avif|ico|wasm)$/;
 
-/** A visitor a response showed, and the generation its request began in (`undefined`: not known). */
-type Seen = { scope: string; generation: number | undefined };
+/** A visitor a response showed, the generation its request began in (`undefined`: not known) and when it began. */
+type Seen = { scope: string; generation: number | undefined; startedAt: number };
 
 /** The part of the Web Locks API the worker uses. */
 type WebLocks = { request<T>(name: string, callback: () => Promise<T>): Promise<T> };
@@ -572,10 +631,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIM
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function isState(value: unknown): value is State {
+function isState(value: unknown): value is Pick<OfflineState, 'scope' | 'generation'> & { changedAt?: number; dropping?: boolean } {
   if (typeof value !== 'object' || value === null) return false;
-  const { scope, generation } = value as { scope?: unknown; generation?: unknown };
-  return (scope === null || typeof scope === 'string') && typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0;
+  const { scope, generation, changedAt, dropping } = value as { scope?: unknown; generation?: unknown; changedAt?: unknown; dropping?: unknown };
+  return (
+    (scope === null || typeof scope === 'string') &&
+    typeof generation === 'number' &&
+    Number.isSafeInteger(generation) &&
+    generation >= 0 &&
+    (changedAt === undefined || (typeof changedAt === 'number' && Number.isFinite(changedAt))) &&
+    (dropping === undefined || typeof dropping === 'boolean')
+  );
 }
 
 function markStored(entry: Response): Response {

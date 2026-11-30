@@ -25,10 +25,14 @@ beforeEach(() => {
   // Web Locks, as every current browser has them in a worker; a test without them says so.
   locks = new FakeLocks();
   vi.stubGlobal('navigator', { locks });
+  // A clock that moves on every read, so a change of the state and a request's start are never at the same moment.
+  let now = Date.UTC(2026, 0, 1);
+  vi.spyOn(Date, 'now').mockImplementation(() => now++);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -104,6 +108,8 @@ async function persisted(prefix = `netjes-offline:${ORIGIN}/`): Promise<{ scope:
  */
 async function clearFromThePage(registrationScope = `${ORIGIN}/`) {
   const key = new URL('__netjes-offline-state', registrationScope).href;
+  const write = (cache: { put(key: string, response: Response): Promise<void> }, state: object) =>
+    cache.put(key, new Response(JSON.stringify(state), { headers: { 'Content-Type': 'application/json' } }));
   for (const name of await storage.keys()) {
     if (!name.endsWith(':state')) continue;
     await locks.request(name, async () => {
@@ -112,9 +118,10 @@ async function clearFromThePage(registrationScope = `${ORIGIN}/`) {
       if (!entry) return;
       const state = (await entry.json()) as { scope: string | null; generation: number; caches: string[] };
       const words = crypto.getRandomValues(new Uint32Array(2));
-      const generation = ((words[0] ?? 0) & 0x1fffff) * 2 ** 32 + (words[1] ?? 0);
-      await cache.put(key, new Response(JSON.stringify({ ...state, generation }), { headers: { 'Content-Type': 'application/json' } }));
+      const next = { scope: state.scope, generation: ((words[0] ?? 0) & 0x1fffff) * 2 ** 32 + (words[1] ?? 0), caches: state.caches, changedAt: Date.now(), dropping: true };
+      await write(cache, next);
       for (const pages of state.caches) await storage.delete(pages);
+      await write(cache, { ...next, dropping: false });
     });
   }
 }
@@ -654,7 +661,29 @@ describe("the visitor's scope", () => {
     network.state = 'down';
     expect((await open(restarted, '/a')).text).toContain('<h1>You are offline</h1>');
     expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
-    expect((await persisted()).scope).toBe('A');
+    expect((await persisted()).scope).toBe('anon');
+  });
+
+  it('keeps the pages kept after a clear when an answer begun before it, in a worker that never read its state, arrives', async () => {
+    const first = await start();
+    await storeAs(first, 'A', '/a');
+    const restarted = offlinePages({ fallback: '/offline' });
+    storage.broken = true;
+    servePage('/p', { scope: 'B', offline: false });
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    expect(restarted.handle(late)).toBe(true);
+    await network.arrival('/p');
+    storage.broken = false;
+    await first.clear();
+    servePage('/k');
+    const generation = await first.keep('/k');
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+
+    expect(storage.holding(`${ORIGIN}/k`)).toHaveLength(2);
+    expect(await persisted()).toMatchObject({ scope: 'A', generation });
   });
 
   it('leaves what a clear wrote when an answer begun in a worker that never read its state arrives after it', async () => {
@@ -697,7 +726,40 @@ describe("the visitor's scope", () => {
     expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
     expect((await data(worker, '/a')).response.type).toBe('error');
     expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
-    expect((await persisted()).scope).not.toBe('A');
+    expect((await persisted()).scope).toBeNull();
+  });
+
+  it('tells visitors apart by the exact scope when it records one seen while storage failed', async () => {
+    const worker = await start();
+    await storeAs(worker, 'a', '/a');
+    storage.broken = true;
+    visitor = 'A';
+    servePage('/other', { offline: false });
+    await open(worker, '/other');
+    storage.broken = false;
+
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await persisted()).scope).toBe('A');
+  });
+
+  it('serves the visitor before nothing from another worker when deleting their payloads failed, and finishes the delete', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    let failures = 1;
+    storage.onWrite = (write) => {
+      if (write.op === 'drop' && write.cache.endsWith(':payloads') && failures-- > 0) throw new DOMException('storage unavailable', 'UnknownError');
+    };
+    visitor = 'anon';
+    servePage('/signed-out', { offline: false });
+    await open(worker, '/signed-out');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([`netjes-offline:${ORIGIN}/:payloads`]);
+
+    network.state = 'down';
+    const other = offlinePages({ fallback: '/offline' });
+    expect((await data(other, '/a')).response.type).toBe('error');
+    expect(storage.holding(`${ORIGIN}/a`)).toEqual([]);
+    expect(await persisted()).toMatchObject({ scope: 'anon', dropping: false });
   });
 
   it('deletes the pages of the visitor before once it can, when deleting them failed', async () => {
@@ -1123,6 +1185,8 @@ describe('registrations', () => {
       scope: 'A',
       generation: expect.any(Number),
       caches: [`netjes-offline:${ORIGIN}/:documents`, `netjes-offline:${ORIGIN}/:payloads`],
+      changedAt: expect.any(Number),
+      dropping: false,
     });
   });
 
@@ -1144,6 +1208,54 @@ describe('registrations', () => {
     expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
     network.state = 'down';
     expect((await open(worker, '/a')).response.type).toBe('error');
+  });
+
+  it('lets the page clear a request on its way before any page is stored', async () => {
+    const worker = await start({ cacheName: 'my-app', fallback: undefined });
+    servePage('/p');
+    network.hold('/p');
+    const late = navigation(`${ORIGIN}/p`);
+    expect(worker.handle(late)).toBe(true);
+    await network.arrival('/p');
+    await clearFromThePage();
+    network.release('/p');
+    await (await late.answer()).text();
+    await late.done();
+    expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
+  });
+
+  it('makes a clear by the page wait for a store under way', async () => {
+    const worker = await start({ cacheName: 'my-app', fallback: undefined });
+    servePage('/a');
+    await open(worker, '/a');
+    await worker.clear();
+    servePage('/p');
+    const event = navigation(`${ORIGIN}/p`);
+    // The store reads the state twice under the lock: once for the scope, once before it writes. Pause the second.
+    let reads = 0;
+    const state = storage.caches.get('my-app:state')!;
+    const match = state.match.bind(state);
+    let paused!: () => void;
+    const reading = new Promise<void>((resolve) => (paused = resolve));
+    let resume!: () => void;
+    const pause = new Promise<void>((resolve) => (resume = resolve));
+    state.match = async (request, options) => {
+      const found = await match(request, options);
+      if (locks.held.has('my-app:state') && ++reads === 2) {
+        paused();
+        await pause;
+      }
+      return found;
+    };
+    expect(worker.handle(event)).toBe(true);
+    await reading;
+    const cleared = clearFromThePage();
+    await Promise.resolve();
+    resume();
+    await (await event.answer()).text();
+    await event.done();
+    await cleared;
+    expect(storage.holding(`${ORIGIN}/p`)).toEqual([]);
   });
 
   it('takes a cache name of its own', async () => {
