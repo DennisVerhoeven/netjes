@@ -253,8 +253,9 @@ function settingsPort(settings, prefix) {
  * Where things are in a new app, as `netjes new` points them out.
  * @param {string} name
  * @param {'npm' | 'pnpm'} manager
+ * @param {boolean} compose
  */
-function layout(name, manager) {
+function layout(name, manager, compose) {
   const rows = [
     ['app/', 'the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them'],
     ['components/', 'React components, each with a Vitest test'],
@@ -263,7 +264,7 @@ function layout(name, manager) {
     ['generated/netjes.ts', 'types and zod schemas from C#, rewritten by netjes generate; never edit it'],
     [`tests/${name}.Tests/`, `C# tests of loaders and actions, run by dotnet test tests/${name}.Tests`],
     ['e2e/', `Playwright tests against a development and a production server, run by ${manager} run test:e2e`],
-    ['Dockerfile', manager === 'pnpm' ? 'Docker for production' : 'and the docker-compose files: Docker for development and production'],
+    ['Dockerfile', compose ? 'and the docker-compose files: Docker for development and production' : 'Docker for production'],
   ];
   const width = Math.max(...rows.map(([entry]) => (entry ?? '').length)) + 2;
   return rows.map(([entry, what]) => `  ${(entry ?? '').padEnd(width)}${what}`).join('\n');
@@ -293,6 +294,11 @@ export const COMMANDS = {
         description: 'The package manager to use when scaffolding and installing',
         default: 'pnpm when detected, otherwise npm',
       },
+      compose: {
+        type: 'boolean',
+        description: 'Include Docker Compose files for a standalone pnpm app',
+        default: 'off; pnpm scaffolds omit the Compose files',
+      },
       'skip-install': { type: 'boolean', description: 'Do not install packages in the new app', default: 'off' },
     },
     examples: ['netjes new my-shop', 'netjes new my-shop --name Shop --skip-install'],
@@ -319,21 +325,32 @@ export const COMMANDS = {
           appDir: setup.appDir,
           dockerBuild: `docker build -f ${shellPath(`${setup.appDir}/Dockerfile`)} .`,
         };
+        if (workspace && options.compose === true) {
+          printError(io, 'netjes new: --compose is supported only for standalone pnpm apps, not pnpm workspace apps');
+          return 1;
+        }
+        const compose = manager === 'npm' || options.compose === true;
         const { names, mode } = await scaffold(target, {
           ...(typeof options.name === 'string' ? { name: options.name } : {}),
           packages: options.packages === true,
           manager,
+          compose,
           workspace,
         });
         const source = mode === 'checkout' ? 'referencing this Netjes checkout' : `using the Netjes ${await packageVersion()} packages`;
-        io.stdout(`Created ${names.dotnet} in ${shown} (${source})\n\n${layout(names.dotnet, manager)}\n`);
+        io.stdout(`Created ${names.dotnet} in ${shown} (${source})\n\n${layout(names.dotnet, manager, compose)}\n`);
         if (workspace && !setup.matched) {
           io.stderr(`Warning: ${workspace.appDir} is not matched by the packages globs in pnpm-workspace.yaml. Include it in packages and run pnpm install before building the image.\n`);
         }
         if (manager === 'pnpm') {
-          const build = workspace?.dockerBuild ?? 'docker build .';
-          const context = workspace ? 'workspace root' : 'app folder';
-          io.stdout(`\nCompose files were omitted. Develop on the host and run \`${build}\` from the ${context} to build the image.\n`);
+          if (compose) {
+            io.stdout('\n`docker compose up` runs the dev stack. You can also develop on the host with `pnpm dev`.\n');
+          } else {
+            const build = workspace?.dockerBuild ?? 'docker build .';
+            const context = workspace ? 'workspace root' : 'app folder';
+            const optIn = workspace ? '' : ' Pass --compose to include them.';
+            io.stdout(`\nCompose files were omitted.${optIn} Develop on the host and run \`${build}\` from the ${context} to build the image.\n`);
+          }
         }
       } catch (error) {
         printError(io, `netjes new: ${error instanceof Error ? error.message : String(error)}`);

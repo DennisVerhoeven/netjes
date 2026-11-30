@@ -202,7 +202,7 @@ async function workspaceIncludes(manifest, appDir) {
  * Copies the template into `target`, filling in the names and how Netjes is referenced: the local checkout
  * (ProjectReference + a `file:` dependency) or the published packages.
  * @param {string} target
- * @param {{ name?: string; packages?: boolean; manager?: 'npm' | 'pnpm'; workspace?: { root: string; appDir: string; dockerBuild: string } }} options
+ * @param {{ name?: string; packages?: boolean; manager?: 'npm' | 'pnpm'; compose?: boolean; workspace?: { root: string; appDir: string; dockerBuild: string } }} options
  */
 export async function scaffold(target, options = {}) {
   const found = await namesFor(target, options.name);
@@ -222,6 +222,7 @@ export async function scaffold(target, options = {}) {
   const dependency = root ? `file:${toPosix(target, path.join(root, 'packages', 'netjes'))}` : version;
   const pnpm = options.manager === 'pnpm';
   const workspace = options.workspace;
+  const compose = !pnpm || (!workspace && options.compose === true);
   const dockerfile = workspace ? 'Dockerfile.workspace' : pnpm ? 'Dockerfile.pnpm' : 'Dockerfile';
   const rootIgnore = workspace ? await readFile(path.join(workspace.root, '.dockerignore'), 'utf8').catch((error) => {
     if (error.code === 'ENOENT') return '';
@@ -237,7 +238,7 @@ export async function scaffold(target, options = {}) {
     await mkdir(to, { recursive: true });
     for (const entry of await readdir(from)) {
       const top = from === TEMPLATE;
-      if (top && (entry.startsWith('Dockerfile.') || (pnpm && entry.startsWith('docker-compose')))) continue;
+      if (top && (entry.startsWith('Dockerfile.') || (!compose && entry.startsWith('docker-compose')))) continue;
       const source = path.join(from, top && entry === 'Dockerfile' ? dockerfile : entry);
       const name = top && workspace && entry === '.dockerignore' ? 'Dockerfile.dockerignore' : (RENAMED.get(entry) ?? entry);
       const destination = path.join(to, fill(name));
@@ -248,6 +249,9 @@ export async function scaffold(target, options = {}) {
         if (workspace && entry === 'Dockerfile') {
           const dir = `"${workspace.appDir.replace(/["\\$]/g, '\\$&')}"`;
           content = content.replaceAll('__APP_DIR__', () => dir);
+        }
+        if (top && entry === 'Dockerfile' && dockerfile === 'Dockerfile.pnpm') {
+          content = content.replace(/^# netjes:if compose\n([\s\S]*?)^# netjes:end\n/m, compose ? '$1' : '');
         }
         if (workspace && name === 'Dockerfile.dockerignore') {
           const dir = workspace.appDir.replace(/[\\*?\[]/g, '\\$&');
@@ -263,7 +267,10 @@ export async function scaffold(target, options = {}) {
             .replaceAll('npm test', 'pnpm test').replaceAll('npx ', 'pnpm exec ')
             .replace(/^dotnet publish -c Release$/m, 'dotnet publish -c Release -p:NetjesBuildCommand="pnpm run build"');
           content = content.replace('__DOCKER_BUILD__', () => workspace?.dockerBuild ?? 'docker build .')
-            .replace('__DOCKER_CONTEXT__', workspace ? 'workspace root' : 'app folder');
+            .replace('__DOCKER_CONTEXT__', workspace ? 'workspace root' : 'app folder')
+            .replace('__COMPOSE_SETUP__', compose
+              ? 'Use `docker compose up` for development and `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d` for production. Set `APP_PORT` to move the app from port 8080 and `VITE_PORT` to move Vite from 5173 in development. Compose supplies the volumes for Data Protection keys.'
+              : 'Compose files are omitted.');
         }
         await writeFile(destination, content);
       }

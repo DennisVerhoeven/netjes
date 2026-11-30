@@ -13,6 +13,24 @@ RUN npm install --global pnpm@10.28.2
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
+# netjes:if compose
+# Development: the source is bind-mounted by docker-compose.override.yml.
+FROM ${SDK_IMAGE} AS dev
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=deps /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
+RUN ln -s /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm
+WORKDIR /src
+COPY --from=deps /src ./
+# The CLI defaults to localhost:5080 unless ASPNETCORE_URLS is set.
+ENV ASPNETCORE_URLS=http://+:8080 \
+    ASPNETCORE_ENVIRONMENT=Development \
+    DOTNET_USE_POLLING_FILE_WATCHER=1 \
+    DOTNET_WATCH_SUPPRESS_BROWSER_REFRESH=1 \
+    NETJES_VITE_HOST=0.0.0.0
+EXPOSE 8080 5173
+CMD ["pnpm", "dev"]
+
+# netjes:end
 # Client bundle (dist/client) and server bundle + sidecar (dist/server).
 FROM deps AS client
 COPY . .

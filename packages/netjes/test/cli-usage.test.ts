@@ -19,7 +19,7 @@ const version = JSON.parse(await readFile(new URL('../package.json', import.meta
 
 // Every command, its usage line and its own options, as `netjes help <command>` must show them.
 const COMMANDS: [string, string, string[]][] = [
-  ['new', 'netjes new <dir> [options]', ['--name <Name>', '--packages', '--package-manager <npm|pnpm>', '--skip-install']],
+  ['new', 'netjes new <dir> [options]', ['--name <Name>', '--packages', '--package-manager <npm|pnpm>', '--compose', '--skip-install']],
   ['dev', 'netjes dev [options]', ['--no-watch']],
   ['build', 'netjes build [options]', []],
   ['start', 'netjes start [options]', ['--dll <path>']],
@@ -72,6 +72,14 @@ describe('netjes help', () => {
     const { io, out } = recordingIo(temp);
     await run(['help'], io);
     expect(out()).not.toMatch(/\)\s*\(/);
+  });
+
+  it('documents that Compose is opt-in for standalone pnpm apps', async () => {
+    const { io, out } = recordingIo(temp);
+
+    expect(await run(['new', '--help'], io)).toBe(0);
+
+    expect(out()).toMatch(/^  --compose +Include Docker Compose files for a standalone pnpm app\. Default: off; pnpm scaffolds omit the Compose files$/m);
   });
 
   it.each([['--help'], ['-h']])('is what %s after a command prints', async (flag) => {
