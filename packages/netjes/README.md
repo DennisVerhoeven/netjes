@@ -31,7 +31,7 @@ export default defineConfig({ plugins: [netjes()] });
 
 Tailwind CSS and the TanStack Query client are on by default; `netjes({ tailwind: false, query: false })` turns them off, and then they need not be installed. `vitest`, `jsdom`, `@testing-library/react` and `web-vitals` are optional peers, used when installed. Use the version of `netjes` that matches the app's `Netjes` NuGet package; `npx netjes info` checks it.
 
-Icons and a web app manifest in `app/` are served and linked by the server, `export const viewport` sets the viewport and theme color, a service worker built with `netjes({ serviceWorker: 'sw.ts' })` keeps pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
+Icons and a web app manifest in `app/` are served and linked by the server, `export const viewport` sets the viewport and theme color, `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker, which the app registers and wires to `offlinePages()` to keep pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
 
 A page package, an npm package that brings pages for the app to mount at a prefix, is listed in the plugin's options, `netjes({ packages: ['@acme/help-center'] })`, so the app's build compiles its pages and its Tailwind classes, with Tailwind on ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)).
 

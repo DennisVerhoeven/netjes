@@ -18,7 +18,7 @@ For these startup failures the app logs one critical entry, saying what is wrong
 
 ## Docker
 
-`netjes new` writes a `Dockerfile` and Compose files:
+`netjes new` writes a `Dockerfile` and, for an npm app, Compose files (a standalone pnpm app gets them with `--compose`, and a pnpm workspace app never does: it builds with `docker build -f <app>/Dockerfile .` from the workspace root):
 
 - `docker compose up`: development, with `dotnet watch` and Vite HMR, ports bound to localhost.
 - `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`: the production image, a non-root user on a read-only filesystem, with a health check on `/healthz` and Data Protection keys in a named volume.
