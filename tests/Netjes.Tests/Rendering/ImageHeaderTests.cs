@@ -20,6 +20,13 @@ public class ImageHeaderTests
         return png;
     }
 
+    /// <summary>The <see cref="Jpeg"/> fixture with another component count in its frame, which keeps its length.</summary>
+    private static byte[] WithComponentCount(byte[] jpeg, byte count)
+    {
+        jpeg[30] = count;
+        return jpeg;
+    }
+
     internal static byte[] Ico(params (int Width, int Height)[] entries)
     {
         var bytes = new byte[6 + 16 * entries.Length];
@@ -94,6 +101,10 @@ public class ImageHeaderTests
         // A frame of three components whose length leaves no room for their descriptors.
         { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x08, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0xFF, 0xD9] },
         { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x08, 0x08, 0x00, 0x10, 0x00, 0x20, 0x00, 0xFF, 0xD9] },
+        // A frame that says two components and has the length and descriptors of three.
+        { ".jpg", WithComponentCount(Jpeg(0xC0, 180, 120), 2) },
+        // A frame whose length leaves out its own dimensions, with the bytes after it in the file.
+        { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x02, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0xFF, 0xD9] },
         { ".jpeg", "garbage that is long enough"u8.ToArray() },
         { ".gif", Png(32, 32) },
     };

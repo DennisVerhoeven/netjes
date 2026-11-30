@@ -111,10 +111,10 @@ internal static class ImageHeader
             }
 
             // A start of frame (SOF0-SOF15 but DHT, JPG and DAC): its length, its precision, the height, the width, the
-            // component count and three bytes per component, all of it in the file.
+            // component count and three bytes per component, all of it in the file, and a length that is just that.
             if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
             {
-                return length < 8 || at + length > bytes.Length || bytes[at + 7] == 0 || length < 8 + 3 * bytes[at + 7]
+                return length < 8 || at + length > bytes.Length || bytes[at + 7] == 0 || length != 8 + 3 * bytes[at + 7]
                     ? null
                     : Size(BinaryPrimitives.ReadUInt16BigEndian(bytes[(at + 5)..]), BinaryPrimitives.ReadUInt16BigEndian(bytes[(at + 3)..]));
             }
