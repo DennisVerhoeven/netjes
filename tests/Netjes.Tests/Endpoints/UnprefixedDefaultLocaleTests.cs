@@ -510,6 +510,16 @@ public class UnprefixedDefaultLocaleTests
     }
 
     [Fact]
+    public async Task AnotherSpellingOfTheUrlWithoutALocale_GoesToTheFilesSpelling()
+    {
+        // The literals of the route after the locale are the ones the URL without it spells.
+        await using var app = await StartAsync(kestrel: true);
+
+        Assert.Equal("/about?q=1", (await RawRequests.SendAsync(app, "GET", "/About?q=1")).Location);
+        Assert.Equal(200, (await RawRequests.SendAsync(app, "GET", "/about")).Status);
+    }
+
+    [Fact]
     public async Task ARouteWarningForTheLocaleRedirectBesideTheRootPage_FollowsTheMode()
     {
         // Without the default prefix, MapLocaleRedirect maps nothing at "/", so it ties with no app/page.tsx.
