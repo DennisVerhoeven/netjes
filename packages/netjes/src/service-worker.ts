@@ -182,13 +182,14 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       response.headers.get(OFFLINE_HEADER) === '1';
     if (visitor === null || start === undefined || !storable) void response.body?.cancel().catch(() => {});
     if (visitor === null || start === undefined) return { outcome: 'none' };
-    // A streamed payload (Page.Defer) is stored once its last line arrived; read before the lock.
+    // A streamed payload (Page.Defer) is stored once its last line arrived; read before the lock. A body that fails on
+    // the way is not stored, but the visitor its headers name still counts.
     let body: ArrayBuffer | undefined;
     if (storable) {
       try {
         body = await response.arrayBuffer();
       } catch {
-        return { outcome: 'none' };
+        body = undefined;
       }
     }
     let settled: Settled;

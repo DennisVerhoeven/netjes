@@ -496,6 +496,32 @@ describe('one visitor at a time', () => {
     }
   });
 
+  it('deletes every stored page when a marked page for another visitor arrives and its body fails on the way', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    expect(pageCaches()).toHaveLength(1);
+    network.route('/broken', () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('<!DOCTYPE html><html><body><h1>for B'));
+          controller.error(new TypeError('network error'));
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'text/html', 'X-Netjes-Offline': '1', 'X-Netjes-Offline-Scope': 'B' } });
+    });
+    const event = navigation(`${ORIGIN}/broken`);
+    expect(worker.handle(event)).toBe(true);
+    await (await event.answer()).text().catch(() => '');
+    await event.done();
+
+    const names = pageCaches();
+    expect(names.every((name) => name.includes(':pages:B:'))).toBe(true);
+    expect(storedIn('/broken')).toEqual([]);
+    network.state = 'down';
+    expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
+    expect((await data(worker, '/a')).response.type).toBe('error');
+  });
+
   it('drops the signed-in copies after a sign-out and still shows the fallback, fetched without credentials', async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/account');
