@@ -66,9 +66,18 @@ public class MetadataFilesTests
     [InlineData("/apple-icon.png", "image/png")]
     [InlineData("/favicon.ico", "image/x-icon")]
     [InlineData("/manifest.webmanifest", "application/manifest+json")]
+    [InlineData("/icon2.jpg", "image/jpeg")]
+    [InlineData("/apple-icon1.jpeg", "image/jpeg")]
+    [InlineData("/icon3.ico", "image/x-icon")]
     public async Task Development_ServesEachRootMetadataFile_WithItsContentType(string url, string contentType)
     {
-        await using var app = await StartDevelopmentAsync();
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            WriteMetadataFiles(root);
+            File.WriteAllBytes(Path.Combine(root, "app", "icon2.jpg"), ImageHeaderTests.Jpeg(0xC0, 64, 64));
+            File.WriteAllBytes(Path.Combine(root, "app", "apple-icon1.jpeg"), ImageHeaderTests.Jpeg(0xC2, 120, 120));
+            File.WriteAllBytes(Path.Combine(root, "app", "icon3.ico"), Favicon);
+        });
 
         var response = await app.GetDocumentAsync(url);
 
@@ -174,6 +183,49 @@ public class MetadataFilesTests
     }
 
     [Fact]
+    public async Task Development_UnderABasePathThatIsEncoded_ServesTheFile_AndLinksItEncoded()
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, pathBase: "/café", kestrel: true);
+        var root = app.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+
+        var page = await app.Client.GetAsync(new Uri(root + "/caf%C3%A9/"), Ct);
+        var icon = await app.Client.GetAsync(new Uri(root + "/caf%C3%A9/icon.svg"), Ct);
+        var spelled = await app.Client.GetAsync(
+            new Uri(root + "/caf%C3%A9/%69con.svg", new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("/caf%C3%A9/manifest.webmanifest", (string?)app.Renderer.LastPayload["document"]!["head"]!["manifest"]);
+        Assert.Equal(HttpStatusCode.OK, icon.StatusCode);
+        Assert.Contains("icon-marker", await icon.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, spelled.StatusCode);
+    }
+
+    [Fact]
+    public async Task Development_UnderABasePathWithAHash_LinksTheFilesWithItEncoded()
+    {
+        await using var app = await StartDevelopmentAsync(pathBase: "/a#b");
+
+        var (icons, manifest) = await HeadOfAsync(app, "/a%23b/");
+
+        Assert.Equal("/a%23b/manifest.webmanifest", manifest);
+        Assert.Contains($"icon /a%23b/icon.svg?{Hash(Svg)} image/svg+xml any", icons);
+    }
+
+    [Fact]
+    public async Task Development_AFileAddedAfterTheStart_IsLinkedAndServed()
+    {
+        await using var app = await StartDevelopmentAsync(prepareRoot: _ => { });
+
+        await File.WriteAllTextAsync(Path.Combine(app.Root, "app", "icon.svg"), Svg, Ct);
+        var (icons, _) = await HeadOfAsync(app);
+        var served = await app.GetDocumentAsync("/icon.svg");
+
+        Assert.Equal([$"icon /icon.svg?{Hash(Svg)} image/svg+xml any"], icons);
+        Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+        Assert.Equal("image/svg+xml", served.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task Development_AnEditedFile_GetsANewHash()
     {
         await using var app = await StartDevelopmentAsync();
@@ -263,16 +315,29 @@ public class MetadataFilesTests
         Assert.Equal("/manifest.webmanifest", manifest);
     }
 
-    [Fact]
-    public async Task Production_ServesTheListedFiles_WithTheirContentTypes()
+    [Theory]
+    [InlineData("/icon.svg", "image/svg+xml")]
+    [InlineData("/manifest.webmanifest", "application/manifest+json")]
+    [InlineData("/favicon.ico", "image/x-icon")]
+    [InlineData("/icon1.png", "image/png")]
+    [InlineData("/icon2.jpg", "image/jpeg")]
+    [InlineData("/apple-icon1.jpeg", "image/jpeg")]
+    [InlineData("/manifest.json", "application/json")]
+    public async Task Production_ServesTheBuiltFiles_WithTheirContentTypes(string url, string contentType)
     {
-        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: WriteProductionBuild);
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: root =>
+        {
+            WriteProductionBuild(root);
+            var client = Path.Combine(root, "dist", "client");
+            File.WriteAllBytes(Path.Combine(client, "icon1.png"), Icon1);
+            File.WriteAllBytes(Path.Combine(client, "icon2.jpg"), ImageHeaderTests.Jpeg(0xC0, 64, 64));
+            File.WriteAllBytes(Path.Combine(client, "apple-icon1.jpeg"), ImageHeaderTests.Jpeg(0xC2, 120, 120));
+        });
 
-        var icon = await app.GetDocumentAsync("/icon.svg");
-        var manifest = await app.GetDocumentAsync("/manifest.webmanifest");
+        var response = await app.GetDocumentAsync(url);
 
-        Assert.Equal("image/svg+xml", icon.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("application/manifest+json", manifest.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(contentType, response.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

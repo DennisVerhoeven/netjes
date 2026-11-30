@@ -137,14 +137,15 @@ public static class NetjesApplicationBuilderExtensions
     private static void ServeMetadataFiles(IApplicationBuilder app, NetjesContext context)
     {
         var appRoot = MetadataFiles.AppRoot(context);
-        var names = MetadataFiles.NamesIn(appRoot);
-        if (names.Count == 0)
+        if (!Directory.Exists(appRoot))
         {
             return;
         }
 
         var root = context.Root;
-        foreach (var name in names)
+        // Checked once, as the app starts; the files are served whether or not there are any yet, so one added while
+        // the app runs is served as its link appears.
+        foreach (var name in MetadataFiles.NamesIn(appRoot))
         {
             if (File.Exists(Path.Combine(context.PublicDirectory, name)))
             {

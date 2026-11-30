@@ -51,7 +51,9 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     /// <summary>The metadata file names in the app directory's root, in ordinal order (development).</summary>
     public static IReadOnlyList<string> NamesIn(string directory) =>
         System.IO.Directory.Exists(directory)
-            ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName).Order(StringComparer.Ordinal)]
+            // A link counts when it leads to a file, as the build reads the folder: never one to a folder.
+            ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
+                .Where(name => File.Exists(Path.Combine(directory, name))).Order(StringComparer.Ordinal)]
             : [];
 
     /// <summary>The files to link, in the order the head lists them.</summary>
@@ -66,7 +68,9 @@ internal sealed partial class MetadataFiles(NetjesContext context)
             return null;
         }
 
-        var basePath = http.Request.PathBase.HasValue ? http.Request.PathBase.Value : "";
+        // As a URL path: a base path such as /café or /a#b is percent-encoded, so the browser requests it as the server
+        // matches it (a raw # would end the path).
+        var basePath = http.Request.PathBase.ToUriComponent();
         var icons = new List<HeadIconPayload>();
         string? manifest = null;
         foreach (var file in files)
@@ -174,13 +178,15 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     public IFileProvider DevelopmentFiles() => new RootNamesOnly(AppRoot(context));
 
     /// <summary>
-    /// Whether the request names a metadata file as it is written: a percent-encoded name (<c>/%69con.svg</c>) is not
-    /// served from the app directory, so that no other spelling reaches it.
+    /// Whether the request names a metadata file as it is written: the request target as sent ends with the decoded path
+    /// below the base path, so a percent-encoded name (<c>/%69con.svg</c>) is not served from the app directory and no
+    /// other spelling reaches it. The base path in front may be encoded (<c>/caf%C3%A9</c>).
     /// </summary>
     public static bool IsPlainRequest(HttpContext http)
     {
         var raw = http.Features.Get<IHttpRequestFeature>()?.RawTarget;
-        return raw is null || !raw.Split('?', 2)[0].Contains('%');
+        // TestServer and some servers leave it empty: nothing to compare.
+        return string.IsNullOrEmpty(raw) || (http.Request.Path.Value is { Length: > 0 } path && raw.Split('?', 2)[0].EndsWith(path, StringComparison.Ordinal));
     }
 
     /// <summary>The content type of each metadata file, whatever the app's own static file mappings say.</summary>
