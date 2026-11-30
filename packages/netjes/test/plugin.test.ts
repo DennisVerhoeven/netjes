@@ -585,7 +585,10 @@ describe('the netjes modules the plugin names', () => {
 });
 
 describe('netjes() defaults', () => {
-  it('loads the app’s Tailwind plugin when netjes is linked from outside the app', async () => {
+  it.each([
+    ['the app’s import-only Tailwind plugin when netjes is linked', true, 'app-tailwind'],
+    ['the linked netjes copy of Tailwind when the app entry file is missing', false, 'linked-tailwind'],
+  ] as const)('loads %s', async (_description, appEntryExists, expectedPlugin) => {
     const app = await createPackagesApp();
     try {
       await cp(fileURLToPath(new URL('../vite', import.meta.url)), path.join(app.linked, 'vite'), { recursive: true });
@@ -598,13 +601,15 @@ describe('netjes() defaults', () => {
       await symlink(app.linked, path.join(app.root, 'node_modules', 'netjes'), 'junction');
       for (const [dir, name] of [[app.root, 'app-tailwind'], [app.linked, 'linked-tailwind']] as const) {
         await app.write('node_modules/@tailwindcss/vite/package.json', '{"exports":{".":{"import":"./index.mjs"}}}\n', dir);
-        await app.write('node_modules/@tailwindcss/vite/index.mjs', `export default () => [{ name: '${name}', enforce: 'pre' }];\n`, dir);
+        if (dir !== app.root || appEntryExists) {
+          await app.write('node_modules/@tailwindcss/vite/index.mjs', `export default () => [{ name: '${name}', enforce: 'pre' }];\n`, dir);
+        }
       }
       await app.write('vite.config.mjs', "import netjes from 'netjes/vite';\nexport default { plugins: [netjes()] };\n");
 
       const config = await resolveConfig({ root: app.root }, 'serve');
 
-      expect(config.environments['client']?.plugins.map((plugin) => plugin.name)).toContain('app-tailwind');
+      expect(config.environments['client']?.plugins.map((plugin) => plugin.name)).toContain(expectedPlugin);
     } finally {
       await app.remove();
     }

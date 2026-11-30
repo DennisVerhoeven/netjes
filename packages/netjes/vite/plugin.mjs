@@ -1,5 +1,5 @@
 // @ts-check
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
@@ -99,8 +99,11 @@ async function loadTailwind(root) {
     } finally {
       hooks.deregister();
     }
+    // import.meta.resolve can return a URL even when the export's target file is missing.
     /** @type {typeof import('@tailwindcss/vite')} */
-    const { default: plugin } = entry ? await import(entry) : await import('@tailwindcss/vite');
+    const { default: plugin } = entry && statSync(new URL(entry), { throwIfNoEntry: false })?.isFile()
+      ? await import(entry)
+      : await import('@tailwindcss/vite');
     return plugin();
   } catch (error) {
     throw new Error(
