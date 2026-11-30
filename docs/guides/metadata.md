@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export const metadata: Metadata = { title: 'Guestbook' }; // <title>Guestbook · Netjes Blog</title>
 ```
 
-Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
+Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons`, `appleWebApp` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
 
 ### Titles
 
