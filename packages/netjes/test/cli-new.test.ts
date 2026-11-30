@@ -298,7 +298,7 @@ describe('netjes new with pnpm', () => {
     ]);
     expect(out()).toContain('`docker compose up` runs the dev stack. You can also develop on the host with `pnpm dev`.');
     expect(out()).not.toContain('Compose files were omitted');
-    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')).sort())
       .toEqual(['Dockerfile', 'docker-compose.override.yml', 'docker-compose.prod.yml', 'docker-compose.yml']);
 
     const dockerfile = await readFile(path.join(app, 'Dockerfile'), 'utf8');
@@ -364,7 +364,7 @@ describe('netjes new with pnpm', () => {
     const ignore = await readFile(path.join(app, 'Dockerfile.dockerignore'), 'utf8');
     expect(ignore).toContain('**/node_modules');
     expect(ignore).toContain('apps/my-shop/tests');
-    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')).sort())
       .toEqual(['Dockerfile', 'Dockerfile.dockerignore']);
     const readme = await readFile(path.join(app, 'README.md'), 'utf8');
     expect(readme).toContain('`docker build -f apps/my-shop/Dockerfile .` from the workspace root');
@@ -450,7 +450,7 @@ describe('netjes new with pnpm', () => {
     expect(await readFile(path.join(app, 'Dockerfile'), 'utf8')).toBe(
       (await readFile(path.join(TEMPLATE, 'Dockerfile'), 'utf8')).replaceAll('__NAME__', 'MyShop'),
     );
-    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')))
+    expect((await readdir(app)).filter((file) => file.startsWith('docker-compose') || file.startsWith('Dockerfile')).sort())
       .toEqual(['Dockerfile', 'docker-compose.override.yml', 'docker-compose.prod.yml', 'docker-compose.yml']);
   });
 
