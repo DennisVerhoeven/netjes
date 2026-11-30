@@ -4,6 +4,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-11-30
+
 ### Added
 
 - Metadata files: `favicon.ico`, `icon.svg` (or `.png`, `.ico`, `.jpg`, `.jpeg`, and `icon1.png` and on), `apple-icon.png` (and on) and `manifest.webmanifest` or `manifest.json` at the root of `app/` are served at the site root and linked from every page, as in Next.js: the `icon` and `apple-icon` files with a content hash, their type and the `sizes` read from the file, `favicon.ico` (`sizes="any"`) and the manifest at their plain URLs, all under the base path too, also in the document .NET writes when no sidecar is ready. `npm run build` copies them into `dist/client` and lists them; production links only those. Nothing else in `app/` is served. A file of the same name in `public/` stops the app in development and fails the build, naming both; one below the root of `app/`, or in a page package, is a route warning and is ignored. An app that has the same file in both, such as `app/icon.svg` and `public/icon.svg`, removes or renames one, or development does not start and the build fails. An app that linked its icons by hand can move them into `app/` and drop the `<link>` tags and `metadata.icons`; any other app that does nothing keeps working ([Icons and the manifest](docs/guides/metadata.md#icons-and-the-manifest), [ADR 0072](docs/decisions/0072-metadata-files-are-served-and-linked-by-the-server.md)).
@@ -221,7 +223,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.2...v0.0.3
