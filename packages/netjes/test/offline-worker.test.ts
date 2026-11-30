@@ -139,6 +139,36 @@ describe('clearOffline() with the worker', () => {
     expect(await offline(worker, '/docs/page')).toEqual({ document: expect.stringContaining('You are offline'), payload: 'error' });
   });
 
+  it('takes no cache of a nested app whose path begins as its page caches do', async () => {
+    const worker = await start();
+    servePage('/docs/page');
+    await open(worker, '/docs/page');
+    await data(worker, '/docs/page');
+    // An app nested at /docs/:pages:x: every cache of its worker starts with this app's page prefix.
+    const NESTED = `${PAGES}x/`;
+    vi.stubGlobal('registration', { scope: `${ORIGIN}/docs/:pages:x/` });
+    network.route('/docs/:pages:x/offline', () => new Response('<h1>Nested offline</h1>', { headers: { 'Content-Type': 'text/html' } }));
+    const nested = offlinePages({ fallback: '/offline', networkTimeout: 3000, basePath: '/docs/:pages:x' });
+    const install = new FakeExtendableEvent();
+    nested.install(install);
+    await install.done();
+    const activate = new FakeExtendableEvent();
+    nested.activate(activate);
+    await activate.done();
+    servePage('/docs/:pages:x/page');
+    await open(nested, '/docs/:pages:x/page');
+    await data(nested, '/docs/:pages:x/page');
+    const nestedCaches = [...storage.caches.keys()].filter((name) => name.startsWith(NESTED));
+    expect(nestedCaches).toEqual(expect.arrayContaining([`${NESTED}:shell`, expect.stringMatching(/^netjes-offline:https:\/\/example\.com\/docs\/:pages:x\/:pages:/)]));
+
+    await clearOffline();
+
+    expect([...storage.caches.keys()].filter((name) => name.startsWith(PAGES)).sort()).toEqual(nestedCaches.sort());
+    expect(storage.caches.has(SHELL)).toBe(true);
+    expect(await offline(worker, '/docs/page')).toEqual({ document: expect.stringContaining('You are offline'), payload: 'error' });
+    expect(await offline(nested, '/docs/:pages:x/page')).toEqual({ document: expect.stringContaining(`/docs/:pages:x/page document for ${SIGNED_IN}`), payload: 'default' });
+  });
+
   it.each([
     ['before the answer arrived', 'wait'],
     ['between the listing and the open', 'open'],
