@@ -33,6 +33,7 @@ internal sealed class PageRenderer(
     LayoutLoaderRegistry layoutLoaders,
     IConfiguration configuration,
     RouteSources sources,
+    OfflinePages offline,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -156,8 +157,10 @@ internal sealed class PageRenderer(
 
     internal static HashSet<string> ReusableKeys(HttpContext http)
     {
-        // Only client navigations reuse segments; documents, form posts and refreshes load everything.
-        if (!IsDataRequest(http) || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)))
+        // Only client navigations reuse segments; documents, form posts and refreshes load everything. So does a page a
+        // service worker may store: its payload has to work after any page, not only after one that holds those segments.
+        if (!IsDataRequest(http) || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            || OfflinePages.IsOptedIn(http))
         {
             return [];
         }
@@ -653,6 +656,13 @@ internal sealed class PageRenderer(
         payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };
 
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
+        OfflinePages.MarkPageResponse(http);
+        if (Storable(http, pageKind, status, draftMode, clientRender))
+        {
+            // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
+            http.Response.Headers[NetjesHeaders.Offline] = "1";
+        }
+
         if (draftMode)
         {
             // A preview of unpublished content: never kept anywhere (and not stored by the output cache, above).
@@ -765,6 +775,20 @@ internal sealed class PageRenderer(
             }
         }
     }
+
+    /// <summary>
+    /// Whether a service worker may store this response (<see cref="NetjesHeaders.Offline"/>): the page of an endpoint
+    /// marked <c>AvailableOffline()</c>, read with GET or HEAD and rendered with 200 (so not a failed form post's 422 or
+    /// 429, nor a page action's response), and none of a draft, a boundary (an error, not-found, forbidden or
+    /// unauthorized page) or a shell for the browser to render, which would go on showing after the sidecars are back.
+    /// </summary>
+    internal static bool Storable(HttpContext http, string? pageKind, int status, bool draftMode, bool clientRender) =>
+        OfflinePages.IsOptedIn(http)
+        && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+        && status == StatusCodes.Status200OK
+        && pageKind is null
+        && !draftMode
+        && !clientRender;
 
     /// <summary>
     /// The <c>lang</c> of a document's <c>&lt;html&gt;</c>: the page loader's, else the innermost layout loader's, else
@@ -1070,7 +1094,7 @@ internal sealed class PageRenderer(
         }
 
         Interlocked.Increment(ref _checkedPolicyCount);
-        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin);
+        var document = new CspDocument(scripts, http.Request.Scheme, http.Request.Host.Value ?? "", nonce, assets.DevServerOrigin, offline.AnyOptedIn);
         foreach (var finding in CspChecks.Check(policies, document))
         {
             CspChecks.Warn(logger, finding);

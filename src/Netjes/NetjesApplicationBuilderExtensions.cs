@@ -59,6 +59,9 @@ public static class NetjesApplicationBuilderExtensions
 
             return next(http);
         });
+        // Outside output caching too, so a cached page carries the current visitor's offline scope, and as early, so the
+        // scope is set after the response-start callbacks of everything that runs later.
+        app.Use(app.ApplicationServices.GetRequiredService<OfflinePages>().InvokeAsync);
         // Commands like `netjes generate` run before any build, so they need no manifest either.
         if (context.ScansPageFiles)
         {

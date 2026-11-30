@@ -210,4 +210,59 @@ public class CspChecksTests
     [Fact]
     public void WithoutNonces_ForADocumentWithoutANonce_PutsEveryNonceAsAnother() =>
         Assert.Equal("script-src 'other-nonce'; style-src 'other-nonce'", CspChecks.WithoutNonces("script-src 'nonce-abc'; style-src 'nonce-def'", null));
+
+    /// <summary>A built document of an app with a page that is available offline, whose service worker is a script the app serves.</summary>
+    private static readonly CspDocument WithWorker = Built with { Workers = true };
+
+    /// <summary>Only what the checks find about the service worker.</summary>
+    private static string WorkerFindings(string policy, CspDocument document) =>
+        string.Join(", ", Findings(policy, document).Split(", ").Where(f => f.StartsWith("WorkerScripts", StringComparison.Ordinal)));
+
+    [Theory]
+    // Workers follow worker-src, else child-src, else script-src, else default-src.
+    [InlineData("script-src 'self' ScriptHashes", "")]
+    [InlineData("default-src 'self'; script-src 'self' ScriptHashes", "")]
+    [InlineData("img-src 'self'", "")]
+    [InlineData("worker-src 'self'", "")]
+    [InlineData("child-src 'self'", "")]
+    [InlineData("worker-src https:", "")]
+    [InlineData("worker-src www.example.com", "")]
+    [InlineData("worker-src *", "")]
+    [InlineData("worker-src 'none'", "WorkerScripts worker-src")]
+    [InlineData("worker-src blob: data:", "WorkerScripts worker-src")]
+    [InlineData("child-src 'none'", "WorkerScripts child-src")]
+    [InlineData("worker-src 'self'; child-src 'none'", "")]
+    [InlineData("child-src 'self'; worker-src 'none'", "WorkerScripts worker-src")]
+    [InlineData("script-src 'nonce-abc' ScriptHashes", "WorkerScripts script-src")]
+    [InlineData("script-src ScriptHashes", "WorkerScripts script-src")]
+    // A nonce or a hash allows no worker: a registration carries neither.
+    [InlineData("worker-src 'nonce-abc' 'sha256-AAAA'", "WorkerScripts worker-src")]
+    // 'strict-dynamic' in the list of scripts, without a worker-src or child-src of their own.
+    [InlineData("script-src 'nonce-abc' 'strict-dynamic' 'self'", "WorkerScripts script-src")]
+    [InlineData("script-src 'nonce-abc' 'strict-dynamic'; worker-src 'self'", "")]
+    [InlineData("script-src 'nonce-abc' 'strict-dynamic'; child-src 'self'", "")]
+    [InlineData("default-src 'self' 'strict-dynamic' 'nonce-abc'", "WorkerScripts default-src")]
+    // script-src-elem governs script elements, not workers.
+    [InlineData("script-src-elem 'self' ScriptHashes; script-src 'none'", "WorkerScripts script-src")]
+    [InlineData("script-src 'none'; script-src-elem 'self'; worker-src 'self'", "")]
+    // Bypasses: directive names and keywords in another case, self without its quotes (a host named self), default-src
+    // alone.
+    [InlineData("WORKER-SRC 'NONE'", "WorkerScripts worker-src")]
+    [InlineData("Worker-Src 'SELF'", "")]
+    [InlineData("SCRIPT-SRC 'nonce-abc' 'STRICT-DYNAMIC' 'self'", "WorkerScripts script-src")]
+    [InlineData("worker-src self", "WorkerScripts worker-src")]
+    [InlineData("worker-src SELF", "WorkerScripts worker-src")]
+    [InlineData("default-src 'none'", "WorkerScripts default-src")]
+    [InlineData("default-src self", "WorkerScripts default-src")]
+    // Each policy is enforced.
+    [InlineData("worker-src 'self', worker-src 'none'", "WorkerScripts worker-src")]
+    public void Check_WithAPageAvailableOffline_FindsAPolicyThatRefusesItsWorker(string policy, string findings) =>
+        Assert.Equal(findings, WorkerFindings(policy, WithWorker));
+
+    [Theory]
+    [InlineData("worker-src 'none'")]
+    [InlineData("script-src 'nonce-abc' 'strict-dynamic'")]
+    [InlineData("default-src 'none'")]
+    public void Check_WithoutAPageAvailableOffline_SaysNothingOfWorkers(string policy) =>
+        Assert.Equal("", WorkerFindings(policy, Built));
 }
