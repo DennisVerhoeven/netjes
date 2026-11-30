@@ -711,10 +711,20 @@ public class UnprefixedDefaultLocaleTests
         Assert.Equal("app/[lang]/[slug]/page.tsx", (string?)prefixed["page"]);
     }
 
-    [Fact]
-    public async Task AShortCircuitEndpointThatTakesPreflights_IsNeverRunToAskWhereAPreflightGoes()
+    public static TheoryData<string, string[], bool, string> ShortCircuitEndpointsAPreflightMayReach => new()
     {
-        // Routing gives a CORS preflight for GET to an endpoint for GET that takes preflights, whatever the method it lists.
+        // Routing gives a CORS preflight to an endpoint that takes preflights for the method it asks about, in any case.
+        { "for GET, taking preflights", [HttpMethods.Get], true, "GET" },
+        { "for GET, taking preflights, asked in mixed case", [HttpMethods.Get], true, "gEt" },
+        // Where nothing for the path takes preflights, routing treats a preflight as a plain OPTIONS.
+        { "for OPTIONS, taking none", [HttpMethods.Options], false, "GET" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ShortCircuitEndpointsAPreflightMayReach))]
+    public async Task AShortCircuitEndpointAPreflightMayReach_IsNeverRunToAskWhereAPreflightGoes(
+        string name, string[] methods, bool takesPreflights, string asked)
+    {
         var runs = 0;
         await using var app = await StartAsync(
             files: ["app/[lang]/reports/page.tsx"],
@@ -722,35 +732,53 @@ public class UnprefixedDefaultLocaleTests
             {
                 runs++;
                 return Handled(http);
-            }).WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: true)).ShortCircuit());
+            }).WithMetadata(new HttpMethodMetadata(methods, acceptCorsPreflight: takesPreflights)).ShortCircuit());
 
-        await app.Client.SendAsync(Preflight("/reports"), Ct);
-        var asked = runs;
-        await app.Client.SendAsync(Preflight("/en/reports"), Ct);
+        await app.Client.SendAsync(Options("/reports", origin: true, asked), Ct);
+        var askedRuns = runs;
+        await app.Client.SendAsync(Options("/en/reports", origin: true, asked), Ct);
 
-        Assert.Equal(0, asked);
-        Assert.Equal(1, runs);
+        Assert.True(askedRuns == 0, $"{name}: run {askedRuns} times to ask where /reports goes");
+        Assert.True(runs == 1, $"{name}: the preflight for /en/reports did not reach it");
     }
 
-    private static HttpRequestMessage Preflight(string url)
+    private static HttpRequestMessage Preflight(string url, string asked = "GET") => Options(url, origin: true, asked);
+
+    private static HttpRequestMessage Options(string url, bool origin, string? asked, HttpMethod? method = null)
     {
-        var request = new HttpRequestMessage(HttpMethod.Options, url);
-        request.Headers.Add("Origin", "https://app.example");
-        request.Headers.Add("Access-Control-Request-Method", "GET");
+        var request = new HttpRequestMessage(method ?? HttpMethod.Options, url);
+        if (origin)
+        {
+            request.Headers.Add("Origin", "https://app.example");
+        }
+
+        if (asked is not null)
+        {
+            request.Headers.Add("Access-Control-Request-Method", asked);
+        }
+
         return request;
     }
 
-    public static TheoryData<string, bool, bool> OptionsRequestsAShortCircuitEndpointDoesNotTake => new()
+    public static TheoryData<string, string[], bool, Func<string, HttpRequestMessage>, string> RequestsAShortCircuitEndpointDoesNotTake => new()
     {
-        // An OPTIONS request without the preflight headers is no preflight, so it is the mount's OPTIONS endpoint's.
-        { "a plain OPTIONS, beside one that takes preflights", true, false },
-        // A preflight goes only to an endpoint that takes preflights: here the mount's GET endpoint.
-        { "a preflight, beside one that takes none", false, true },
+        // An OPTIONS request without both preflight headers is no preflight, so it is the mount's OPTIONS endpoint's.
+        { "a plain OPTIONS, beside one that takes preflights", [HttpMethods.Get], true, url => Options(url, origin: false, null), "options in en" },
+        { "an OPTIONS with Origin alone, beside one that takes preflights", [HttpMethods.Get], true, url => Options(url, origin: true, null), "options in en" },
+        { "an OPTIONS with Access-Control-Request-Method alone, beside one that takes preflights", [HttpMethods.Get], true, url => Options(url, origin: false, "GET"), "options in en" },
+        // Only an OPTIONS is a preflight, whatever its headers.
+        { "a POST with both preflight headers, beside one that takes preflights", [HttpMethods.Get], true, url => Options(url, origin: true, "GET", HttpMethod.Post), "post in en" },
+        // A preflight goes only to an endpoint that takes preflights for the method it asks about: here the mount's.
+        { "a preflight, beside one that takes none", [HttpMethods.Get], false, url => Preflight(url), "preflight in en" },
+        { "a preflight for POST, beside one that takes preflights for GET", [HttpMethods.Get], true, url => Preflight(url, "POST"), "post in en" },
+        // The OPTIONS an endpoint that takes preflights lists is not what a preflight asks about.
+        { "a preflight, beside one that takes preflights and lists OPTIONS", [HttpMethods.Delete, HttpMethods.Options], true, url => Preflight(url), "preflight in en" },
     };
 
     [Theory]
-    [MemberData(nameof(OptionsRequestsAShortCircuitEndpointDoesNotTake))]
-    public async Task AnOptionsRequestAShortCircuitEndpointDoesNotTake_ReachesTheMountWithoutTheLocale(string name, bool takesPreflights, bool preflight)
+    [MemberData(nameof(RequestsAShortCircuitEndpointDoesNotTake))]
+    public async Task ARequestAShortCircuitEndpointDoesNotTake_ReachesTheMountWithoutTheLocale(
+        string name, string[] methods, bool takesPreflights, Func<string, HttpRequestMessage> request, string answer)
     {
         await using var app = await TestApp.StartAsync(
             ["app/[lang]/page.tsx"],
@@ -767,16 +795,18 @@ public class UnprefixedDefaultLocaleTests
                 mount.MapMethods("/messages", [HttpMethods.Options], (string lang) => "options in " + lang);
                 mount.MapGet("/messages", (string lang) => "preflight in " + lang)
                     .WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: true));
+                mount.MapPost("/messages", (string lang) => "post in " + lang)
+                    .WithMetadata(new HttpMethodMetadata([HttpMethods.Post], acceptCorsPreflight: true))
+                    .DisableAntiforgery();
                 a.Map("/en/help/messages", (HttpContext http) => Handled(http))
-                    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: takesPreflights))
+                    .WithMetadata(new HttpMethodMetadata(methods, acceptCorsPreflight: takesPreflights))
                     .ShortCircuit();
             });
 
-        HttpRequestMessage Request(string url) => preflight ? Preflight(url) : new HttpRequestMessage(HttpMethod.Options, url);
-        var prefixed = await (await app.Client.SendAsync(Request("/en/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
-        var unprefixed = await (await app.Client.SendAsync(Request("/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
+        var prefixed = await (await app.Client.SendAsync(request("/en/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
+        var unprefixed = await (await app.Client.SendAsync(request("/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
 
-        Assert.True(prefixed == (preflight ? "preflight in en" : "options in en"), $"{name}: /en/help/messages answered {prefixed}");
+        Assert.True(prefixed == answer, $"{name}: /en/help/messages answered {prefixed}");
         Assert.True(unprefixed == prefixed, $"{name}: /help/messages answered {unprefixed}");
     }
 
