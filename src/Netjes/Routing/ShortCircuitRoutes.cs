@@ -10,7 +10,8 @@ namespace Netjes.Routing;
 /// Whether a short-circuit endpoint (<c>.ShortCircuit()</c>, <c>MapShortCircuit</c>) may answer a path: routing runs one
 /// itself, so <see cref="LocaleRouting"/> does not ask routing about such a path. Its HTTP methods are checked, in any
 /// case, and a CORS preflight (<c>OPTIONS</c> with <c>Origin</c> and <c>Access-Control-Request-Method</c>, as routing
-/// tells one) counts for one that takes preflights for the method it asks about; route constraints and hosts are not,
+/// tells one) counts for one that takes preflights by the method it asks about, not by an <c>OPTIONS</c> it lists, and
+/// for one that takes none by the <c>OPTIONS</c> it lists; route constraints and hosts are not,
 /// so a path one would refuse counts too. The matchers are built on first use and again after the
 /// endpoints change.
 /// </summary>
@@ -33,9 +34,7 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
         foreach (var (template, methods, preflight) in Matchers())
         {
             values.Clear();
-            if ((methods is null || methods.Any(m => HttpMethods.Equals(m, method))
-                    || (preflight && asked is not null && methods.Any(m => HttpMethods.Equals(m, asked))))
-                && template.TryMatch(path, values))
+            if (Takes(methods, preflight, method, asked) && template.TryMatch(path, values))
             {
                 return true;
             }
@@ -43,6 +42,15 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
 
         return false;
     }
+
+    /// <summary>
+    /// Whether routing may give the request to an endpoint with these methods, as ASP.NET Core's HTTP method policy
+    /// does: a preflight goes to one that takes preflights by the method it asks about, never by an <c>OPTIONS</c> it
+    /// lists. Routing treats a preflight as a plain <c>OPTIONS</c> where nothing for the path takes preflights, which
+    /// is not known here, so one that takes none counts by the <c>OPTIONS</c> it lists.
+    /// </summary>
+    private static bool Takes(IReadOnlyList<string>? methods, bool preflight, string method, string? asked) =>
+        methods is null || methods.Any(m => HttpMethods.Equals(m, preflight && asked is not null ? asked : method));
 
     private (TemplateMatcher Template, IReadOnlyList<string>? Methods, bool Preflight)[] Matchers()
     {
