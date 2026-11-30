@@ -12,6 +12,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 - Missing JavaScript dependencies and builds now report both the npm and pnpm commands in startup errors. Run the command for the app's package manager. Existing apps need no code changes.
 
+### Fixed
+
+- Docker scaffolds for pnpm workspace apps now install transitive workspace dependencies, preserve the workspace root's `.dockerignore` rules at scaffold time and keep sibling packages' `bin`, `obj` and `dist` inputs available. For an existing workspace scaffold, update the filter to `--filter "{./${APP_DIR}}..."`, scope those three generated exclusions to the app folder and append your root ignore rules to `Dockerfile.dockerignore`. See [Deployment](docs/guides/deployment.md#pnpm-images).
+
 ## [0.0.5] - 2026-11-23
 
 ### Added

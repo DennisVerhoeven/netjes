@@ -91,9 +91,9 @@ ASP.NET Core logs a warning at startup that those keys are not encrypted at rest
 Develop on the host with `pnpm dev`. The pnpm templates omit the Compose files and provide a production Dockerfile. Run `pnpm install` and commit the lockfile before building.
 
 - For a standalone app, run `docker build .` from the app folder. The `deps` stage reads `package.json` and `pnpm-lock.yaml` and runs `pnpm install --frozen-lockfile`.
-- For an app in a workspace, include the app in the `packages` globs in `pnpm-workspace.yaml` and build from the workspace root with `docker build -f apps/my-app/Dockerfile .`. Use the actual app path for `-f`. The workspace context keeps local packages and vendored tarballs available to the filtered, frozen install. Docker uses the `Dockerfile.dockerignore` next to the app's Dockerfile for that context.
+- For an app in a workspace, include the app in the `packages` globs in `pnpm-workspace.yaml` and build from the workspace root with `docker build -f apps/my-app/Dockerfile .`. Use the actual app path for `-f`. The frozen install uses a directory filter such as `--filter "{./apps/my-app}..."` to include the app and its transitive workspace dependencies. The generated `Dockerfile.dockerignore` excludes `bin`, `obj` and `dist` in the app folder, leaving sibling packages' inputs available. At scaffold time, `netjes new` appends the workspace root's `.dockerignore` rules to that file. Keep the copied rules up to date when the root file changes, since Docker uses the app's `Dockerfile.dockerignore` for the build context.
 
-Both images run the published app as a non-root user under tini and check `/healthz` on port 8080. The client stage uses `pnpm run build` and the .NET stage publishes its output with `NetjesSkipClientBuild=true`.
+Both images run the published app as a non-root user under tini and check `/healthz` on port 8080. The client stage uses `pnpm run build` and the .NET stage publishes its output with `NetjesSkipClientBuild=true`. Mount persistent storage writable by the `app` user at `/home/app/.aspnet/DataProtection-Keys` to retain ASP.NET Core Data Protection keys across container replacements.
 
 ### A crash in a container
 
