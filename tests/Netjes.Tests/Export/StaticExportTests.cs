@@ -1391,6 +1391,50 @@ public class StaticExportTests
     }
 
     [Fact]
+    public async Task Export_UnderTheBasePathTheClientWasBuiltFor_WritesItsLinksAndSitemapUnderIt()
+    {
+        // As deployment.md sets it on both sides: app.UsePathBase("/base") and netjes({ basePath: '/base' }).
+        await using var app = await ExportAsync(
+            prepareRoot: root =>
+            {
+                var client = Path.Combine(root, "dist", "client");
+                File.WriteAllText(Path.Combine(client, "icon.svg"), "<svg>icon</svg>");
+                File.WriteAllText(Path.Combine(client, "manifest.webmanifest"), "{}");
+                File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), """{ "files": ["icon.svg", "manifest.webmanifest"] }""");
+                File.WriteAllText(Path.Combine(client, ".vite", "base-path.json"), """{ "basePath": "/base" }""");
+            },
+            beforeNetjes: a => a.UsePathBase("/base"),
+            map: a => a.MapSitemap(new Uri("https://host.example/")));
+
+        Assert.True(_exitCode == 0, string.Join("\n", app.Logs.Where(log => log.Level >= LogLevel.Warning).Select(log => log.Message)));
+        Assert.True(File.Exists(Out("about/index.html")));
+        Assert.True(File.Exists(Out("404.html")));
+        Assert.Equal(["https://host.example/base/", "https://host.example/base/about"], await SitemapLocsAsync());
+        var payload = System.Text.Json.Nodes.JsonNode.Parse(app.Renderer.Payloads.First(p => p.Contains("\"page\":\"app/about/page.tsx\"")))!;
+        Assert.Equal("/base", (string?)payload["basePath"]);
+        Assert.Equal("/base/about", (string?)payload["url"]);
+        var head = payload["document"]!["head"]!;
+        Assert.StartsWith("/base/icon.svg?", (string?)head["icons"]![0]!["href"]);
+        Assert.Equal("/base/manifest.webmanifest", (string?)head["manifest"]);
+        Assert.All(payload["document"]!["assets"]!["scripts"]!.AsArray(), script => Assert.StartsWith("/base/assets/", (string?)script));
+    }
+
+    [Theory]
+    [InlineData("""{ "basePath": "//host.example" }""")]
+    [InlineData("""{ "basePath": "/\\host.example" }""")]
+    [InlineData("""{ "basePath": "base" }""")]
+    [InlineData("""{ "basePath": 1 }""")]
+    [InlineData("""not json""")]
+    public async Task Export_ABasePathFileThePluginDoesNotWrite_FailsTheExport(string json)
+    {
+        await using var app = await ExportAsync(prepareRoot: root => File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "base-path.json"), json));
+
+        Assert.Equal(1, _exitCode);
+        Assert.False(Directory.Exists(_out));
+        Assert.Contains(app.Logs, l => l.Level == LogLevel.Error && l.Message.Contains("base-path.json is not one the netjes() Vite plugin writes"));
+    }
+
+    [Fact]
     public async Task Export_SitemapExcludedFromExport_IsNotWritten()
     {
         await using var app = await ExportAsync(map: a =>
