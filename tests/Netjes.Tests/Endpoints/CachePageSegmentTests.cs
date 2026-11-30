@@ -145,6 +145,36 @@ public class CachePageSegmentTests
         Assert.Equal("core", (string?)notHolding["segments"]![1]!["props"]?["team"]);
     }
 
+    [Fact]
+    public async Task AnOptedInPage_KeepsOneCompleteEntry_WhateverSegmentsTheClientHolds()
+    {
+        var loads = 0;
+        await using var app = await TestApp.StartAsync(
+            InstanceFiles,
+            map: a =>
+            {
+                a.MapLayoutLoader("/[team]", (string team) => Page.Props(new { Team = team }));
+                a.MapPageLoader("/[team]", () => Page.Props(new { Load = Interlocked.Increment(ref loads) }))
+                    .CachePage(TimeSpan.FromMinutes(5))
+                    .AvailableOffline();
+            },
+            services: s => s.AddOutputCache(),
+            configureApp: a => a.UseOutputCache(),
+            environment: "Testing",
+            mode: NetjesMode.Development);
+        var key = await LayoutKeyAsync(app);
+
+        var full = await DataAsync(app, "/core");
+        var holding = await DataAsync(app, "/core", segments: key);
+        var madeUp = await DataAsync(app, "/core", segments: "made-up");
+
+        Assert.Equal(1, loads);
+        Assert.Equal("core", (string?)Layout(holding)["props"]?["team"]);
+        Assert.Null(Layout(holding)["reused"]);
+        Assert.Equal(full.ToJsonString(), holding.ToJsonString());
+        Assert.Equal(full.ToJsonString(), madeUp.ToJsonString());
+    }
+
     private static string NewSecret() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 
     /// <summary>ASP.NET Core's in-memory store, out of a container of its own so apps can share it (as Redis).</summary>
