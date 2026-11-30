@@ -64,7 +64,12 @@ type PageSpec = {
 
 /** A page that answers both a document and a payload request, as Netjes does at one URL, numbering its answers. */
 function servePage(path: string, spec: PageSpec = {}) {
-  network.route(path, (request) => {
+  network.route(path, pageAnswer(path, spec));
+}
+
+/** How the server answers `path` as `servePage` serves it, for a route that answers some requests otherwise. */
+function pageAnswer(path: string, spec: PageSpec = {}) {
+  return (request: Request) => {
     const answer = (answers.get(path) ?? 0) + 1;
     answers.set(path, answer);
     const scope = spec.scope === undefined ? visitor : spec.scope;
@@ -78,7 +83,7 @@ function servePage(path: string, spec: PageSpec = {}) {
     }
     headers.set('Content-Type', 'text/html; charset=utf-8');
     return new Response(html(`${path} for ${scope}`, spec.assets, `<p>answer ${answer}</p>`), { headers });
-  });
+  };
 }
 
 function serveAsset(path: string, body = `/* ${path} */`) {
