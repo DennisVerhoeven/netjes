@@ -134,6 +134,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0077 – The app supplies Vite and Tailwind](decisions/0077-the-app-supplies-vite-and-tailwind.md)
 - [0078 – Netjes new follows the package manager](decisions/0078-netjes-new-follows-the-package-manager.md)
 - [0079 – Locale alternates, sitemaps and exports follow the prefix mode](decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md)
+- [0080 – Streamed responses tell proxies not to buffer them, and an event stream is never output-cached](decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)
 
 ## The project
 

@@ -343,3 +343,39 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 ```
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base; see [routing](routing.md).
+
+## Streamed responses through proxies
+
+A streamed document sends its shell before its slow parts, a client navigation's payload sends each `Page.Defer` value as it completes, and a server-sent event stream sends each event as it happens. A proxy that holds a response until it has ended undoes all three. Netjes tells proxies not to ([ADR 0080](../decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)):
+
+- A streamed document, an NDJSON payload with deferred values and the document .NET writes when no sidecar is ready, with deferred values, carry `X-Accel-Buffering: no`. A complete document (for a crawler, the export or with `StreamDocuments` off) does not.
+- Every `text/event-stream` response that passes through `UseNetjes`, `TypedResults.ServerSentEvents` and a hand-written one alike, gets `X-Accel-Buffering: no` and `no-transform` added to its `Cache-Control` (`no-cache, no-transform` when it has none).
+- A value the app sets wins: `X-Accel-Buffering: yes` lets a proxy buffer again.
+
+What proxies do with them:
+
+| Proxy | Without the headers | With them |
+|---|---|---|
+| nginx with `gzip on` (the type in `gzip_types`, `text/html` always) | Holds the response, headers included, until it ends | Passes each part on, still gzip-encoded |
+| nginx without gzip | Passes each part on | Passes each part on |
+| Caddy (`encode gzip zstd`) | Compresses and passes each part on | The same, but leaves an event stream uncompressed (`no-transform`) |
+| Traefik (`compress`) | Compresses and passes each part on | The same |
+
+Those were measured. For CDNs and tunnels in front of the app, check their documentation: most honour `no-transform`, and some buffer or compress whatever the origin says.
+
+- **Idle timeouts.** Proxies close a connection that sends nothing for a while: nginx after 60 seconds (`proxy_read_timeout`), many CDNs and tunnels after about 100. An event stream that can go quiet sends a comment line (`: keep-alive`, followed by a blank line) every 15 to 30 seconds.
+- **Request timeouts.** An app that uses ASP.NET Core's request timeouts (`AddRequestTimeouts`) takes them off its event streams with `.DisableRequestTimeout()`.
+- **Compression in the app.** ASP.NET Core's response compression leaves `text/event-stream` out of its default `MimeTypes`: keep it out of `ResponseCompressionOptions.MimeTypes`. `TypedResults.ServerSentEvents` sends `Content-Encoding: identity`, which keeps its stream uncompressed in the app and in nginx either way.
+- **Output caching.** An event stream is never output-cached, not even under a base policy that caches every GET: the output cache holds back the requests for one URL while the first runs, so a second subscriber would wait for the first stream to end. Netjes decides that before the endpoint runs, from the endpoint's metadata: `TypedResults.ServerSentEvents` declares its type, and a hand-written stream declares it with `.Produces(200, contentType: "text/event-stream")` (a handler that takes more than the `HttpContext`, so it maps as a route handler). A request whose `Accept` asks for `text/event-stream`, as `EventSource` sends, is treated the same, also for a page that only a base policy caches: the page is rendered, neither served from the cache nor stored. A policy on the endpoint itself (`CacheOutput`, `[OutputCache]`) still applies: don't put one on a stream.
+
+```csharp
+app.MapGet("/api/build-log", async (HttpContext http, CancellationToken cancellation) =>
+{
+    http.Response.ContentType = "text/event-stream";
+    await foreach (var line in BuildLog.FollowAsync(cancellation))
+    {
+        await http.Response.WriteAsync($"data: {line}\n\n", cancellation);
+        await http.Response.Body.FlushAsync(cancellation);
+    }
+}).Produces(StatusCodes.Status200OK, contentType: "text/event-stream");
+```

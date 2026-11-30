@@ -451,6 +451,34 @@ endpointUrl('GET /api/search', { q: 'net core', take: 10 }, { ref: 'nav' });    
 - Netjes's own endpoints have no keys: `/_netjes/image`, `/_netjes/antiforgery` and the vitals beacon, which `MapPages()` maps, and the locale redirect (`MapLocaleRedirect`). Nor do server actions and page actions, which `serverActions` and `<Form>` call, endpoints that name no HTTP method (`app.Map`, `MapHealthChecks`, `MapFallback`), static assets (`MapStaticAssets`) or MVC conventional routes, whose actions share one route. `MapSitemap` and `MapRobotsTxt` have keys (`GET /sitemap.xml`, `GET /robots.txt`), and so does an endpoint marked `ExcludeFromDescription`, which leaves it out of OpenAPI only. An MVC attribute route has a key, with its route values as strings and no query values: MVC reports no binding for an action's parameters.
 - The keys and types follow the C# side when the file is generated: run `npx netjes generate` after changing an endpoint, and a renamed route or parameter is a type error where the old one is used. The templates are in the generated file. Once any component calls `endpointUrl`, all of them reach the browser in the chunk that holds the file, which pages share, also those that never call it ([Security](security.md#errors-and-configuration)).
 
+## Server-sent events beside the pages
+
+For updates the server pushes, such as a build log or notifications, map an endpoint that returns .NET's `TypedResults.ServerSentEvents` next to the pages, and read it in the browser with `EventSource`:
+
+```csharp
+app.MapGet("/api/notifications", (NotificationFeed feed, CancellationToken cancellation) =>
+    TypedResults.ServerSentEvents(feed.FollowAsync(cancellation), eventType: "notification"));
+```
+
+```tsx
+import { useEffect, useState } from 'react';
+import { useHref } from 'netjes';
+import { endpointUrl } from '../generated/netjes.ts';
+
+export function useLatestNotification() {
+  const url = useHref(endpointUrl('GET /api/notifications'));
+  const [latest, setLatest] = useState<string>();
+  useEffect(() => {
+    const events = new EventSource(url);
+    events.addEventListener('notification', (event) => setLatest(event.data));
+    return () => events.close();
+  }, [url]);
+  return latest;
+}
+```
+
+An event stream is not JSON, so it has no entry in `api`, but it has an `endpointUrl` key, and `useHref` puts the base path in front. Netjes tells proxies not to buffer it and keeps it out of the output cache; a stream that writes its events by hand declares its type with `.Produces(200, contentType: "text/event-stream")`. Idle timeouts, request timeouts and compression are in [Streamed responses through proxies](deployment.md#streamed-responses-through-proxies).
+
 ## Server state with TanStack Query
 
 Netjes provides a TanStack Query `QueryClient`: one per render on the server, and one per page load in the browser, which lasts across client navigations. There is no provider to set up. A loader seeds it with `.WithQuery(key, data)`, and a component that calls `useQuery` with the same key renders that data on the server and on the first client render, without waiting for a fetch:

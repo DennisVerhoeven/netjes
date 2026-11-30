@@ -22,6 +22,8 @@ public static class NetjesApplicationBuilderExtensions
     /// output-cache answers and the app's own endpoints included, unless the response has that header when it starts;
     /// a response that middleware registered before it writes without passing the request on does not.
     /// <c>Netjes:SecurityHeaders:Enabled</c> set to false turns that off (<see cref="NetjesOptions.SecurityHeaders"/>).
+    /// A <c>text/event-stream</c> response that passes through it gets <c>X-Accel-Buffering: no</c>, unless it has a value
+    /// of its own, and <c>no-transform</c> in its <c>Cache-Control</c>, so a proxy passes each event on as it is written.
     /// Last, after routing, a <c>GET</c> or <c>HEAD</c> for a page, or for the <c>/robots.txt</c> or <c>/sitemap.xml</c>
     /// that <c>MapRobotsTxt</c> and <c>MapSitemap</c> map, in another case of its literal segments gets a 308 to its
     /// spelling, or a client navigation to a page a redirect payload (<see cref="NetjesOptions.RedirectLiteralCase"/>),
@@ -46,6 +48,8 @@ public static class NetjesApplicationBuilderExtensions
             app.Use(NoSniff);
         }
 
+        // Ahead of routing, so its response-start callback sees the headers of the endpoint and of later middleware.
+        app.Use(StreamedResponses.EventStreamHeaders);
         // Runs outside output caching, so even a cached payload is sent with the current server time.
         app.Use((http, next) =>
         {

@@ -710,7 +710,7 @@ internal sealed class PageRenderer(
             // The payload first, then each deferred value as a line of its own once it completes, for at most
             // StreamTimeout: what has not arrived by then is reported as failed, so no boundary waits forever.
             http.Response.ContentType = "application/x-ndjson; charset=utf-8";
-            http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            StreamedResponses.Unbuffered(http);
             await WriteLineAsync(http, json);
             using var streamTimeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             streamTimeout.CancelAfter(context.Options.StreamTimeout);
@@ -755,7 +755,16 @@ internal sealed class PageRenderer(
             await using var html = await rendering;
             http.Response.StatusCode = status;
             http.Response.ContentType = "text/html; charset=utf-8";
-            http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            if (waitForAll)
+            {
+                // Complete before its first byte: nothing for a proxy to pass on early.
+                http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            }
+            else
+            {
+                StreamedResponses.Unbuffered(http);
+            }
+
             var buffer = new byte[16 * 1024];
             int read;
             while ((read = await html.ReadAsync(buffer, http.RequestAborted)) > 0)
@@ -837,7 +846,7 @@ internal sealed class PageRenderer(
             return;
         }
 
-        http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        StreamedResponses.Unbuffered(http);
         await WriteFlushedAsync(http, shell);
         using var streamTimeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         streamTimeout.CancelAfter(context.Options.StreamTimeout);
