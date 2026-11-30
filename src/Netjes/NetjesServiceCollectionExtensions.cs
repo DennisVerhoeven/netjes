@@ -56,6 +56,7 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PageRenderer>();
         services.TryAddSingleton<OfflinePages>();
+        services.TryAddSingleton<MetadataFiles>();
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();

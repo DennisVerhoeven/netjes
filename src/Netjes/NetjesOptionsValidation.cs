@@ -14,7 +14,47 @@ internal sealed class NetjesOptionsValidation : IValidateOptions<NetjesOptions>
     public ValidateOptionsResult Validate(string? name, NetjesOptions options)
     {
         var failures = NoReloadCookiesFailures(options.NoReloadCookies).ToList();
+        if (SiteUrlFailure(options.SiteUrl) is { } siteUrl)
+        {
+            failures.Add(siteUrl);
+        }
+
         return failures.Count > 0 ? ValidateOptionsResult.Fail(failures) : ValidateOptionsResult.Success;
+    }
+
+    // The base every relative metadata URL and every sitemap link starts with: an origin and a path, nothing a page's URL
+    // could not continue (a query or a fragment), and no credentials, which would be written into every page's head.
+    private static string? SiteUrlFailure(Uri? url)
+    {
+        if (url is null)
+        {
+            return null;
+        }
+
+        // Each message names the setting and the reason, never the value: it may hold a password, and it goes into the
+        // startup log.
+        const string Form = "Set it to the site's public URL, such as https://example.com or https://example.com/shop/.";
+        if (!url.IsAbsoluteUri)
+        {
+            return $"Netjes:SiteUrl is not an absolute URL. {Form}";
+        }
+
+        if (url.UserInfo.Length > 0)
+        {
+            return $"Netjes:SiteUrl has credentials (a name and a password before an @), which would be written into every page's head. {Form}";
+        }
+
+        if (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps)
+        {
+            return $"Netjes:SiteUrl is not an http or https URL. {Form}";
+        }
+
+        if (url.Query.Length > 0 || url.Fragment.Length > 0)
+        {
+            return $"Netjes:SiteUrl has a query or a fragment. {Form}";
+        }
+
+        return null;
     }
 
     // A name, or a prefix: text and one '*' at the end. A '*' alone (or after spaces, which browsers drop from a name)

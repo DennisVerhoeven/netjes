@@ -96,9 +96,15 @@ describe('the client-render shell', () => {
     expect(rendered).toContain('<h1>Post 7</h1>');
     // The fixture has every kind of element the shell writes, and a nonce on each that takes one.
     const expected = documentElements(shell);
-    const kinds = ['rel="stylesheet"', 'rel="modulepreload"', 'type="module"', 'property="csp-nonce"', '__netjes_d', '<title>', 'name="description"', 'name="robots"'];
+    const kinds = [
+      'rel="stylesheet"', 'rel="modulepreload"', 'type="module"', 'property="csp-nonce"', '__netjes_d', '<title>', 'name="description"', 'name="robots"',
+      'rel="icon"', 'rel="apple-touch-icon"', 'rel="manifest"', 'name="viewport"',
+    ];
     for (const kind of kinds) expect(expected.some((e) => e.includes(kind)), kind).toBe(true);
-    for (const e of expected.filter((e) => /^<(script|link)/.test(e))) expect(e).toContain(' nonce="fixture+nonce/A=="');
+    // The links to the metadata files load nothing a policy checks by nonce, on either side.
+    const loaded = expected.filter((e) => /^<(script|link)/.test(e) && !/ rel="(icon|apple-touch-icon|manifest)"/.test(e));
+    for (const e of loaded) expect(e).toContain(' nonce="fixture+nonce/A=="');
+    expect(expected.filter((e) => e.startsWith('<meta') && e.includes('name="viewport"'))).toHaveLength(1);
     // Order aside: React moves async scripts ahead of the rest, so only the shell keeps Document's source order.
     expect(documentElements(rendered)).toEqual(expected);
   });

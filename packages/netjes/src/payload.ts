@@ -152,6 +152,12 @@ export type PagePayload = {
 /** The `<Image>` optimizer: its path and the widths it serves (Netjes:Images). */
 export type ImageConfigInfo = { path: string; widths: number[]; qualities?: number[]; basePath?: string };
 
+/** A link to one of the app's icon files: `rel` is `icon` or `apple-touch-icon`. */
+export type HeadIcon = { rel: string; href: string; type?: string; sizes?: string };
+
+/** The links to the app's metadata files (favicon.ico, icon*, apple-icon*, the web app manifest), under the base path. */
+export type DocumentHead = { icons: HeadIcon[]; manifest?: string };
+
 export type DocumentInfo = {
   lang: string;
   assets: DocumentAssets;
@@ -169,6 +175,10 @@ export type DocumentInfo = {
    * it instead of hydrating.
    */
   clientRender?: boolean;
+  /** The links to the app's metadata files, which the document writes in its head. */
+  head?: DocumentHead;
+  /** The server's `NetjesOptions.SiteUrl`: the metadata base relative metadata URLs resolve against. */
+  siteUrl?: string;
 };
 
 export type InitialPayload = PagePayload & { document: DocumentInfo };
@@ -463,6 +473,23 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   if (document.publicConfig !== undefined && document.publicConfig !== null) {
     info.publicConfig = object(document.publicConfig, 'document.publicConfig');
   }
+  if (document.head !== undefined && document.head !== null) {
+    const head = object(document.head, 'document.head');
+    if (!Array.isArray(head.icons)) fail('document.head.icons must be an array');
+    info.head = {
+      icons: head.icons.map((value, i) => {
+        const icon = object(value, `document.head.icons[${i}]`);
+        return {
+          rel: string(icon.rel, `document.head.icons[${i}].rel`),
+          href: string(icon.href, `document.head.icons[${i}].href`),
+          ...(icon.type !== undefined && icon.type !== null ? { type: string(icon.type, `document.head.icons[${i}].type`) } : {}),
+          ...(icon.sizes !== undefined && icon.sizes !== null ? { sizes: string(icon.sizes, `document.head.icons[${i}].sizes`) } : {}),
+        };
+      }),
+      ...(head.manifest !== undefined && head.manifest !== null ? { manifest: string(head.manifest, 'document.head.manifest') } : {}),
+    };
+  }
+  if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
   if (document.clientRender !== undefined && document.clientRender !== null) {
     if (typeof document.clientRender !== 'boolean') fail('document.clientRender must be a boolean');
     if (document.clientRender) info.clientRender = true;

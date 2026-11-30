@@ -136,4 +136,33 @@ describe('deferred page props', () => {
     expect(await screen.findByText(/ended before .*d0/)).toBeDefined();
     vi.restoreAllMocks();
   });
+
+  it("put the route's viewport and theme color in the head while the page waits under loading.tsx", async () => {
+    const never = new Promise<string>(() => {});
+    function Waiting() {
+      return <p>{use(never)}</p>;
+    }
+    const loader = createModuleLoader({
+      '/app/layout.tsx': async () => ({
+        default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+        viewport: { themeColor: '#0f0f0f', viewportFit: 'cover' },
+      }),
+      '/app/loading.tsx': async () => ({ default: () => <p>loading the page…</p> }),
+      '/app/slow/page.tsx': async () => ({ default: Waiting }),
+    });
+    const initial: PagePayload = {
+      kind: 'page', route: '/slow', page: 'app/slow/page.tsx', segments: [{ id: 'app', layout: 'app/layout.tsx', loading: 'app/loading.tsx' }],
+      props: {}, params: {}, shared: null, status: 200, url: '/slow', version: 'v1',
+    };
+    window.history.replaceState(null, '', initial.url);
+    const initialModules = await loader.loadRoute(initial);
+    await act(async () => {
+      render(<RouterProvider initial={initial} initialModules={initialModules} loader={loader} errorPage={null} />);
+    });
+
+    expect(screen.getByText('loading the page…')).toBeTruthy();
+    const viewports = document.head.querySelectorAll('meta[name="viewport"]');
+    expect([...viewports].map((meta) => meta.getAttribute('content'))).toEqual(['width=device-width, initial-scale=1, viewport-fit=cover']);
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#0f0f0f');
+  });
 });

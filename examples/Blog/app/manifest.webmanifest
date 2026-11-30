@@ -1,0 +1,12 @@
+{
+  "name": "Netjes Blog",
+  "short_name": "Blog",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#faf8f3",
+  "theme_color": "#b4441f",
+  "icons": [
+    { "src": "icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "apple-icon.png", "type": "image/png", "sizes": "180x180" }
+  ]
+}

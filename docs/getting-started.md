@@ -44,19 +44,19 @@ The folder name gives the .NET project name and root namespace (`my-app` becomes
 ```text
 my-app/
   app/
-    layout.tsx               the root layout: a skip link, the header, the navigation, the title template and the favicon
+    layout.tsx               the root layout: a skip link, the header, the navigation and the title template
     page.tsx                 /, with props from a C# loader
     about/page.tsx           /about, a page without a loader
     not-found.tsx            unknown URLs, and Page.NotFound() from a loader
     error.tsx                errors below the root layout
     document.test.ts         a test of the home page's whole document, rendered with renderDocument
+    icon.svg                 the app's icon, served at /icon.svg and linked from every page: the Netjes mark until you put your own there
   components/                Greeting.tsx and HelloForm.tsx, each with a *.test.tsx next to it
   Features/Home/HomePage.cs  the home page's loader and the home.greet server action
   Program.cs                 services and the request pipeline
   SiteProps.cs               the shared props every page and layout gets
   generated/netjes.ts        zod schemas, typed actions, routes and endpoint URLs, generated from the C# types
   styles/global.css          Tailwind CSS, imported by app/layout.tsx
-  public/favicon.svg         the favicon, the Netjes mark until you put your own there
   tests/MyApp.Tests/         the C# tests: AppFactory.cs runs the app in memory, HomePageTests.cs tests the home page
   e2e/home.spec.ts           Playwright tests of the home page, with and without JavaScript; playwright.config.ts runs them
   MyApp.csproj, package.json, vite.config.ts

@@ -16,7 +16,7 @@ npx netjes export --no-build
 - `out/404.html`, the not-found page,
 - `out/sitemap.xml` and `out/robots.txt` when the app maps `MapSitemap` and `MapRobotsTxt`, the sitemap listing only pages the export writes ([below](#sitemap-and-robotstxt)),
 - a file at its URL for each endpoint marked `.IncludeInExport()`, such as `out/llms.txt` ([below](#other-endpoints-as-files-includeinexport)),
-- a copy of the client build (`dist/client`, without Vite's `.vite/` folder).
+- a copy of the client build (`dist/client`, without Vite's `.vite/` folder), which holds the [icon and manifest files](metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
 As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
 
@@ -104,6 +104,13 @@ When that URL is a loopback address, such as the `http://localhost:5080` that th
 ```text
 warn: Netjes.Export.StaticExportService[0]
       /sitemap.xml is written with the site URL http://localhost:5080, a loopback address, so its links point at the machine of whoever opens them. Pass the static host's URL to MapSitemap and MapRobotsTxt in the Production environment that netjes export runs in, for example through configuration.
+```
+
+With `Netjes:SiteUrl` set, `app.MapSitemap()` and `app.MapRobotsTxt()` take it, and the pages' relative metadata URLs resolve against it too ([the metadata base](metadata.md#the-metadata-base)): `Netjes__SiteUrl=https://www.example.com npx netjes export` sets it for the export. When it is a loopback address the export warns once more, for the pages:
+
+```text
+warn: Netjes.Export.StaticExportService[0]
+      The pages are written with the site URL http://localhost:5080 (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. Set Netjes:SiteUrl to the static host's URL in the Production environment that netjes export runs in.
 ```
 
 To leave either file out of the export, add `.ExcludeFromExport()` to its Map call: `app.MapSitemap(siteUrl).ExcludeFromExport()`. `robots.txt` always has a `Sitemap:` line, so when you leave the sitemap out, leave `MapRobotsTxt` out too, or its `Sitemap:` line names a file the static host does not have.

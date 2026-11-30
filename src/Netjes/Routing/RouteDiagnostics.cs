@@ -27,6 +27,8 @@ namespace Netjes.Routing;
 /// <c>package-unmounted</c>: in production, the client build holds a page package that the app does not mount.
 /// <c>package-nonce</c>: a page package's pages stream, and <c>NetjesOptions.ContentSecurityPolicy</c> refuses inline
 /// scripts and has no nonce.
+/// <c>metadata-file</c>: a file named like a metadata file (an icon or a web app manifest) in a folder below the app
+/// directory's root, or in a page package, where it is neither served nor linked.
 /// </param>
 /// <param name="Files">
 /// The files the warning is about: the loader's page or layout, the winning page and the other, the page an endpoint ties
@@ -111,6 +113,15 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         "The pages of '{Package}' at {Pattern} stream, and NetjesOptions.ContentSecurityPolicy has no {{nonce}}: no hash covers the scripts that deliver Page.Defer values and reveal Suspense boundaries, so browsers refuse them and those pages do not finish loading. " +
         "Use a nonce: 'nonce-{{nonce}}' in the policy's script-src.";
 
+    // {Root} is the app directory with a slash: app/.
+    private const string NestedMetadataFile =
+        "{File} is named like a metadata file, but metadata files are read only at the root of {Root}: it is neither served nor linked. " +
+        "Move it to {Target} to link it from every page, or rename it.";
+
+    private const string PackageMetadataFile =
+        "'{Package}' has {File}, named like a metadata file: an app's icons and web app manifest are its own, so a page package's are neither served nor linked. " +
+        "Leave it out of the package; the app adds its own at the root of its app directory.";
+
     /// <summary>Every warning for the current routes; never throws (a failing check is logged and skipped).</summary>
     public IReadOnlyList<RouteWarning> Check()
     {
@@ -136,6 +147,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
                 .. PackageShellWarnings(table, sources),
                 .. PackageUnmountedWarnings(sources, context),
                 .. PackageNonceWarnings(sources, context.Options.ContentSecurityPolicy),
+                .. MetadataFileWarnings(sources, context),
             ];
         }
         catch (Exception ex)
@@ -551,6 +563,50 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
             ? []
             : sources.Mounts.Where(m => m.Mount.Package.RequiresNonce)
                 .Select(m => new RouteWarning("package-nonce", [], PackageNonce, [m.Name, m.Mount.Pattern]));
+
+    /// <summary>
+    /// Files named like a metadata file (<see cref="MetadataFiles"/>) that are not at the root of the app directory: in a
+    /// folder below it, or in a mounted page package. Read from the files, so in development and the commands only.
+    /// </summary>
+    private static IEnumerable<RouteWarning> MetadataFileWarnings(RouteSources sources, NetjesContext context)
+    {
+        if (!context.ScansPageFiles)
+        {
+            yield break;
+        }
+
+        var root = sources.AppDirectory;
+        var appRoot = MetadataFiles.AppRoot(context);
+        foreach (var file in NamedLikeMetadataFiles(appRoot).Where(f => f.Contains('/')))
+        {
+            yield return new RouteWarning("metadata-file", [$"{root}/{file}"], NestedMetadataFile,
+                [$"{root}/{file}", $"{root}/", $"{root}/{file[(file.LastIndexOf('/') + 1)..]}"]);
+        }
+
+        foreach (var mounted in sources.Mounts)
+        {
+            if (mounted.Install.Root is not { } packageRoot)
+            {
+                continue;
+            }
+
+            foreach (var file in NamedLikeMetadataFiles(Path.Combine(packageRoot, mounted.Install.Pages)))
+            {
+                var id = $"{mounted.Name}/{mounted.Install.Pages}/{file}";
+                yield return new RouteWarning("metadata-file", [id], PackageMetadataFile, [mounted.Name, id]);
+            }
+        }
+    }
+
+    /// <summary>The files below <paramref name="directory"/> named like a metadata file, by their paths in it with '/'.</summary>
+    private static IEnumerable<string> NamedLikeMetadataFiles(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                .Where(f => MetadataFiles.IsName(Path.GetFileName(f)))
+                .Select(f => Path.GetRelativePath(directory, f).Replace(Path.DirectorySeparatorChar, '/'))
+                .Where(f => !f.Split('/').Contains("node_modules"))
+                .Order(StringComparer.Ordinal)
+            : [];
 
     /// <summary>A checkbox's <c>bool</c>, or a list (an array, or any <c>IEnumerable&lt;T&gt;</c> but a string).</summary>
     private static bool LeftOutWhenEmpty(Type type) =>

@@ -277,9 +277,10 @@ app_pid=$!
 for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
 curl -sf "http://127.0.0.1:$port/" | grep -q "Hello from C#" || { cat "$work/app.log"; exit 1; }
 curl -sf -o /dev/null "http://127.0.0.1:$port/about"
-# The template's favicon: Vite copies public/ into the build, Netjes serves it at the root, the root layout links it.
-curl -sf "http://127.0.0.1:$port/" | grep '<link rel="icon" href="/favicon.svg"' >/dev/null || { echo "the home page does not link /favicon.svg"; exit 1; }
-[[ "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:$port/favicon.svg")" == image/svg+xml* ]] || { echo "/favicon.svg is not served as an SVG"; cat "$work/app.log"; exit 1; }
+# The template's icon, app/icon.svg: the build copies it into dist/client and lists it, Netjes serves it at the root and
+# every page links it, with its content hash.
+curl -sf "http://127.0.0.1:$port/" | grep -E '<link rel="icon" href="/icon.svg\?[0-9a-f]{16}" type="image/svg\+xml" sizes="any"' >/dev/null || { echo "the home page does not link /icon.svg"; exit 1; }
+[[ "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:$port/icon.svg")" == image/svg+xml* ]] || { echo "/icon.svg is not served as an SVG"; cat "$work/app.log"; exit 1; }
 # The template's skip link, which the server renders: the first element Tab reaches, after a page load and after a
 # client navigation, when the router starts the focus over at the top of the document.
 curl -sf "http://127.0.0.1:$port/" | grep 'href="#content"' >/dev/null || { echo "the home page has no skip link to #content"; exit 1; }

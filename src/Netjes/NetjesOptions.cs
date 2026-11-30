@@ -161,6 +161,16 @@ public sealed class NetjesOptions
     public string Lang { get; set; } = "en";
 
     /// <summary>
+    /// The site's public URL, such as <c>https://example.com</c> (configuration <c>Netjes:SiteUrl</c>): the metadata base
+    /// that relative URLs in a page's metadata (the canonical URL, the language alternates, <c>og:url</c> and the Open
+    /// Graph and Twitter images) resolve against, under the base path, and the URL <c>MapSitemap()</c> and
+    /// <c>MapRobotsTxt()</c> start their links with when they are given none. Absolute <c>http</c> or <c>https</c>,
+    /// without a query or a fragment. Netjes never takes it from the request's Host. Default: none, and relative URLs
+    /// stay as they are.
+    /// </summary>
+    public Uri? SiteUrl { get; set; }
+
+    /// <summary>
     /// Send exception messages and stacks to the browser: on error pages, and in failed server action calls and deferred
     /// values. Without them the browser gets a stand-in marked <c>withheld</c>, except for a 4xx from a server action call
     /// made by the client, whose message is always sent. Default: only in the Development environment.

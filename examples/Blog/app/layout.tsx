@@ -1,4 +1,4 @@
-import { Link, type LayoutProps, type Metadata, Script, useBasePath } from 'netjes';
+import { Link, type LayoutProps, type Metadata, Script } from 'netjes';
 import { WebVitals } from 'netjes/vitals';
 import { ProgressBar } from '../components/ProgressBar.tsx';
 import { SiteHeader } from '../components/SiteHeader.tsx';
@@ -11,10 +11,8 @@ export const metadata: Metadata = {
 
 /** Wraps every page in the site chrome. Netjes provides the QueryClient, so there is no provider to set up here. */
 export default function RootLayout({ children }: LayoutProps) {
-  const basePath = useBasePath();
   return (
     <>
-      <link rel="icon" href={`${basePath}/favicon.svg`} type="image/svg+xml" />
       {/* Runs where it stands, as the parser reaches it, before anything below it is painted: styles can tell a page
           with JavaScript from one without, from the first paint. It takes no focus, so the skip link stays first. */}
       <Script id="js-enabled" strategy="beforeInteractive">

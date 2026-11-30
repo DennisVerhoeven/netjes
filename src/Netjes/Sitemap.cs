@@ -164,6 +164,26 @@ public static class SitemapEndpointRouteBuilderExtensions
             .ExcludeFromDescription();
     }
 
+    /// <summary>
+    /// <see cref="MapSitemap(IEndpointRouteBuilder, Uri, TimeSpan?)"/> under <see cref="NetjesOptions.SiteUrl"/>
+    /// (<c>Netjes:SiteUrl</c>). Throws as the app starts when no site URL is set: Netjes never takes it from the request.
+    /// </summary>
+    public static IEndpointConventionBuilder MapSitemap(this IEndpointRouteBuilder endpoints, TimeSpan? cacheFor = null) =>
+        endpoints.MapSitemap(SiteUrlOf(endpoints, nameof(MapSitemap)), cacheFor);
+
+    /// <summary>
+    /// <see cref="MapRobotsTxt(IEndpointRouteBuilder, Uri, IReadOnlyList{string}?)"/> under
+    /// <see cref="NetjesOptions.SiteUrl"/> (<c>Netjes:SiteUrl</c>). Throws as the app starts when no site URL is set.
+    /// </summary>
+    public static IEndpointConventionBuilder MapRobotsTxt(this IEndpointRouteBuilder endpoints, IReadOnlyList<string>? disallow = null) =>
+        endpoints.MapRobotsTxt(SiteUrlOf(endpoints, nameof(MapRobotsTxt)), disallow);
+
+    private static Uri SiteUrlOf(IEndpointRouteBuilder endpoints, string method) =>
+        endpoints.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<NetjesOptions>>().Value.SiteUrl
+        ?? throw new InvalidOperationException(
+            $"{method}() without a URL uses NetjesOptions.SiteUrl, and none is set. Set Netjes:SiteUrl in configuration to the site's public URL, " +
+            $"such as https://example.com, or pass the URL to {method}.");
+
     private static async Task<List<string>> PublicPathsAsync(HttpContext http, IRouteTableProvider routes, EndpointDataSource all)
     {
         var pages = all.Endpoints.OfType<RouteEndpoint>()
@@ -210,7 +230,7 @@ public static class SitemapEndpointRouteBuilderExtensions
 
     /// <summary>
     /// Answers GET and HEAD for <c>/robots.txt</c>: allow everything except <paramref name="disallow"/>, and point at the
-    /// sitemap, under <paramref name="siteUrl"/> and <c>UsePathBase</c>'s base path like <see cref="MapSitemap"/>. Another
+    /// sitemap, under <paramref name="siteUrl"/> and <c>UsePathBase</c>'s base path like <see cref="MapSitemap(IEndpointRouteBuilder, Uri, TimeSpan?)"/>. Another
     /// case of the path, or a trailing slash under <see cref="TrailingSlash.Never"/>, answers 308 to <c>/robots.txt</c>
     /// (<see cref="NetjesOptions.RedirectLiteralCase"/>). <c>netjes export</c> writes it as <c>robots.txt</c>
     /// (<c>.IncludeInExport()</c>), unless the call is <c>.ExcludeFromExport()</c>.

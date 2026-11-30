@@ -15,7 +15,7 @@ Netjes renders React pages from an ASP.NET Core app. C# owns routing, loaders, s
 | `examples/HelpCenter/` | A page package that both examples mount: its npm half (`@netjes-examples/help-center`, a workspace) and its NuGet half (`HelpCenter.csproj`). The Blog writes its `generated/netjes.ts`; its version is the repository's, which the release checks |
 | `docs/` | The tutorial, guides and reference pages ([docs/README.md](docs/README.md) lists them), architecture, decisions (ADRs), roadmap, benchmarks |
 | `bench/netjes/` | The benchmark, run on demand (`run.sh`): a load generator with no dependencies and a small app ([docs/benchmarks.md](docs/benchmarks.md)) |
-| `assets/` | The Netjes mark, the wordmark and the lockups of the two (for light and for dark grounds), as SVG, and the PNGs `render.mjs` makes from the mark and the social preview (the NuGet packages' icon, the repository's social preview), committed so packing needs no browser; `render.mjs` also copies the mark to the template's `public/favicon.svg` |
+| `assets/` | The Netjes mark, the wordmark and the lockups of the two (for light and for dark grounds), as SVG, and the PNGs `render.mjs` makes from the mark and the social preview (the NuGet packages' icon, the repository's social preview), committed so packing needs no browser; `render.mjs` also copies the mark to the template's `app/icon.svg` |
 | `.github/`, `scripts/` | CI (`workflows/ci.yml`), the release workflow and its checks (`workflows/release.yml`, `scripts/release.mjs`, [RELEASING.md](RELEASING.md)), Dependabot, the package check (`scripts/check-packages.sh`) |
 
 ## Build and test

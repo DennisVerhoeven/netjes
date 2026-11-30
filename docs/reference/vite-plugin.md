@@ -96,7 +96,8 @@ In development, when the .NET app renders a page of an installed page package th
 
 - input: the Netjes client entry; output: `dist/client/`, emptied first;
 - a manifest in `dist/client/.vite/manifest.json`, from which the .NET app learns the routes and the assets of each page in production. The app never serves the `.vite/` folder: a request for it answers 404;
-- with `packages`, a build record in `dist/client/.vite/netjes.json`, where the .NET app finds the page packages in production, which has no `node_modules` to read them from. It lists each package's name, version, `peerDependencies.netjes`, folder of pages and, when its `netjes` field names one, its `nuget` package, and maps each of its convention files' ids to the file's key in the manifest. Without packages there is no record.
+- with `packages`, a build record in `dist/client/.vite/netjes.json`, where the .NET app finds the page packages in production, which has no `node_modules` to read them from. It lists each package's name, version, `peerDependencies.netjes`, folder of pages and, when its `netjes` field names one, its `nuget` package, and maps each of its convention files' ids to the file's key in the manifest. Without packages there is no record;
+- the [metadata files](../guides/metadata.md#icons-and-the-manifest) at the root of `appDir` (`favicon.ico`, `icon*`, `apple-icon*`, `manifest.webmanifest` or `manifest.json`), copied into `dist/client/`, and their list in `dist/client/.vite/metadata-files.json` (`{ "files": ["icon.svg", "manifest.webmanifest"] }`), which the .NET app links in production: never a file that only `public/` put there. No list without such files. A file of the same name in `public/` fails the build, naming both.
 
 ```json
 {

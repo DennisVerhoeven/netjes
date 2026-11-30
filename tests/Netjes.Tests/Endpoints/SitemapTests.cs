@@ -430,4 +430,61 @@ public class SitemapTests
 
         Assert.Equal(2, builds);
     }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_UsesTheSiteUrl()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/about/page.tsx"],
+            map: a => a.MapSitemap(),
+            configure: o => o.SiteUrl = new Uri("https://site.example/"));
+
+        var xml = XDocument.Parse(await app.Client.GetStringAsync("/sitemap.xml", Ct));
+
+        Assert.Equal(["https://site.example/", "https://site.example/about"], xml.Root!.Elements(Ns + "url").Select(u => (string)u.Element(Ns + "loc")!));
+    }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_KeepsItForTheGivenTime()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx"],
+            map: a => a.MapSitemap(TimeSpan.FromMinutes(5)),
+            configure: o => o.SiteUrl = new Uri("https://site.example"));
+
+        var response = await app.Client.GetAsync("/sitemap.xml", Ct);
+
+        Assert.Equal(TimeSpan.FromMinutes(5), response.Headers.CacheControl?.MaxAge);
+    }
+
+    [Fact]
+    public async Task MapRobotsTxt_WithoutAUrl_UsesTheSiteUrl_FromConfiguration()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx"],
+            map: a => a.MapRobotsTxt(["/admin"]),
+            prepareRoot: root => File.WriteAllText(Path.Combine(root, "appsettings.json"), """{ "Netjes": { "SiteUrl": "https://site.example/shop/" } }"""));
+
+        var text = await app.Client.GetStringAsync("/robots.txt", Ct);
+
+        Assert.Equal("User-agent: *\nDisallow: /admin\n\nSitemap: https://site.example/shop/sitemap.xml\n", text);
+    }
+
+    [Fact]
+    public async Task MapSitemap_WithoutAUrl_AndNoSiteUrl_StopsTheStart()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(["app/page.tsx"], map: a => a.MapSitemap()));
+
+        Assert.Contains("MapSitemap", ex.Message);
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+    }
+
+    [Fact]
+    public async Task MapRobotsTxt_WithoutAUrl_AndNoSiteUrl_StopsTheStart()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(["app/page.tsx"], map: a => a.MapRobotsTxt()));
+
+        Assert.Contains("MapRobotsTxt", ex.Message);
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+    }
 }

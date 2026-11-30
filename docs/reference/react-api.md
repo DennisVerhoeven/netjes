@@ -220,7 +220,7 @@ In a layout: every URL segment below it, decoded. Route groups do not appear, si
 function useBasePath(): string;
 ```
 
-The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<link rel="icon" href={`${basePath}/favicon.svg`}>`.
+The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<img src={`${basePath}/logo.svg`}>`.
 
 #### `useHref`
 
@@ -465,12 +465,38 @@ type Metadata = {
     images?: string | URL | MetadataImage | (string | URL | MetadataImage)[];
   };
   icons?: { icon?: string; apple?: string };
-  themeColor?: string;
+  themeColor?: string;                // viewport.themeColor wins over it
+  metadataBase?: string | URL | null; // default: NetjesOptions.SiteUrl; null turns resolution off
+  manifest?: string;                  // a manifest file at the root of app/ wins
+  appleWebApp?: {
+    capable?: boolean; title?: string; statusBarStyle?: 'default' | 'black' | 'black-translucent';
+    startupImage?: string | (string | { url: string; media?: string })[];
+  };
   other?: Record<string, string>;
 };
 ```
 
-The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes.
+The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](../guides/metadata.md#the-metadata-base)).
+
+#### `Viewport`
+
+```ts
+type Viewport = {
+  width?: string | number;          // default 'device-width'
+  height?: string | number;
+  initialScale?: number;            // default 1
+  minimumScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  viewportFit?: 'auto' | 'cover' | 'contain';
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content';
+  themeColor?: string | ThemeColorDescriptor | ThemeColorDescriptor[];
+  colorScheme?: string;
+};
+type ThemeColorDescriptor = { color: string; media?: string };
+```
+
+The type of `export const viewport` in pages and layouts, merged from the layouts down to the page, later fields winning. Every document has exactly one `<meta name="viewport">` from it, a `theme-color` tag per color and a `color-scheme` tag. See [The viewport](../guides/metadata.md#the-viewport).
 
 #### `MetadataTitle`
 
@@ -751,10 +777,12 @@ type RenderDocumentOptions = {
   mounts?: Record<string, string>;                   // page packages by npm name, at their prefix as MapPagePackage takes it
   modules?: Record<string, () => Promise<unknown>>;  // the pages map, keyed '/app/...' and '/<package>/app/...'; default netjes()'s
   signal?: AbortSignal;                              // stops the render, which rejects with its reason
+  head?: DocumentHead;                               // the links to the app's icon and manifest files, { icons, manifest }
+  siteUrl?: string;                                  // NetjesOptions.SiteUrl, the base of relative metadata URLs
 };
 ```
 
-Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
+Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. The head has the one viewport tag every document has, and the links to the metadata files only when `head` gives them. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
 
 It renders a page file and the `not-found`, `error`, `forbidden`, `unauthorized` and `global-error` files, with the status the server gives them (404, 500, 403, 401 and 500) unless `status` sets another, and their props as given. A boundary file renders inside the layouts down to its own folder, as the server renders it in place of a page in or below that folder, but with a `null` route in the payload, and a section's own `forbidden` or `unauthorized` file inside the section's layout, which the server leaves out for a user who fails the section's layout loader's authorization. With `mounts`, such as `{ '@acme/help-center': '/(marketing)/help' }`, the files of each page package in the pages map go into the app's folders under the prefix, by the server's rule: an app page in `app/(marketing)/help/(center)/` renders inside the package's layouts there, and a package's page, named by its id (`'@acme/help-center/app/contact/page.tsx'`), inside the app's layouts above the mount. The payload's `mounts` holds each prefix's URL for `params`, `null` where they lack a value; `url` stays `'/'` unless it is given. A package's pages folder is the one `netjes({ packages })` lists, or `app`. It rejects a file of a package that `mounts` leaves out, a prefix `MapPagePackage` refuses, and segment files of two sources in one folder, as the server does.
 

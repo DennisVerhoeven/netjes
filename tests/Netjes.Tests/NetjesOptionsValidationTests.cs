@@ -78,4 +78,60 @@ public class NetjesOptionsValidationTests
 
         Assert.Contains("'.app.cart*.store'", ex.Message);
     }
+
+    [Theory]
+    [InlineData("ftp://example.com/")]
+    [InlineData("file:///var/www/")]
+    [InlineData("https://example.com/?ref=1")]
+    [InlineData("https://example.com/#top")]
+    public void ASiteUrl_ThatIsNotAPlainHttpUrl_IsRefused(string url)
+    {
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url)));
+
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+        Assert.Contains("https://example.com", ex.Message); // the form that works
+        Assert.DoesNotContain(url, ex.Message); // the value itself is never repeated: it may hold what should not be logged
+    }
+
+    [Theory]
+    [InlineData("https://user:secret@example.com/")]
+    [InlineData("ftp://user:secret@example.com/")]
+    [InlineData("https://user:secret@example.com/?q=1")]
+    public void ASiteUrlWithCredentials_IsRefused_WithoutRepeatingThem(string url)
+    {
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url)));
+
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+        Assert.Contains("credentials", ex.Message);
+        Assert.DoesNotContain("secret", ex.Message);
+        Assert.DoesNotContain("user", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("/store")]
+    [InlineData("//user:secret@example.com/")]
+    public void ARelativeSiteUrl_IsRefused_WithoutRepeatingIt(string url)
+    {
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url, UriKind.Relative)));
+
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+        Assert.Contains("not an absolute URL", ex.Message);
+        Assert.DoesNotContain(url, ex.Message);
+        Assert.DoesNotContain("secret", ex.Message);
+    }
+
+    [Fact]
+    public void ASiteUrlFromConfiguration_IsReadAndChecked()
+    {
+        Assert.Equal(new Uri("https://example.com/shop/"), Resolve(settings: new() { ["Netjes:SiteUrl"] = "https://example.com/shop/" }).SiteUrl);
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(settings: new() { ["Netjes:SiteUrl"] = "https://example.com/?a=b" }));
+
+        Assert.Contains("Netjes:SiteUrl", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("https://example.com")]
+    [InlineData("http://localhost:5080/")]
+    [InlineData("https://example.com/shop/")]
+    public void APlainHttpSiteUrl_IsAccepted(string url) => Assert.Equal(new Uri(url), Resolve(o => o.SiteUrl = new Uri(url)).SiteUrl);
 }

@@ -1030,3 +1030,108 @@ describe('vite build with page packages', () => {
     }
   });
 });
+
+describe('vite build with metadata files', () => {
+  /** Builds an app with a page and these files (path to contents), runs `inspect` on its root, and removes it again. */
+  async function buildWithFiles(
+    files: Record<string, string>,
+    inspect: (root: string) => Promise<void> = async () => {},
+    options: { ssr?: boolean; appDir?: string; before?: (root: string) => Promise<boolean>; inspect?: (root: string) => Promise<void> } = {},
+  ) {
+    const root = await mkdtemp(path.join(tmpdir(), 'netjes-plugin-'));
+    try {
+      const appDir = options.appDir ?? 'app';
+      for (const [file, contents] of Object.entries({ [`${appDir}/page.tsx`]: 'export default function Page() { return null; }\n', ...files })) {
+        await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+        await writeFile(path.join(root, file), contents);
+      }
+      if (options.before && !(await options.before(root))) return;
+      await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        build: { ssr: options.ssr ?? false },
+        plugins: [netjes({ tailwind: false, ...(options.appDir ? { appDir: options.appDir } : {}) })],
+      });
+      await inspect(root);
+      await options.inspect?.(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('copies the metadata files at the root of app/ into the client build, and lists them', async () => {
+    await buildWithFiles(
+      {
+        'app/icon.svg': '<svg>icon</svg>',
+        'app/icon1.png': 'png',
+        'app/apple-icon.png': 'apple',
+        'app/favicon.ico': 'ico',
+        'app/manifest.webmanifest': '{}',
+        // Not metadata files: another name, another case, a nested folder.
+        'app/secret.json': '{}',
+        'app/Apple-Icon.png': 'apple',
+        'app/blog/icon.png': 'nested',
+        'app/blog/page.tsx': 'export default function Blog() { return null; }\n',
+        // From public/: copied by Vite, never listed.
+        'public/manifest.json': '{}',
+        'public/robots.txt': 'User-agent: *\n',
+      },
+      async (root) => {
+        const client = path.join(root, 'dist/client');
+        expect(await readFile(path.join(client, 'icon.svg'), 'utf8')).toBe('<svg>icon</svg>');
+        expect(await readFile(path.join(client, 'manifest.webmanifest'), 'utf8')).toBe('{}');
+        const list = await readFile(path.join(client, '.vite/metadata-files.json'), 'utf8');
+        expect(JSON.parse(list)).toEqual({ files: ['apple-icon.png', 'favicon.ico', 'icon.svg', 'icon1.png', 'manifest.webmanifest'] });
+        expect(list).toMatch(/\}\n$/);
+        const written = await readdir(client);
+        expect(written).not.toContain('secret.json');
+        expect(written).not.toContain('Apple-Icon.png');
+        expect(written).not.toContain('blog');
+        // What public/ holds is copied, and not listed.
+        expect(written).toContain('manifest.json');
+      },
+    );
+  });
+
+  it('copies and lists a metadata file that is a link to a file, as the server reads it, and no link to a folder', async () => {
+    await buildWithFiles({ 'shared/icon.svg': '<svg>shared</svg>', 'shared/manifest.json/x': '' }, async () => {}, {
+      before: async (root) => {
+        try {
+          await symlink(path.join(root, 'shared/icon.svg'), path.join(root, 'app/icon.svg'));
+          await symlink(path.join(root, 'shared/manifest.json'), path.join(root, 'app/manifest.json'));
+        } catch (error) {
+          // Windows without the right to make links; anywhere else a failure is the test's.
+          if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') return false;
+          throw error;
+        }
+        return true;
+      },
+      inspect: async (root) => {
+        expect(JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'))).toEqual({ files: ['icon.svg'] });
+        expect(await readFile(path.join(root, 'dist/client/icon.svg'), 'utf8')).toBe('<svg>shared</svg>');
+      },
+    });
+  });
+
+  it('follows a custom appDir', async () => {
+    await buildWithFiles({ 'src/app/icon.svg': '<svg/>' }, async (root) => {
+      expect(JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'))).toEqual({ files: ['icon.svg'] });
+    }, { appDir: 'src/app' });
+  });
+
+  it('writes no list without metadata files, and copies nothing in the server build', async () => {
+    await buildWithFiles({ 'public/manifest.json': '{}' }, async (root) => {
+      expect(await readdir(path.join(root, 'dist/client/.vite'))).toEqual(['manifest.json']);
+    });
+    await buildWithFiles({ 'app/icon.svg': '<svg/>' }, async (root) => {
+      expect(await readdir(path.join(root, 'dist/server'))).not.toContain('icon.svg');
+    }, { ssr: true });
+  });
+
+  it('fails on a file of the same name in public/ and app/, naming both', async () => {
+    await expect(buildWithFiles({ 'app/icon.svg': '<svg/>', 'public/icon.svg': '<svg/>' })).rejects.toThrow(
+      "netjes: public/icon.svg and app/icon.svg are both served at /icon.svg. Keep one: the file in app/ is linked from every page, the one in public/ only served.",
+    );
+  });
+});

@@ -1,6 +1,6 @@
 # Metadata
 
-This guide is for app developers. It covers what goes in a page's `<head>`: titles, descriptions, Open Graph and Twitter tags, canonical and alternate links, from page and layout files or from a C# loader. It also covers `sitemap.xml` and `robots.txt`, and loading third-party scripts with `<Script>`. The API follows the Next.js Metadata API.
+This guide is for app developers. It covers what goes in a page's `<head>`: titles, descriptions, Open Graph and Twitter tags, canonical and alternate links, from page and layout files or from a C# loader; icons and the web app manifest as files; the viewport; and the metadata base that makes URLs absolute. It also covers `sitemap.xml` and `robots.txt`, and loading third-party scripts with `<Script>`. The API follows the Next.js Metadata API.
 
 ## Titles and tags from page files
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export const metadata: Metadata = { title: 'Guestbook' }; // <title>Guestbook · Netjes Blog</title>
 ```
 
-Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
+Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons`, `appleWebApp` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
 
 ### Titles
 
@@ -58,11 +58,14 @@ A docs page that sets no title is then `Docs · Netjes Blog`: the default goes t
 | `alternates.languages: { 'nl': '/nl' }` | `<link rel="alternate" hreflang>` per language |
 | `openGraph` | `og:title`, `og:description`, `og:url`, `og:site_name`, `og:type`, `og:locale`, and `og:image` per image, each followed by its `og:image:width`, `og:image:height` and `og:image:alt` when set |
 | `twitter` | `twitter:card`, `twitter:site`, `twitter:creator`, `twitter:title`, `twitter:description`, and `twitter:image` per image, each followed by its `twitter:image:alt` when set |
-| `icons: { icon, apple }` | `<link rel="icon">`, `<link rel="apple-touch-icon">` |
-| `themeColor` | `<meta name="theme-color">` |
+| `icons: { icon, apple }` | `<link rel="icon">`, `<link rel="apple-touch-icon">`. Prefer [icon files](#icons-and-the-manifest) |
+| `themeColor` | `<meta name="theme-color">`, unless `viewport.themeColor` is set ([the viewport](#the-viewport)) |
+| `manifest` | `<link rel="manifest">`, unless the app has a [manifest file](#icons-and-the-manifest) |
+| `appleWebApp: { capable, title, statusBarStyle, startupImage }` | `<meta name="mobile-web-app-capable" content="yes">` when `capable`, `apple-mobile-web-app-title`, `apple-mobile-web-app-status-bar-style`, and `<link rel="apple-touch-startup-image">` per startup image (a URL or `{ url, media }`) |
+| `metadataBase` | No tag: the base relative URLs resolve against ([the metadata base](#the-metadata-base)) |
 | `other: { name: content }` | `<meta name content>` per entry |
 
-An image's `alt` is written only when it is not empty, and its `width` and `height` only when they are above zero. URLs are written as given, so give crawlers absolute image URLs: under a [base path](routing.md#base-path), an icon in `public/` needs the base path in front (`useBasePath()` in a layout that renders the `<link>` itself).
+An image's `alt` is written only when it is not empty, and its `width` and `height` only when they are above zero. The canonical and alternate URLs, `og:url` and the Open Graph and Twitter images are made absolute against the [metadata base](#the-metadata-base); every other URL is written as given.
 
 Another case of a page's literal segments, and with `TrailingSlash.Never` a trailing slash, is redirected to the file's spelling, so a crawler that follows such a link indexes the page once ([One URL per page](routing.md#one-url-per-page)). Each query string is still a URL of its own, though, so a page reached with query strings that show the same content, such as `?utm_source=newsletter` or a sort order, names the URL to index with `alternates.canonical`: `export const metadata: Metadata = { alternates: { canonical: '/blog' } }`, or `Alternates` in a loader's `PageMetadata` when the URL has route values.
 
@@ -85,6 +88,77 @@ An empty title or description counts as not set, so it takes the fallback, and n
 ### `<title>` and `<meta>` elements
 
 React 19 hoists `<title>`, `<meta>` and `<link>` elements rendered anywhere into the head, so a component can render them itself. Below a layout that sets a title, use `metadata` instead: the layout's title is still written, so a `<title>` element makes a second one.
+
+## Icons and the manifest
+
+Icon and manifest files at the root of `app/` are served at the site root and linked from every page, as in Next.js. No `<link>` tags and no `metadata.icons` are needed:
+
+| File | Served at | Linked as |
+|---|---|---|
+| `favicon.ico` | `/favicon.ico` | `<link rel="icon" href="/favicon.ico" sizes="any">` |
+| `icon.ico`, `icon.png`, `icon.svg`, `icon.jpg`, `icon.jpeg`, and `icon1.png`, `icon2.png` and on | the same name | `<link rel="icon" href="/icon.png?…" type="image/png" sizes="32x32">`; an SVG is `sizes="any"` |
+| `apple-icon.png`, `apple-icon.jpg`, `apple-icon.jpeg`, and `apple-icon1.png` and on | the same name | `<link rel="apple-touch-icon" href="/apple-icon.png?…" type="image/png" sizes="180x180">` |
+| `manifest.webmanifest` or `manifest.json` | the same name | `<link rel="manifest" href="/manifest.webmanifest">` (the `.webmanifest` one when both are there) |
+
+- An icon's link carries a hash of its content (`?` and 16 hex digits), so a browser fetches a changed icon at once; `favicon.ico` and the manifest keep their plain URLs. `sizes` is read from the file: a PNG's header, each size in an ICO, a JPEG's frame. A file it cannot read gets no `sizes`.
+- Under a [base path](routing.md#base-path) the links carry it, and the files are served there.
+- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](page-packages.md), is neither served nor linked, and the app logs a route warning naming it. Nothing else in `app/` is ever served: not a page, not a stylesheet, not another spelling of these names.
+- In development Netjes serves them from `app/`. `npm run build` copies them into `dist/client`, with a list of them that production links, so production links the same files: never one that only `public/` has.
+- A file of the same name in `public/` would be served in its place: the app stops at startup in development, and the build fails, naming both.
+- The document .NET writes when no sidecar is ready links them too.
+- A layout's `metadata.icons` still writes its own links, next to the files'. Use one or the other: in development the browser console says so when a page has both.
+
+Inside `manifest.webmanifest`, write URLs relative to it (`"start_url": "."`, `"src": "icon.svg"`) so they hold under a base path too.
+
+An installable web app needs `manifest.webmanifest`, an `icon.svg` or PNG icons, an `apple-icon.png` and, for iOS, `metadata.appleWebApp`:
+
+```tsx
+// app/layout.tsx
+export const metadata: Metadata = {
+  title: { default: 'Field notes', template: '%s · Field notes' },
+  appleWebApp: { capable: true, title: 'Field notes', statusBarStyle: 'black-translucent' },
+};
+export const viewport: Viewport = { themeColor: '#b4441f' };
+```
+
+## The viewport
+
+Every document has exactly one `<meta name="viewport">`, `width=device-width, initial-scale=1` unless a layout or a page sets another with `export const viewport`, the counterpart of Next.js's:
+
+```tsx
+// app/layout.tsx
+import type { Viewport } from 'netjes';
+
+export const viewport: Viewport = {
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { color: '#faf8f3', media: '(prefers-color-scheme: light)' },
+    { color: '#1c1917', media: '(prefers-color-scheme: dark)' },
+  ],
+  colorScheme: 'light dark',
+};
+```
+
+- The layouts' viewports and the page's merge as metadata does, outermost first, field by field: a page's `maximumScale` replaces the layout's and keeps the rest.
+- `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable` (`user-scalable=yes` or `no`), `viewportFit` and `interactiveWidget` go into the viewport tag. `themeColor`, one color or one per `media` query, writes a `theme-color` tag each and wins over `metadata.themeColor`. `colorScheme` writes `<meta name="color-scheme">`.
+- A route that exports no `metadata` gets the viewport too, and so does every not-found, error and global-error page, the document of a client render, and `renderDocument` in tests.
+- Don't render a `<meta name="viewport">` yourself: the document would have two. Move it to `export const viewport`. A `viewport` in `metadata.other`, or in `PageMetadata.Other` from C#, is left out, with a warning in development.
+
+## The metadata base
+
+Link previews and search engines need absolute URLs. Set the site's public URL once, in configuration:
+
+```json
+{ "Netjes": { "SiteUrl": "https://blog.example" } }
+```
+
+The relative URLs in a page's metadata, from its files or from C#, then resolve against it: `alternates.canonical`, each of `alternates.languages`, `openGraph.url` and the Open Graph and Twitter images. A path that starts with `/` goes under the app's base path, unless it starts with it already, as `<Link>` does: with the base path `/docs`, `{ alternates: { canonical: '/intro' } }` is `https://blog.example/docs/intro`. Absolute URLs stay as they are.
+
+- `metadata.metadataBase`, a string or a `URL`, in a layout or a page, replaces `SiteUrl` for the pages below it; `metadataBase: null` turns resolution off.
+- Without either, the URLs stay as given, and in development the browser console warns once about a relative `og:image` or `twitter:image`, which no link preview can load.
+- `SiteUrl` is an absolute `http` or `https` URL without a query or fragment; another value stops the app at startup. Netjes never takes it from the request's `Host`, which a client chooses.
+- `MapSitemap()` and `MapRobotsTxt()` without a URL use it too ([sitemap and robots](#sitemap-and-robots)).
 
 ## Metadata from C#
 
@@ -110,7 +184,7 @@ It is merged over the files' metadata, so the layouts' title templates still app
 
 A layout loader's result can carry metadata too, but only the page loader's reaches the head. Its `Lang` is the one exception: it sets the language of the pages below the layout ([below](#the-lang-attribute)).
 
-If no Node sidecar is ready and the browser renders the page itself, the document Netjes writes has the title (`AbsoluteTitle` first, else `Title`), description and robots from C# only, and the `lang` of `<html>` as a server render writes it; the layouts' templates and the files' metadata apply once the page has rendered ([Rendering and streaming](rendering-and-streaming.md)).
+If no Node sidecar is ready and the browser renders the page itself, the document Netjes writes has the title (`AbsoluteTitle` first, else `Title`), description and robots from C# only, the links to the [icon and manifest files](#icons-and-the-manifest), the default viewport, and the `lang` of `<html>` as a server render writes it; the layouts' templates and the files' metadata apply once the page has rendered ([Rendering and streaming](rendering-and-streaming.md)).
 
 ## The `lang` attribute
 
@@ -145,6 +219,8 @@ app.MapSitemap(siteUrl);
 app.MapRobotsTxt(siteUrl);
 app.MapPages();
 ```
+
+With `Netjes:SiteUrl` set ([the metadata base](#the-metadata-base)), `app.MapSitemap()` and `app.MapRobotsTxt()` take their URL from it. Without it, they stop the app at startup with a message that says to set it.
 
 `MapSitemap(siteUrl, cacheFor)` serves `/sitemap.xml`, the counterpart of `app/sitemap.ts`, from the route table:
 

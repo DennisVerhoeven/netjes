@@ -11,6 +11,7 @@ import { NavigationGuards } from './navigation-guard.ts';
 import { type HistoryContextValue, type InternalRouter, type NavigationState, RouterContexts, type SubmitBody } from './router.tsx';
 
 export { type RenderDocumentOptions, inlineScriptHashes, renderDocument } from './render-document.tsx';
+export type { DocumentHead, HeadIcon } from './payload.ts';
 
 /** What the fake app of `createTestApp` reports to the components under test. */
 export type TestAppOptions = {

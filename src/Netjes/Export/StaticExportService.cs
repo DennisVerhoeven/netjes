@@ -81,6 +81,11 @@ internal sealed class StaticExportService(
         "{Url} is written with the site URL {SiteUrl}, a loopback address, so its links point at the machine of whoever opens them. " +
         "Pass the static host's URL to MapSitemap and MapRobotsTxt in the {Environment} environment that netjes export runs in, for example through configuration.";
 
+    // For NetjesOptions.SiteUrl, which a page's relative metadata URLs resolve against.
+    private const string LoopbackPagesSiteUrl =
+        "The pages are written with the site URL {SiteUrl} (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. " +
+        "Set Netjes:SiteUrl to the static host's URL in the {Environment} environment that netjes export runs in.";
+
     /// <summary>A URL no page serves, so the app answers with its 404 page.</summary>
     private const string NotFoundProbe = "/__netjes_export_404";
 
@@ -166,6 +171,12 @@ internal sealed class StaticExportService(
                 logger.LogWarning(LoopbackSiteUrl, file.Url, site.SiteUrl.GetLeftPart(UriPartial.Path).TrimEnd('/'),
                     services.GetRequiredService<IHostEnvironment>().EnvironmentName);
             }
+        }
+
+        if (context.Options.SiteUrl is { IsAbsoluteUri: true } siteUrl && IsLoopback(siteUrl))
+        {
+            logger.LogWarning(LoopbackPagesSiteUrl, siteUrl.GetLeftPart(UriPartial.Path).TrimEnd('/'),
+                services.GetRequiredService<IHostEnvironment>().EnvironmentName);
         }
 
         if (Directory.Exists(output))
