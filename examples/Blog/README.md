@@ -45,6 +45,7 @@ The development container binds its ports to localhost only, and `appsettings.De
 | The guestbook: a page action (`MapPageAction`) with validation, which works without JavaScript, a rate limit, and `.ExcludeFromExport()` | `Features/Guestbook/`, `app/guestbook/page.tsx` |
 | Streaming: a page that is interactive before its slow part arrives | `Features/Streaming/StreamingDemo.cs`, `app/streaming/page.tsx` |
 | Shared props: the site name and the navigation, typed as `sharedProps`, whose links are `Href` in C#, checked against the pages where the props are parsed | `Program.cs`, `SiteProps.cs`, `components/SiteHeader.tsx` |
+| An installed app with offline pages: the home page and the docs are `.AvailableOffline()`, so the app's service worker (`sw.ts`, built to `/sw.js` by `netjes({ serviceWorker })`, registered from the root layout, at the base path too) keeps them and shows them without a connection; `/offline` is the fallback for a page it never kept, and the footer's "Remove saved pages" calls `clearOffline()`. A doc seeds the edition into TanStack Query (`.WithQuery`), which a kept copy shows as old as it is and asks for again once the connection is back. The layout says so when a navigation got no answer and keeps the page (ADR 0071). The policy has `worker-src 'self'`, since `'strict-dynamic'` leaves a worker no other way. The manifest above makes it installable. [Offline pages](../../docs/guides/offline.md) | `sw.ts`, `vite.config.ts`, `Program.cs`, `Features/Docs/DocsPages.cs`, `Features/Posts/PostPages.cs`, `app/offline/page.tsx`, `components/OfflineWorker.tsx`, `components/ClearSavedPages.tsx`, `components/DocsEdition.tsx`, `components/NavigationNotice.tsx` |
 | A nonce-based Content-Security-Policy, web vitals reported to .NET metrics, the sitemap and `robots.txt`, output caching and a health check | `Program.cs`, `app/layout.tsx` |
 | The icon, the home screen icon and the web app manifest as files at the root of `app/`, which Netjes serves at the site root and links from every page, under the base path too, with no `<link>` tags in the layout. `assets/render.mjs` renders `apple-icon.png` from `icon.svg` | `app/icon.svg`, `app/apple-icon.png`, `app/manifest.webmanifest` |
 | A `beforeInteractive` script in the root layout, which puts the class `js` on `<html>` before the first paint, under the nonce policy; `app/document.test.ts` lists its hash for a policy without a nonce | `app/layout.tsx`, `app/document.test.ts` |
@@ -62,14 +63,14 @@ The guestbook keeps the newest 200 entries in memory. Signing is anonymous, so i
 npm test                                     # Vitest: components, the post index and the guestbook page with createTestApp, the about page's and a help page's documents with renderDocument
 npm run typecheck                            # TypeScript against the generated types
 npx netjes generate --check                  # fails when generated/netjes.ts, or the help center's, is out of date
-dotnet test --project ../../tests/Blog.Tests # the guestbook store's cap, the rate limit, and the help center below /help
+dotnet test --project ../../tests/Blog.Tests # the guestbook store's cap, the rate limit, the help center below /help, and the pages the app keeps offline
 npm run test:e2e                             # Playwright, below
 npm run export                               # netjes export, into out/
 ```
 
 `npm run export` logs four warnings, by design. The `/blog` loader reads `tag` from the query string, which the export never sends, so the exported `/blog` lists every post whatever the tag ([loaders that read the query string](../../docs/guides/static-export.md#loaders-that-read-the-query-string)). `sitemap.xml` and `robots.txt` are written with the `http://localhost:5080` fallback, so their links point at localhost: `SiteUrl=https://www.example.com npm run export` gives them the site's URL and removes those two warnings ([sitemap and robots.txt](../../docs/guides/static-export.md#sitemap-and-robotstxt)). And `/blog/[slug]` is output-cached under a nonce-based policy, so it is rendered each time, as the table above says.
 
-`npm run test:e2e` builds the app and runs Playwright against five servers it starts:
+`npm run test:e2e` builds the app and runs Playwright against five servers it starts (the `offline` project shares the production one):
 
 | Project | What it runs | Port |
 |---|---|---|
@@ -77,6 +78,7 @@ npm run export                               # netjes export, into out/
 | `production` | `npm run build`, then the app in Production | 5091 |
 | `basepath` | Development under the base path `/base`, Vite on 5192 | 5092 |
 | `fallback` | Production with a Node process that exits after startup and never comes back, so documents render in the browser | 5093 |
+| `offline` | `offline.spec.ts` against the production server, with service workers allowed (the other projects block the app's worker, so no other spec sees a request a worker answers) | 5091 |
 | `export` | `netjes export` of the production build, served from its files | any free port |
 
 The `E2E_DEV_PORT`, `E2E_PROD_PORT`, `E2E_VITE_PORT`, `E2E_BASE_PORT`, `E2E_BASE_VITE_PORT`, `E2E_FALLBACK_PORT` and `E2E_EXPORT_PORT` variables move them. Outside CI, Playwright reuses a server that already listens on a port; `CI=1` always starts fresh ones. The suites need Chromium once: `npx playwright install chromium`.
