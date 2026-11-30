@@ -26,8 +26,10 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
     public bool MayAnswer(PathString path, HttpRequest request)
     {
         var method = request.Method;
+        // As routing tells one: an empty Access-Control-Request-Method makes no preflight.
+        var requested = request.Headers[HeaderNames.AccessControlRequestMethod];
         var asked = HttpMethods.IsOptions(method) && request.Headers.ContainsKey(HeaderNames.Origin)
-            && request.Headers[HeaderNames.AccessControlRequestMethod] is { Count: > 0 } requested
+            && !StringValues.IsNullOrEmpty(requested)
             ? requested.ToString()
             : null;
         var values = new RouteValueDictionary();
