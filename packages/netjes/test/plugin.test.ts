@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, mergeConfig, normalizePath, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
+import { runInNewContext } from 'node:vm';
+import { build, createServer, mergeConfig, normalizePath, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import netjes from '../vite/plugin.mjs';
 import { INSTALLED, LINKED, type PackagesApp, createPackagesApp } from './page-packages.ts';
@@ -877,6 +879,60 @@ describe('vite build', () => {
     await expect(
       buildApp(['app/page.tsx', 'app/api/route.test.ts', 'app/_lib/route.ts', 'app/@modal/route.ts', 'app/api/Route.ts', 'lib/route.ts']),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('the service worker build', () => {
+  async function withApp(action: (root: string) => Promise<void>) {
+    const root = await mkdtemp(path.join(tmpdir(), 'netjes-worker-'));
+    try {
+      await writeFile(path.join(root, 'worker.ts'), 'void import("./worker-module.ts").then(({ record }) => record(__NETJES_BUILD__));\n');
+      await writeFile(path.join(root, 'worker-module.ts'), 'export const record = (id: string) => self.recordBuild(id);\n');
+      await action(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('emits a single classic sw.js with the client manifest hash and keeps the client build', async () => {
+    await withApp(async (root) => {
+      await build({ root, configFile: false, logLevel: 'silent', plugins: [netjes({ tailwind: false, serviceWorker: 'worker.ts' })] });
+
+      const outDir = path.join(root, 'dist/client');
+      const manifest = await readFile(path.join(outDir, '.vite/manifest.json'), 'utf8');
+      const version = createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+      const script = await readFile(path.join(outDir, 'sw.js'), 'utf8');
+      expect((await readdir(outDir)).sort()).toEqual(['.vite', 'assets', 'sw.js']);
+      expect(script).not.toMatch(/\bimport\s*\(/);
+      const recorded: string[] = [];
+      runInNewContext(script, { self: { recordBuild: (id: string) => recorded.push(id) } }, { microtaskMode: 'afterEvaluate' });
+      expect(recorded).toEqual([version]);
+    });
+  });
+
+  it('leaves the worker source alone when the build has no option', async () => {
+    await withApp(async (root) => {
+      await build({ root, configFile: false, logLevel: 'silent', plugins: [netjes({ tailwind: false })] });
+
+      expect((await readdir(path.join(root, 'dist/client'))).sort()).toEqual(['.vite', 'assets']);
+    });
+  });
+
+  it('ignores the worker option in serve', async () => {
+    await withApp(async (root) => {
+      const server = await createServer({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [netjes({ tailwind: false, serviceWorker: 'worker.ts' })],
+        server: { middlewareMode: true, watch: null, ws: false },
+      });
+      try {
+        await expect(readFile(path.join(root, 'dist/client/sw.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+      } finally {
+        await server.close();
+      }
+    });
   });
 });
 

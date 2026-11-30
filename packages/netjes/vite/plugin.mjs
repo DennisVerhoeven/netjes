@@ -1,11 +1,12 @@
 // @ts-check
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { normalizePath, searchForWorkspaceRoot } from 'vite';
+import { build, normalizePath, searchForWorkspaceRoot } from 'vite';
 import { findPackage } from '../cli/packages.mjs';
 import {
   CONVENTION_EXTENSIONS,
@@ -214,6 +215,8 @@ export default function netjes(options = {}) {
   let rootDir = '';
   /** @type {string} */
   let outDir = '';
+  /** @type {import('vite').ResolvedConfig} */
+  let resolvedConfig;
   /** @type {import('vite').ViteDevServer | undefined} */
   let devServer;
   /** The page packages the app lists, read when the config is. @type {import('./packages.mjs').PagePackage[]} */
@@ -351,6 +354,7 @@ export default function netjes(options = {}) {
       };
     },
     configResolved(config) {
+      resolvedConfig = config;
       rootDir = config.root;
       outDir = path.resolve(config.root, config.build.outDir);
     },
@@ -439,6 +443,31 @@ export default function netjes(options = {}) {
         await mkdir(outDir, { recursive: true });
         await copyFile(SIDECAR, path.join(outDir, 'netjes-sidecar.mjs'));
         return;
+      }
+      if (options.serviceWorker) {
+        const manifest = await readFile(path.join(outDir, '.vite', 'manifest.json'));
+        // Match the version the .NET app derives from the same manifest.
+        const version = createHash('sha256').update(manifest).digest('hex').slice(0, 12);
+        await build({
+          root: rootDir,
+          configFile: false,
+          mode: resolvedConfig.mode,
+          base: resolvedConfig.base,
+          logLevel: resolvedConfig.logLevel,
+          resolve: { alias: resolvedConfig.resolve.alias },
+          define: { __NETJES_BUILD__: JSON.stringify(version) },
+          build: {
+            outDir,
+            emptyOutDir: false,
+            copyPublicDir: false,
+            lib: {
+              entry: path.resolve(rootDir, options.serviceWorker),
+              formats: ['iife'],
+              name: 'NetjesServiceWorker',
+              fileName: () => 'sw.js',
+            },
+          },
+        });
       }
       if (packages.length === 0) return;
       // Where the .NET app finds the packages in production, next to the manifest: no node_modules there to read them

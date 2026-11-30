@@ -11,6 +11,8 @@ export type NetjesPluginOptions = {
    * Built asset URLs get it; links, forms, redirects and router calls get it from the server at runtime.
    */
   basePath?: string;
+  /** Service worker entry relative to the Vite root. The client build writes it as a classic script at `dist/client/sw.js`. */
+  serviceWorker?: string;
   /**
    * Page packages, by npm name: installed packages whose `package.json` has a `netjes` field, and which the .NET app
    * mounts at a prefix. Their convention files join the page module map and both builds, their sources and stylesheet
