@@ -37,9 +37,10 @@ describe('the npm manifest', () => {
   });
 
   it('exports compiled JavaScript with its declarations, so an app type-checks declarations, not sources', () => {
-    const { './vite': plugin, './sidecar': sidecar, ...modules } = manifest.exports as Record<string, unknown>;
+    const { './vite': plugin, './sidecar': sidecar, './tsconfig.strict-app.json': strictApp, ...modules } = manifest.exports as Record<string, unknown>;
     expect(plugin).toEqual({ types: './vite/plugin.d.ts', default: './vite/plugin.mjs' });
     expect(sidecar).toBe('./sidecar/server.mjs');
+    expect(strictApp).toBe('./tsconfig.strict-app.json');
     expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
     for (const [entry, target] of Object.entries(modules)) {
       const file = /^\.\/dist\/([\w-]+)\.js$/.exec((target as { default?: string }).default ?? '')?.[1];
@@ -65,6 +66,7 @@ describe('the npm manifest', () => {
           'bin/netjes.mjs',
           'sidecar/server.mjs',
           'vite/plugin.mjs',
+          'tsconfig.strict-app.json',
           'template/_gitignore',
           'template/__NAME__.csproj',
           'template/Properties/launchSettings.json',

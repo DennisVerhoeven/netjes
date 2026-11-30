@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, mergeConfig, normalizePath, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
+import { build, mergeConfig, normalizePath, resolveConfig, type ConfigEnv, type Plugin, type PluginOption, type UserConfig } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import netjes from '../vite/plugin.mjs';
 import { INSTALLED, LINKED, type PackagesApp, createPackagesApp } from './page-packages.ts';
@@ -535,7 +535,8 @@ describe("page packages in the app's Tailwind CSS", () => {
   });
 
   it("runs before Tailwind's plugins, which run before the others too, so the order in the list decides", async () => {
-    const { plugins } = await stylesPlugin([INSTALLED]);
+    const config = await resolveConfig({ root: app.root, configFile: false, plugins: [netjes({ packages: [INSTALLED] })] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
     const names = plugins.map((p) => p.name);
     const tailwind = names.filter((name) => name.startsWith('@tailwindcss/vite'));
 
@@ -584,15 +585,47 @@ describe('the netjes modules the plugin names', () => {
 });
 
 describe('netjes() defaults', () => {
+  it.each([
+    ['the app’s import-only Tailwind plugin when netjes is linked', true, 'app-tailwind'],
+    ['the linked netjes copy of Tailwind when the app entry file is missing', false, 'linked-tailwind'],
+  ] as const)('loads %s', async (_description, appEntryExists, expectedPlugin) => {
+    const app = await createPackagesApp();
+    try {
+      await cp(fileURLToPath(new URL('../vite', import.meta.url)), path.join(app.linked, 'vite'), { recursive: true });
+      await cp(fileURLToPath(new URL('../cli', import.meta.url)), path.join(app.linked, 'cli'), { recursive: true });
+      await app.write('package.json', JSON.stringify({ name: 'netjes', version: NETJES, exports: { './vite': './vite/plugin.mjs' } }), app.linked);
+      const modules = fileURLToPath(new URL('../../../node_modules', import.meta.url));
+      await mkdir(path.join(app.linked, 'node_modules', '@vitejs'), { recursive: true });
+      await symlink(path.join(modules, 'vite'), path.join(app.linked, 'node_modules', 'vite'), 'junction');
+      await symlink(path.join(modules, '@vitejs', 'plugin-react'), path.join(app.linked, 'node_modules', '@vitejs', 'plugin-react'), 'junction');
+      await symlink(app.linked, path.join(app.root, 'node_modules', 'netjes'), 'junction');
+      for (const [dir, name] of [[app.root, 'app-tailwind'], [app.linked, 'linked-tailwind']] as const) {
+        await app.write('node_modules/@tailwindcss/vite/package.json', '{"exports":{".":{"import":"./index.mjs"}}}\n', dir);
+        if (dir !== app.root || appEntryExists) {
+          await app.write('node_modules/@tailwindcss/vite/index.mjs', `export default () => [{ name: '${name}', enforce: 'pre' }];\n`, dir);
+        }
+      }
+      await app.write('vite.config.mjs', "import netjes from 'netjes/vite';\nexport default { plugins: [netjes()] };\n");
+
+      const config = await resolveConfig({ root: app.root }, 'serve');
+
+      expect(config.environments['client']?.plugins.map((plugin) => plugin.name)).toContain(expectedPlugin);
+    } finally {
+      await app.remove();
+    }
+  });
+
   it('includes React and Tailwind CSS', async () => {
-    const { plugins } = await core();
+    const config = await resolveConfig({ configFile: false, plugins: [netjes()] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
 
     expect(plugins.some((p) => p.name.startsWith('vite:react'))).toBe(true);
     expect(plugins.some((p) => p.name.startsWith('@tailwindcss/vite'))).toBe(true);
   });
 
   it('leaves Tailwind out with tailwind: false', async () => {
-    const { plugins } = await core({ tailwind: false });
+    const config = await resolveConfig({ configFile: false, plugins: [netjes({ tailwind: false })] }, 'serve');
+    const plugins = config.environments['client']?.plugins ?? [];
 
     expect(plugins.some((p) => p.name.startsWith('@tailwindcss/vite'))).toBe(false);
   });
@@ -929,6 +962,40 @@ describe('vite build with page packages', () => {
     await expect(buildWith([INSTALLED, '@netjes-test/old'])).rejects.toThrow(
       new Error(`netjes: @netjes-test/old 2.0.0 supports Netjes ^0.0.4 <0.0.4; this app runs Netjes ${NETJES}`),
     );
+  });
+
+  it('names the linked page package and the tsconfig in its extends chain that needs a dependency', async () => {
+    const base = 'configs/base.json';
+    const missing = '@netjes-test/missing-config/tsconfig.json';
+    await app.write('tsconfig.json', '{\n  // The package owns its config and its bases.\n  "extends": ["./configs/valid", "./configs/base.json"],\n}\n', app.linked);
+    await app.write('configs/valid.json', '{}\n', app.linked);
+    await app.write(base, JSON.stringify({ extends: missing }), app.linked);
+
+    try {
+      await expect(buildWith([LINKED])).rejects.toThrow(
+        `netjes: ${LINKED}: ${path.join(app.linked, base)} extends "${missing}", which does not resolve. ` +
+        `Add the shared config as a devDependency of ${LINKED} or extend an installed config by its package name.`,
+      );
+    } finally {
+      await rm(path.join(app.linked, 'tsconfig.json'));
+      await rm(path.join(app.linked, 'configs'), { recursive: true });
+    }
+  });
+
+  it('builds a linked page package that extends a conditionally exported tsconfig', async () => {
+    const configPackage = 'node_modules/@netjes-test/shared-config';
+    await app.write('tsconfig.json', '{"extends":"@netjes-test/shared-config/strict"}\n', app.linked);
+    await app.write(`${configPackage}/package.json`, JSON.stringify({
+      exports: { './strict': { types: './strict.json', import: './strict.json' } },
+    }), app.linked);
+    await app.write(`${configPackage}/strict.json`, '{"compilerOptions":{"strict":true}}\n', app.linked);
+
+    try {
+      await expect(buildWith([LINKED])).resolves.toBeUndefined();
+    } finally {
+      await rm(path.join(app.linked, 'tsconfig.json'));
+      await rm(path.join(app.linked, configPackage), { recursive: true });
+    }
   });
 
   it('writes no record without packages, and none in the server build', async () => {

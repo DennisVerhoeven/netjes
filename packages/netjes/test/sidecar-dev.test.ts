@@ -2,11 +2,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { type AddressInfo, connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizePath } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INSTALLED, LINKED, type PackagesApp, UNLISTED, createPackagesApp } from './page-packages.ts';
@@ -234,6 +235,41 @@ afterAll(async () => {
 });
 
 describe('the development sidecar', () => {
+  it.each([
+    { version: '8.0.0', appVite: true },
+    { version: '6.9.0', appVite: false },
+  ])('starts the Vite dev server with app Vite $version installed', async ({ version, appVite: useAppVite }) => {
+    const site = await mkdtemp(path.join(tmpdir(), 'netjes-app-vite-'));
+    const appVite = path.join(site, 'node_modules', 'vite');
+    try {
+      const realVite = pathToFileURL(createRequire(import.meta.url).resolve('vite')).href;
+      await mkdir(appVite, { recursive: true });
+      await writeFile(path.join(appVite, 'package.json'), JSON.stringify({ name: 'vite', version, exports: './index.mjs' }));
+      await writeFile(path.join(appVite, 'index.mjs'), [
+        `import { createServer as start } from ${JSON.stringify(realVite)};`,
+        "export function createServer(options) { console.log('APP_VITE'); return start(options); }",
+        '',
+      ].join('\n'));
+      await writeFile(path.join(site, 'vite.config.mjs'), 'export default { server: { hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } };\n');
+      const spawned = spawnSidecar(0, site);
+      const result = runToExit(spawned);
+      try {
+        const lines: string[] = [];
+        await untilReady(spawned, (line) => lines.push(line));
+        expect(lines.filter((line) => line === 'APP_VITE')).toHaveLength(useAppVite ? 1 : 0);
+      } finally {
+        await stopSidecar(spawned);
+      }
+      const { stderr } = await result;
+      const warnings = stderr.split('\n').filter((line) => line.startsWith("netjes: the app's Vite"));
+      expect(warnings).toEqual(useAppVite ? [] : [
+        `netjes: the app's Vite (${version}) is outside the supported range (>=7); using the Vite resolved from netjes.`,
+      ]);
+    } finally {
+      await rm(site, { recursive: true, force: true });
+    }
+  });
+
   it('renders a page file added after the page module map was built, before Vite reports it', async () => {
     const home = await render('app/page.tsx');
     expect(home.status).toBe(200);

@@ -18,7 +18,9 @@
 // {"reason":"vite-failed","message","code"} for anything else, such as an error in vite.config or a package it imports
 // that is not installed (message in plain text; code is the error's when it has one, such as ERR_MODULE_NOT_FOUND, or
 // MODULE_NOT_FOUND from a CommonJS config).
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
@@ -88,13 +90,34 @@ const viteFailed = (error) =>
     code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
   });
 
+/** @returns {Promise<typeof import('vite')>} */
+async function loadVite() {
+  let entry;
+  try {
+    entry = createRequire(path.join(root, 'package.json')).resolve('vite');
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
+    return import('vite');
+  }
+  // These helpers ship with the dev sidecar. The production build copies only this script.
+  const { findPackage } = await import('../cli/packages.mjs');
+  const { satisfies } = await import('../cli/info.mjs');
+  const manifest = findPackage(root, 'vite');
+  const version = manifest ? JSON.parse(readFileSync(manifest, 'utf8')).version : undefined;
+  const range = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).peerDependencies.vite;
+  if (!satisfies(version, range, { strict: true })) {
+    console.warn(`netjes: the app's Vite (${version ?? 'unknown version'}) is outside the supported range (${range}); using the Vite resolved from netjes.`);
+    return import('vite');
+  }
+  return import(pathToFileURL(entry).href);
+}
+
 if (mode === 'development') {
   const origin = process.env.NETJES_VITE_ORIGIN ?? `http://localhost:${vitePort}`;
   /** @type {import('vite').ViteDevServer} */
   let dev;
   try {
-    // Vite is the app's own dependency; it fails here when it is not installed, and on an error in vite.config.
-    const { createServer } = await import('vite');
+    const { createServer } = await loadVite();
     dev = await createServer({
       root,
       appType: 'custom',

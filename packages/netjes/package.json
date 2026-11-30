@@ -68,7 +68,8 @@
       "types": "./dist/server-entry.d.ts",
       "default": "./dist/server-entry.js"
     },
-    "./sidecar": "./sidecar/server.mjs"
+    "./sidecar": "./sidecar/server.mjs",
+    "./tsconfig.strict-app.json": "./tsconfig.strict-app.json"
   },
   "bin": {
     "netjes": "./bin/netjes.mjs"
@@ -82,6 +83,7 @@
     "cli",
     "skills",
     "template",
+    "tsconfig.strict-app.json",
     "README.md",
     "LICENSE"
   ],
@@ -89,7 +91,7 @@
     "build": "tsc -p tsconfig.build.json",
     "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-app.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.strict-src.json"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.1.2"

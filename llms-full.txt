@@ -3039,6 +3039,26 @@ The `netjes` field marks a page package, and `peerDependencies.netjes` names the
 
 Every path is relative and stays inside the package. The package ships its pages and components as TypeScript, and its styles as Tailwind classes, which the app's build compiles ([Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#page-packages)). It ships no `public/` folder: an image or a font is an import, which Vite bundles.
 
+### pnpm workspaces
+
+In a pnpm workspace with isolated dependencies, keep `netjes`, `react`, and other shared runtime libraries your pages import in the page package's `peerDependencies`. Also declare compatible versions in its `devDependencies` so its own typecheck and tests can resolve them. The app supplies the shared peers and declares its own `vite`, `tailwindcss`, and `@tailwindcss/vite` in its `devDependencies`.
+
+A page package can use Netjes's strict TypeScript flags by package name. Set `include` to the package's files and set `types` to the ambient types they need. This example checks browser-only pages and components.
+
+```json
+{
+  "extends": "netjes/tsconfig.strict-app.json",
+  "compilerOptions": { "types": [] },
+  "include": ["app", "src", "generated"]
+}
+```
+
+Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference, including when the app and the page package have separate `node_modules` directories. If you publish a shared config through package exports, expose a JSON entry that both TypeScript and the app's Vite version can resolve.
+
+The plugin adds Tailwind `@source` entries for listed page packages. If another workspace library supplies components with Tailwind classes and Tailwind does not scan it, add an `@source` in the app's stylesheet. Use a path relative to that stylesheet. For example, `apps/site/app/globals.css` can include `@source "../../../packages/ui/src";`.
+
+Setting `server.fs.allow` in the app's Vite config replaces the default workspace-root entry. Netjes adds its own real path and the real paths of the listed page packages to your list. Include the app root and any other workspace source directories Vite needs to serve.
+
 ### Pages and links
 
 A package's pages read their props through its own generated file, and link with the components it exports, which put the mount in front of every href:
@@ -7861,7 +7881,7 @@ export default defineConfig({
 });
 ```
 
-The plugin returns a list of plugins: `@vitejs/plugin-react`, the Netjes plugin itself, with page packages a plugin that adds them to the app's Tailwind CSS build, and `@tailwindcss/vite` unless Tailwind is off. Put any plugins of your own next to it in `plugins`.
+`netjes()` adds its own `@vitejs/plugin-react` and the Netjes plugin. It integrates `@tailwindcss/vite` unless Tailwind is off and adds a stylesheet hook for listed page packages. Put any plugins of your own next to it in `plugins`.
 
 ## Options
 
@@ -7888,7 +7908,7 @@ netjes({
 
 `query` options are written into the browser bundle as literals, so they can be plain values only: numbers (`Infinity` too), strings, booleans, `null`, arrays and plain objects. A function, such as a `retry` callback, fails when the config loads, with an error naming the option; set those per query, as in `useQuery({ retry })`.
 
-With Tailwind on, a missing `@tailwindcss/vite` fails the config with a message saying to install it (`npm install -D tailwindcss @tailwindcss/vite`) or to pass `tailwind: false`. `packages` together with `tailwind: false` fails the config too: page packages style their pages with Tailwind classes.
+With Tailwind on, the plugin uses Node's ESM import conditions to resolve `@tailwindcss/vite` from the app's Vite root, including versions that only export an `import` entry. It falls back to resolution from `netjes` when the app cannot find it. If loading fails, install it (`npm install -D tailwindcss @tailwindcss/vite`) or pass `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
 
 ## What it adds
 
@@ -7923,6 +7943,7 @@ Every path is relative and stays inside the package: no `..` or `.`, no leading 
 For each package in `packages`, the plugin:
 
 - finds it in the nearest `node_modules`, by its real path, so a package that a workspace or `npm link` links in is read where it lies;
+- checks the `tsconfig.json` of a linked package at build start, following each `extends` from the config that declares it, including shared JSON configs exposed through conditional package exports. If a base cannot be resolved, the error names the package, the config, the reference and how to fix it;
 - adds its convention files to the page module map, each imported by its real path, under its file id: the package's name, its folder of pages and the file's path there (`@netjes-examples/help-center/app/(center)/articles/[slug]/page.tsx`). The id is the same wherever the package is installed;
 - adds an `@import` of its `css`, unless the app's stylesheet imports that file already (by `<name>/<css>` or by a relative path), and an `@source` for each of its `sources`, after the `@import "tailwindcss"` of the app's stylesheet, on the same line. Tailwind's own detection leaves out `node_modules` and every folder outside the app. Both paths are relative to the stylesheet, with `/`, so the package need not export its CSS. The import may have options, as in `@import "tailwindcss" source(none)`;
 - writes it into the client build's record ([Builds](#builds)), and stops both builds on a route handler in it, named by its file id;
@@ -7984,6 +8005,8 @@ Both builds stop on a route handler in `appDir` or in a page package's folder of
 
 The TypeScript sources ship in the package too: the declaration maps and source maps point at them, so an editor's go to definition and a stack trace lead to the TypeScript.
 
+An app or a page package can extend `netjes/tsconfig.strict-app.json` for the strict React and TypeScript compiler options and set its own `include` and `compilerOptions.types`. See [pnpm workspaces](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#pnpm-workspaces) for a page package's config.
+
 A new app has three configs. `tsconfig.json` lists no files and points to the two others, as in create-vite's React-TS template. `tsconfig.node.json` checks `vite.config.ts`, `playwright.config.ts`, `e2e/` and `scripts/` with Node's types. `tsconfig.app.json` checks every other `.ts` and `.tsx` file in the app, the Vitest tests included, without them, so a component that reads `process` fails the check. `npm run typecheck` runs `tsc -p` on those two, since `tsc -b` would write `.tsbuildinfo` files. `tsc -p tsconfig.json` and a bare `tsc` check nothing and exit 0, since that config lists no files. [Add Netjes to an existing app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md#add-netjes-to-an-existing-app) shows all three ([ADR 0048](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0048-a-new-app-has-a-csharp-test-project-and-a-playwright-suite.md)).
 
 ### Vitest defaults
@@ -8005,6 +8028,7 @@ Under Vitest 5, an inline project in `test.projects` that changes no Vite option
 
 In development the .NET app starts a Node process that runs the Vite dev server with this config, and renders pages through it. The browser loads modules and hot updates from that server, on its own port.
 
+- The process resolves Vite from the app root, so the dev server uses the app's installed Vite even when `netjes` is linked from elsewhere. If it finds no app Vite, it tries resolution from `netjes`. If the app's version is outside the `vite` peer range (`>=7`), it logs one warning at startup and uses the same fallback.
 - It listens on port 5173, which `Netjes:ViteDevPort` changes, with `strictPort`: the browser loads modules and hot updates from that port, so when something else has it the dev server does not move to another one. It waits up to five seconds for the port, saying so in the log, since the app that `dotnet watch` restarted may still be letting go of it; when the app begins to stop, its dev server lets go of the port at once, while the app finishes its requests. A port that is still taken after the wait makes the app log that the port is in use and how to move Vite (`Netjes__ViteDevPort=5174`), in one line, and stop with exit code 1; `netjes dev` checks the port before it starts the app.
 - When it does not start for another reason, such as an error in `vite.config.ts` or a package the config imports that is not installed, the app logs what Vite reported, its code frame included, and what to do (`npm install` for a package it cannot find), in one log entry, and stops with exit code 1.
 - It binds to `localhost`. `NETJES_VITE_HOST=0.0.0.0` in the environment of `npm run dev` exposes it to the network, as the template's development container does; `NETJES_VITE_ORIGIN` sets the origin the browser uses, when it reaches the server by another address.
@@ -8806,6 +8830,7 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0069 – A page keeps values with its history entry, and hears when Back shows it from memory](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0069-a-page-keeps-values-with-its-history-entry-and-hears-when-back-shows-it-from-memory.md): `useHistoryState` keeps values by name in `history.state`, carried over while the page stays on screen and set by a navigation's `historyState`, initial while hydrating; the router keeps the keys of others; `useHistoryRestore` calls back when Back or Forward shows a page from memory.
 - [0070 – A page can hold a navigation and ask, Back and Forward included](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0070-a-page-can-hold-a-navigation-and-ask-back-and-forward-included.md): `useNavigationGuard` asks before links, forms that navigate, the router's calls and the browser's Back and Forward; for Back and Forward the router keeps each entry's place in `history.state`, puts the entry back, then asks; `proceed()` always works, a newer navigation takes the place of one waiting, and what unloads the document goes through `beforeunload` alone.
 - [0071 – A navigation that fails keeps the page, and a redirect to no page loads a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md): a navigation, a refresh or a form post that gets no answer while the browser is online, or a server error that is no page, keeps the page and sets `useNavigation().error` (`kind`, `status`, `location`); `refresh()` does not reject; Back and Forward step back; an offline browser and a redirect `fetch` cannot follow load the document; the request a redirect leads to carries `X-Netjes-Redirected`, and where no page answers the URL the server says to load it as a document, so its endpoint runs once.
+- [0077 – The app supplies Vite and Tailwind](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0077-the-app-supplies-vite-and-tailwind.md) records how the dev sidecar and the plugin resolve the app's tools and how linked page packages extend the exported strict TypeScript config.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -8816,6 +8841,14 @@ A decision that a newcomer would not guess, or that was chosen over a real alter
 All notable changes to Netjes are recorded here: the `netjes` npm package and the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages, which are released together under one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a new version can change the API; its entry says what to do.
 
 ## [Unreleased]
+
+### Added
+
+- `netjes/tsconfig.strict-app.json` exports the strict TypeScript compiler options. A page package can extend it by package name and set its own `include` and ambient `types`. The linked-package `extends` check also looks for shared JSON configs under conditional exports. If it reports a missing base, install the shared config as a devDependency of the workspace package that references it and use an entry that TypeScript and Vite can both resolve. [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#pnpm-workspaces)
+
+### Changed
+
+- The dev sidecar resolves Vite from the app, including when `netjes` is linked into a workspace. The Vite plugin resolves `@tailwindcss/vite` from the app with support for import-only exports. An app that already declares compatible versions can keep its config. In a pnpm workspace, declare both tools in the app's devDependencies if they were only available through hoisting. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#the-dev-server)
 
 ## [0.0.5] - 2026-11-23
 
