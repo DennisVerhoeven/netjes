@@ -61,26 +61,62 @@ async function send(worker: ServiceWorker | null, message: OfflineMessage, timeo
   }
 }
 
-async function clearCaches(scope: string): Promise<void> {
-  const prefix = `netjes-offline:${scope}`;
-  const state = await caches.open(`${prefix}:state`);
-  const key = new URL('__netjes-offline-state', scope).href;
-  const stored = await state.match(key);
-  let scopeValue: string | null = null;
-  let generation = 0;
-  if (stored) {
-    const current: unknown = await stored.json();
-    if (typeof current !== 'object' || current === null || !('scope' in current) || !('generation' in current) ||
-      (current.scope !== null && typeof current.scope !== 'string') ||
-      typeof current.generation !== 'number' || !Number.isSafeInteger(current.generation) || current.generation < 0) {
-      throw new Error('netjes: the offline cache state is invalid');
-    }
-    scopeValue = current.scope;
-    generation = current.generation;
+/** Match the worker's reader, which accepts older entries and does not read the cache list. */
+function isOfflineState(value: unknown): value is { scope: string | null; generation: number; caches?: unknown } {
+  if (typeof value !== 'object' || value === null) return false;
+  const { scope, generation, changedAt, dropping } = value as {
+    scope?: unknown; generation?: unknown; changedAt?: unknown; dropping?: unknown;
+  };
+  return (
+    (scope === null || typeof scope === 'string') &&
+    typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0 &&
+    (changedAt === undefined || (typeof changedAt === 'number' && Number.isFinite(changedAt))) &&
+    (dropping === undefined || typeof dropping === 'boolean')
+  );
+}
+
+function nextGeneration(current: number): number {
+  const words = new Uint32Array(2);
+  for (;;) {
+    crypto.getRandomValues(words);
+    const generation = ((words[0] ?? 0) & 0x1fffff) * 2 ** 32 + (words[1] ?? 0);
+    if (generation !== current && generation !== 0) return generation;
   }
-  // Fence out earlier requests before deleting the caches they might otherwise refill.
-  await state.put(key, Response.json({ scope: scopeValue, generation: generation + 1 }));
-  await Promise.all(['documents', 'payloads', 'assets', 'shell'].map((kind) => caches.delete(`${prefix}:${kind}`)));
+}
+
+async function clearCaches(registration: ServiceWorkerRegistration): Promise<void> {
+  const key = new URL('__netjes-offline-state', registration.scope).href;
+  for (const name of await caches.keys()) {
+    if (!name.endsWith(':state')) continue;
+    const clear = async () => {
+      const state = await caches.open(name);
+      const stored = await state.match(key);
+      if (!stored) return;
+
+      const current: unknown = await stored.json();
+      if (!isOfflineState(current)) throw new Error('netjes: the offline cache state is invalid');
+      const prefix = name.slice(0, -':state'.length);
+      const pages = Array.isArray(current.caches) && current.caches.every((cache) => typeof cache === 'string')
+        ? current.caches
+        : [`${prefix}:documents`, `${prefix}:payloads`];
+      const next = {
+        scope: current.scope,
+        generation: nextGeneration(current.generation),
+        caches: pages,
+        changedAt: Date.now(),
+        dropping: true,
+      };
+      // The worker can finish a clear whose deletes fail after this write.
+      await state.put(key, Response.json(next));
+      for (const pageCache of pages) await caches.delete(pageCache);
+      await state.put(key, Response.json({ ...next, dropping: false }));
+    };
+    if (navigator.locks) {
+      await navigator.locks.request(name, clear);
+    } else {
+      await clear();
+    }
+  }
 }
 
 /** Asks this app's worker to keep one or more pages, and waits for it to finish. */
@@ -107,6 +143,6 @@ export async function clearOffline(): Promise<void> {
   try {
     await send(registration.active, { type: 'netjes:clear' }, CLEAR_TIMEOUT_MS);
   } catch {
-    await clearCaches(registration.scope);
+    await clearCaches(registration);
   }
 }
