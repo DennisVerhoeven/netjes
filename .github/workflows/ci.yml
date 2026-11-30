@@ -212,7 +212,7 @@ jobs:
   packages:
     name: packages
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -231,5 +231,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-template-${{ hashFiles('packages/netjes/template/package.json') }}-chromium
 
-      - name: Pack, scaffold, test, publish and serve a new app, and run its Playwright suite
+      - name: Install pnpm
+        run: npm install -g pnpm@10.28.2
+
+      - name: Check the packages with npm and pnpm
         run: scripts/check-packages.sh
