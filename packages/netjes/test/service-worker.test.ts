@@ -481,6 +481,28 @@ describe('one visitor at a time', () => {
     expect(storage.holding(payloadKey('/m'))).toEqual([name]);
   });
 
+  it('asks once more for the first marked page when an unmarked page opened the cache while it was on its way, and stores that answer', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    await worker.clear();
+    // Begun with no cache; an unmarked page for the same visitor opens one before the answer arrives.
+    const first = await heldOnItsWay(worker, '/first');
+    servePage('/other', { offline: false });
+    await open(worker, '/other');
+    const [name] = pageCaches();
+    expect(name).toContain(':pages:A:');
+
+    network.release('/first');
+    expect(await (await first.answer()).text()).toContain('answer 1');
+    // The worker asks again (held too, so released here), or finishes without asking.
+    const askedAgain = await Promise.race([network.arrival('/first').then(() => true), first.done().then(() => false)]);
+    if (askedAgain) network.release('/first');
+    await first.done();
+
+    expect(network.requestsFor('/first')).toHaveLength(2);
+    expect(pageCaches()).toEqual([name]);
+    expect(await (await storage.match(documentKey('/first'), { cacheName: name! }))?.text()).toContain('answer 2');
+  });
 
   it('asks again once, and not again when that answer opens a cache too', async () => {
     network.route('/p', () => {

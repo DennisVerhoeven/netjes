@@ -197,8 +197,8 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
    * visitor, no cache or several: when nothing changed since the request began, every page cache is deleted and one is
    * opened for the response's visitor (`opened`, for a storable response: ask again), without storing the response.
    * A visitor's first page is always the answer to a second request: a storable response that finds the visitor's cache
-   * holding no page yet (an unmarked page opened it) is not stored either, and is `opened`, unless it is that second
-   * request's answer (`again`).
+   * holding no page yet (an unmarked page opened it, before or while the request was on its way) is not stored either,
+   * and is `opened`, unless it is that second request's answer (`again`).
    */
   async function settle(kind: PageKind, url: string, response: Response, start: readonly string[] | undefined, again = false): Promise<Settled> {
     const visitor = scopeOf(response);
@@ -226,15 +226,18 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         const now = await pageCaches();
         const [only] = now;
         if (now.length === 1 && only !== undefined && visitorOf(only) === visitor) {
-          // Begun before this cache existed, or before the one it saw was replaced: it may be someone else's.
-          if (body === undefined || start.length !== 1 || start[0] !== only) return { outcome: 'none' };
+          if (body === undefined) return { outcome: 'none' };
           const cache = await caches.open(only);
           if (!(await cache.match(markKey))) {
             // Deleted since the listing: this open re-created it, empty. It is no one's.
             await caches.delete(only);
             return { outcome: 'none' };
           }
-          if (!again && !(await cache.keys()).some(isPageKey)) return { outcome: 'opened' };
+          const first = !again && !(await cache.keys()).some(isPageKey);
+          // Begun before this cache existed, or before the one it saw was replaced: it may be someone else's, and is
+          // not stored. When the cache holds no page yet (another page opened it meanwhile), it is asked for again.
+          if (start.length !== 1 || start[0] !== only) return { outcome: first ? 'opened' : 'none' };
+          if (first) return { outcome: 'opened' };
           // Storage failed since the request began, here or in another request: nothing is stored until it recovered.
           if (broken) return { outcome: 'none' };
           const epoch = failures;
