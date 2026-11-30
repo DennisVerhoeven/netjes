@@ -141,6 +141,14 @@ public class OfflineScopeTests
     private static async Task<string?> ScopeAsync(TestApp app, string url, string? identities = null, bool data = false) =>
         Scope(await SendAsync(app, url, identities, data));
 
+    /// <summary>A scope of a user's own: what the scopes compared with it are checked against, so a missing header fails.</summary>
+    private static string Personal(string? scope)
+    {
+        Assert.NotNull(scope);
+        Assert.Matches("^[A-Za-z0-9_-]{22}$", scope);
+        return scope;
+    }
+
     [Fact]
     public async Task ASignedOutVisitor_IsAnon()
     {
@@ -190,7 +198,7 @@ public class OfflineScopeTests
     {
         await using var app = await StartAsync();
 
-        var byNameIdentifier = await ScopeAsync(app, "/kitchen", "nameid=ada");
+        var byNameIdentifier = Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
         var bySub = await ScopeAsync(app, "/kitchen", "sub=ada");
         var byBoth = await ScopeAsync(app, "/kitchen", "nameid=ada,sub=ada");
         var twoIdentitiesAgreeing = await ScopeAsync(app, "/kitchen", "nameid=ada|sub=ada,name=Ada");
@@ -200,14 +208,30 @@ public class OfflineScopeTests
         Assert.Equal(byNameIdentifier, twoIdentitiesAgreeing);
     }
 
+    [Fact]
+    public async Task AnIdentitysNameIdentifier_GoesBeforeItsSub()
+    {
+        await using var app = await StartAsync();
+
+        var ada = Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
+        var bob = Personal(await ScopeAsync(app, "/kitchen", "nameid=bob"));
+        var adaWithAnotherSub = await SendAsync(app, "/kitchen", "nameid=ada,sub=bob");
+
+        Assert.NotEqual(ada, bob);
+        Assert.Equal(ada, Scope(adaWithAnotherSub));
+        Assert.True(adaWithAnotherSub.Headers.Contains(NetjesHeaders.Offline));
+    }
+
     [Theory]
     // A name is not unique.
     [InlineData("name=Ada")]
     // Two identities that disagree on who this is.
     [InlineData("nameid=ada|nameid=bob")]
     [InlineData("nameid=ada|sub=bob")]
+    [InlineData("nameid=ada|nameid=ada,sub=ada|sub=bob")]
     // One identity that disagrees with itself.
-    [InlineData("nameid=ada,sub=bob")]
+    [InlineData("nameid=ada,nameid=bob")]
+    [InlineData("sub=ada,sub=bob")]
     public async Task AVisitorTheServerCannotTellApart_IsUnknown_AndNothingIsStorable(string identities)
     {
         await using var app = await StartAsync();
@@ -234,7 +258,7 @@ public class OfflineScopeTests
         var notFound = await SendAsync(app, "/nowhere", "nameid=ada");
         var notFoundPayload = await SendAsync(app, "/nowhere", "nameid=ada", data: true);
         var plain = await SendAsync(app, "/plain", "nameid=ada");
-        var ada = await ScopeAsync(app, "/kitchen", "nameid=ada");
+        var ada = Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
 
         Assert.Equal(HttpStatusCode.TemporaryRedirect, redirect.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
@@ -250,7 +274,7 @@ public class OfflineScopeTests
         var error = await SendAsync(app, "/plain", "nameid=ada");
 
         Assert.Equal(HttpStatusCode.InternalServerError, error.StatusCode);
-        Assert.Equal(await ScopeAsync(app, "/kitchen", "nameid=ada"), Scope(error));
+        Assert.Equal(Personal(await ScopeAsync(app, "/kitchen", "nameid=ada")), Scope(error));
     }
 
     [Fact]
@@ -342,9 +366,90 @@ public class OfflineScopeTests
 
         var staff = await ScopeAsync(app, "/staff", "nameid=ada");
         var kitchen = await ScopeAsync(app, "/kitchen", "nameid=ada");
-        var carol = await ScopeAsync(asCarol, "/kitchen", "nameid=carol");
+        var carol = Personal(await ScopeAsync(asCarol, "/kitchen", "nameid=carol"));
 
         Assert.Equal(carol, staff);
         Assert.NotEqual(kitchen, staff);
+    }
+
+    [Fact]
+    public async Task APageAnotherEndpointRenders_FromTheOutputCache_CarriesTheCurrentVisitorsScope()
+    {
+        var renders = 0;
+        await using var app = await TestApp.StartAsync(
+            Files,
+            map: a =>
+            {
+                a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline();
+                a.MapGet("/rendered", () =>
+                {
+                    Interlocked.Increment(ref renders);
+                    return Page.Render("/plain");
+                }).CachePage(TimeSpan.FromMinutes(5));
+            },
+            services: s =>
+            {
+                Authentication(s);
+                s.AddOutputCache();
+            },
+            configureApp: a =>
+            {
+                UseAuthentication(a);
+                a.UseOutputCache();
+            },
+            environment: "Testing",
+            mode: NetjesMode.Development);
+
+        // CachePage keeps the pages of visitors who are not signed in.
+        var first = await SendAsync(app, "/rendered");
+        var cached = await SendAsync(app, "/rendered");
+
+        Assert.Equal(1, renders);
+        Assert.Equal(HttpStatusCode.OK, cached.StatusCode);
+        Assert.Equal("anon", Scope(first));
+        Assert.Equal("anon", Scope(cached));
+    }
+
+    [Fact]
+    public async Task AResponseSentBeforeAuthenticationRan_CarriesNoScope()
+    {
+        // On Kestrel, which passes on the request target, so another spelling of the page's URL is redirected.
+        await using var app = await TestApp.StartAsync(
+            Files,
+            map: a => a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline(),
+            services: Authentication,
+            configureApp: UseAuthentication,
+            kestrel: true);
+        Personal(await ScopeAsync(app, "/kitchen", "nameid=ada"));
+        var toNoPage = Request("/nowhere", "nameid=ada", data: true);
+        toNoPage.Headers.Add(NetjesHeaders.Redirected, "1");
+
+        // The redirect to the file's spelling, and the client router's request for a URL no page answers, are answered
+        // ahead of authentication: the visitor is not known yet, so the worker keeps the scope it holds.
+        var spelling = await SendAsync(app, "/Kitchen", "nameid=ada");
+        var spellingPayload = await SendAsync(app, "/Kitchen", "nameid=ada", data: true);
+        var redirectTarget = await app.Client.SendAsync(toNoPage, Ct);
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
+        Assert.Null(Scope(spelling));
+        Assert.Equal("redirect", (string?)System.Text.Json.Nodes.JsonNode.Parse(await spellingPayload.Content.ReadAsStringAsync(Ct))!["kind"]);
+        Assert.Null(Scope(spellingPayload));
+        Assert.Equal("document", (string?)System.Text.Json.Nodes.JsonNode.Parse(await redirectTarget.Content.ReadAsStringAsync(Ct))!["kind"]);
+        Assert.Null(Scope(redirectTarget));
+    }
+
+    [Fact]
+    public async Task InAnAppWithoutAuthentication_EveryVisitorIsAnon_ARedirectToTheFilesSpellingToo()
+    {
+        await using var app = await TestApp.StartAsync(
+            Files,
+            map: a => a.MapPageLoader("/kitchen", () => Page.Props()).AvailableOffline(),
+            kestrel: true);
+
+        var spelling = await SendAsync(app, "/Kitchen");
+
+        Assert.Equal(HttpStatusCode.PermanentRedirect, spelling.StatusCode);
+        Assert.Equal("anon", Scope(spelling));
+        Assert.Equal("anon", await ScopeAsync(app, "/kitchen"));
     }
 }
