@@ -14,7 +14,7 @@ An app's output-cache policy that caches every GET also covers an event stream. 
 
 - Netjes's own streamed responses send `X-Accel-Buffering: no`: a streamed document, an NDJSON payload with deferred values and the client-render shell with deferred values. A complete document (a crawler's, the export's, or any with `StreamDocuments` off) does not, since it has nothing to pass on early. A value the app set first is kept.
 - Every `text/event-stream` response that passes through `UseNetjes`, whoever wrote it, gets `X-Accel-Buffering: no` unless it has a value of its own, and `no-transform` added once to its `Cache-Control` (`no-cache, no-transform` when it has none), from one response-start callback added before routing. An app opts out with `X-Accel-Buffering: yes`. There is no option.
-- A base output-cache policy turns output caching off before the endpoint runs for a request whose endpoint declares that it produces `text/event-stream` (as `TypedResults.ServerSentEvents` does, or `.Produces(200, contentType: "text/event-stream")`), or whose `Accept` asks for `text/event-stream` and whose endpoint is not a page. It is added after the app's own base policies, so one that turns caching on cannot turn it back on. A `text/event-stream` response neither told is still not stored once it has ended.
+- A base output-cache policy turns output caching off before the endpoint runs for a request whose endpoint declares that it produces `text/event-stream` (as `TypedResults.ServerSentEvents` does, or `.Produces(200, contentType: "text/event-stream")`), or whose `Accept` asks for `text/event-stream` at any quality but 0, a page's too. It is added after the app's own base policies, so one that turns caching on cannot turn it back on. A `text/event-stream` response neither told is still not stored once it has ended.
 - Netjes adds no event-stream result type and no heartbeat helper.
 
 ## Alternatives considered
@@ -26,7 +26,7 @@ An app's output-cache policy that caches every GET also covers an event stream. 
 
 ## Consequences
 
-- Behind nginx with gzip, streamed documents, payloads and event streams arrive part by part, still compressed. An app that relied on nginx buffering one sets `X-Accel-Buffering: yes`.
+- Behind nginx with gzip, streamed documents, payloads and event streams arrive part by part. A response that reaches nginx uncompressed (Netjes's own streams, an event stream the app writes by hand) is still compressed; `TypedResults.ServerSentEvents` sends `Content-Encoding: identity`, so nginx passes its stream on uncompressed. An app that relied on nginx buffering one sets `X-Accel-Buffering: yes`.
 - A hand-written event stream that a client requests without `Accept: text/event-stream` is still run under the output cache's lock for its key; the deployment guide tells an app to declare it. A policy put on the endpoint itself (`CacheOutput`, `[OutputCache]`) runs after the base policies and is the app's own choice.
-- A request for an endpoint that is not a page can skip the output cache by asking for `text/event-stream`; a page cannot.
+- Any request can skip a base policy's output caching by asking for `text/event-stream`, a page's too: the page is rendered, neither served from the cache nor stored. A query the page does not read already does as much. A page's `CachePage` is a policy on the endpoint and still applies.
 - Proxies Netjes was not measured against, CDNs and tunnels are covered by `no-transform` and by guidance in the deployment guide, not by tests.

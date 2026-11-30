@@ -465,13 +465,16 @@ import { useEffect, useState } from 'react';
 import { useHref } from 'netjes';
 import { endpointUrl } from '../generated/netjes.ts';
 
-const url = useHref(endpointUrl('GET /api/notifications'));
-const [latest, setLatest] = useState<string>();
-useEffect(() => {
-  const events = new EventSource(url);
-  events.addEventListener('notification', (event) => setLatest(event.data));
-  return () => events.close();
-}, [url]);
+export function useLatestNotification() {
+  const url = useHref(endpointUrl('GET /api/notifications'));
+  const [latest, setLatest] = useState<string>();
+  useEffect(() => {
+    const events = new EventSource(url);
+    events.addEventListener('notification', (event) => setLatest(event.data));
+    return () => events.close();
+  }, [url]);
+  return latest;
+}
 ```
 
 An event stream is not JSON, so it has no entry in `api`, but it has an `endpointUrl` key, and `useHref` puts the base path in front. Netjes tells proxies not to buffer it and keeps it out of the output cache; a stream that writes its events by hand declares its type with `.Produces(200, contentType: "text/event-stream")`. Idle timeouts, request timeouts and compression are in [Streamed responses through proxies](deployment.md#streamed-responses-through-proxies).
