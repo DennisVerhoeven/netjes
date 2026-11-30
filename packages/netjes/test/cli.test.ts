@@ -42,7 +42,7 @@ describe('netjes new', () => {
       'components/HelloForm.tsx',
       'components/HelloForm.test.tsx',
       'styles/global.css',
-      'public/favicon.svg',
+      'app/icon.svg',
       'generated/netjes.ts',
       'tests/MyShop.Tests/MyShop.Tests.csproj',
       'tests/MyShop.Tests/AppFactory.cs',

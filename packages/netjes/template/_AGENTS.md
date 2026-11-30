@@ -24,7 +24,8 @@ How this app is built, for coding agents and the people working with them. It is
 <!--netjes:end-->
 | `generated/netjes.ts` | Generated from the C# types and the page files: zod schemas for page and layout props (`pages`, `layouts`), `sharedProps`, typed `serverActions`, `api` schemas for JSON endpoints, `endpointUrl()` for the URLs of the app's endpoints, `route()` and the `Href` type, the pages of mounted page packages included. Never edit it. |
 | `styles/global.css` | Tailwind CSS (`@import 'tailwindcss'`), imported by `app/layout.tsx`. |
-| `public/` | Static files, served at the site root. `favicon.svg` is the Netjes mark, linked by `icons` in the root layout's `metadata`; replace it with the app's own. |
+| `app/icon.svg` | The app's icon (the Netjes mark; replace it). Metadata files at the root of `app/` (`favicon.ico`, `icon.*`, `apple-icon.*`, `manifest.webmanifest`) are served at the site root and linked from every page: no `<link>` tags or `metadata.icons` needed. Only the root counts; the same name in `public/` stops the app. |
+| `public/` | Other static files (create it when you need one), served at the site root. |
 
 ## Commands
 
