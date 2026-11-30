@@ -2,14 +2,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.Extensions.Primitives;
+using Microsoft.Net.Http.Headers;
 
 namespace Netjes.Routing;
 
 /// <summary>
 /// Whether a short-circuit endpoint (<c>.ShortCircuit()</c>, <c>MapShortCircuit</c>) may answer a path: routing runs one
 /// itself, so <see cref="LocaleRouting"/> does not ask routing about such a path. Its HTTP methods are checked, in any
-/// case, and an <c>OPTIONS</c> request counts for one that takes CORS preflights, whatever its methods; route constraints
-/// and hosts are not, so a path one would refuse counts too. The matchers are built on first use and again after the
+/// case, and a CORS preflight (<c>OPTIONS</c> with <c>Origin</c> and <c>Access-Control-Request-Method</c>, as routing
+/// tells one) counts for one that takes preflights for the method it asks about; route constraints and hosts are not,
+/// so a path one would refuse counts too. The matchers are built on first use and again after the
 /// endpoints change.
 /// </summary>
 internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
@@ -19,14 +21,20 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
     private IDisposable? _watch;
 
     /// <param name="path">The path as routing gets it: decoded already, so it is not decoded again.</param>
-    /// <param name="method">The request's method.</param>
-    public bool MayAnswer(PathString path, string method)
+    /// <param name="request">The request, for its method and, on a preflight, the method it asks about.</param>
+    public bool MayAnswer(PathString path, HttpRequest request)
     {
+        var method = request.Method;
+        var asked = HttpMethods.IsOptions(method) && request.Headers.ContainsKey(HeaderNames.Origin)
+            && request.Headers[HeaderNames.AccessControlRequestMethod] is { Count: > 0 } requested
+            ? requested.ToString()
+            : null;
         var values = new RouteValueDictionary();
         foreach (var (template, methods, preflight) in Matchers())
         {
             values.Clear();
-            if ((methods is null || methods.Any(m => HttpMethods.Equals(m, method)) || (preflight && HttpMethods.IsOptions(method)))
+            if ((methods is null || methods.Any(m => HttpMethods.Equals(m, method))
+                    || (preflight && asked is not null && methods.Any(m => HttpMethods.Equals(m, asked))))
                 && template.TryMatch(path, values))
             {
                 return true;

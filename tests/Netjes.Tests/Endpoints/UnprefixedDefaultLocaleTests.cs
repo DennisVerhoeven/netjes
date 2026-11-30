@@ -740,6 +740,46 @@ public class UnprefixedDefaultLocaleTests
         return request;
     }
 
+    public static TheoryData<string, bool, bool> OptionsRequestsAShortCircuitEndpointDoesNotTake => new()
+    {
+        // An OPTIONS request without the preflight headers is no preflight, so it is the mount's OPTIONS endpoint's.
+        { "a plain OPTIONS, beside one that takes preflights", true, false },
+        // A preflight goes only to an endpoint that takes preflights: here the mount's GET endpoint.
+        { "a preflight, beside one that takes none", false, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(OptionsRequestsAShortCircuitEndpointDoesNotTake))]
+    public async Task AnOptionsRequestAShortCircuitEndpointDoesNotTake_ReachesTheMountWithoutTheLocale(string name, bool takesPreflights, bool preflight)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/[lang]/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx"]),
+            services: s => s.AddNetjesLocalization(o =>
+            {
+                o.SupportedCultures = ["en", "nl"];
+                o.PrefixDefaultLocale = false;
+            }),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a =>
+            {
+                var mount = a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help");
+                mount.MapMethods("/messages", [HttpMethods.Options], (string lang) => "options in " + lang);
+                mount.MapGet("/messages", (string lang) => "preflight in " + lang)
+                    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: true));
+                a.Map("/en/help/messages", (HttpContext http) => Handled(http))
+                    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get], acceptCorsPreflight: takesPreflights))
+                    .ShortCircuit();
+            });
+
+        HttpRequestMessage Request(string url) => preflight ? Preflight(url) : new HttpRequestMessage(HttpMethod.Options, url);
+        var prefixed = await (await app.Client.SendAsync(Request("/en/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
+        var unprefixed = await (await app.Client.SendAsync(Request("/help/messages"), Ct)).Content.ReadAsStringAsync(Ct);
+
+        Assert.True(prefixed == (preflight ? "preflight in en" : "options in en"), $"{name}: /en/help/messages answered {prefixed}");
+        Assert.True(unprefixed == prefixed, $"{name}: /help/messages answered {unprefixed}");
+    }
+
     [Fact]
     public async Task AnAppFallbackThatTakesTheUrlWithoutTheLocale_KeepsThePrefix()
     {
@@ -834,8 +874,15 @@ public class UnprefixedDefaultLocaleTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Fact]
-    public async Task AnErrorWhileRoutingIsAsked_IsTheAnswer_WhateverItsName()
+    public static TheoryData<string, Func<Exception>> ErrorsOfTheApp => new()
+    {
+        { "named as routing's tie", () => new AmbiguousMatchException() },
+        { "with the full name of routing's tie", () => new Microsoft.AspNetCore.Routing.Matching.AmbiguousMatchException() },
+    };
+
+    [Theory]
+    [MemberData(nameof(ErrorsOfTheApp))]
+    public async Task AnErrorWhileRoutingIsAsked_IsTheAnswer_WhateverItsName(string name, Func<Exception> error)
     {
         // Only routing's own tie counts as no answer: an error of the app's, one of the same name included, fails the
         // URL without the locale as it fails the URL with it.
@@ -845,15 +892,15 @@ public class UnprefixedDefaultLocaleTests
             {
                 if (http.Request.Path == "/en/reports")
                 {
-                    throw new AmbiguousMatchException();
+                    throw error();
                 }
             }));
 
         var unprefixed = await SendAsync(app, "/reports");
         var prefixed = await SendAsync(app, "/en/reports");
 
-        Assert.Equal(HttpStatusCode.InternalServerError, prefixed.StatusCode);
-        Assert.Equal(HttpStatusCode.InternalServerError, unprefixed.StatusCode);
+        Assert.True(prefixed.StatusCode == HttpStatusCode.InternalServerError, $"{name}: /en/reports answered {prefixed.StatusCode}");
+        Assert.True(unprefixed.StatusCode == HttpStatusCode.InternalServerError, $"{name}: /reports answered {unprefixed.StatusCode}");
     }
 
     [Theory]

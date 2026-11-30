@@ -235,7 +235,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         // As the server read it: a path is decoded once, so the text goes in as it is (%41 stays %41, not A), for the
         // short-circuit check and routing alike.
         var asked = new PathString(path);
-        if (shortCircuits.MayAnswer(asked, http.Request.Method))
+        if (shortCircuits.MayAnswer(asked, http.Request))
         {
             return new Routed(null, [], Failed: true);
         }
