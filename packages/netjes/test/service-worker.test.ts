@@ -711,7 +711,7 @@ describe('one visitor at a time', () => {
     });
   });
 
-  it('serves no stored page when two page caches exist, and replaces both at the next answer', async () => {
+  it('serves no stored page when two page caches exist, and replaces both at the next answer, which it does not store', async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a');
     const [first] = pageCaches();
@@ -733,7 +733,40 @@ describe('one visitor at a time', () => {
     expect(names[0]).toContain(':pages:A:');
     expect(names).not.toContain(first);
     expect(names).not.toContain(second);
-    expect(storedIn('/x')).toEqual(names);
+    // A cache of A was one of the two as /x began: its answer is not stored, and not asked for again.
+    expect(network.requestsFor('/x')).toHaveLength(1);
+    expect(storedIn('/x')).toEqual([]);
+  });
+
+  it.each([
+    ['', false],
+    [', also when the page cleared every page cache while the worker replaced them', true],
+  ])('does not ask again for a marked page when a cache of its visitor was one of two as its request began%s', async (_when, clearMeanwhile) => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    const other = await storage.open(`${PAGES}B:${'b'.repeat(32)}`);
+    await other.put(MARK, new Response(''));
+    expect(pageCaches()).toHaveLength(2);
+    let cleared = false;
+    if (clearMeanwhile) {
+      const drop = storage.delete.bind(storage);
+      vi.spyOn(storage, 'delete').mockImplementation(async (name) => {
+        if (!cleared) {
+          cleared = true;
+          await clearByThePage();
+          expect(pageCaches()).toEqual([]);
+        }
+        return drop(name);
+      });
+    }
+
+    servePage('/x');
+    await open(worker, '/x');
+
+    expect(cleared).toBe(clearMeanwhile);
+    expect(network.requestsFor('/x')).toHaveLength(1);
+    expect(pageCaches()).toEqual([expect.stringContaining(':pages:A:')]);
+    expect(storedIn('/x')).toEqual([]);
   });
 
   it('serves a stored page after a restart, and drops it when the first answer after it is for another visitor', async () => {
@@ -927,6 +960,30 @@ describe('a clear', () => {
       expect(pageCaches()).toEqual(names);
       expect(storedIn('/p')).toEqual([]);
     }
+  });
+
+  it("asks once more for a page begun with no cache of its visitor when a cache of its visitor was opened and cleared on its way, and stores that answer by the same rule as any other", async () => {
+    const worker = await start();
+    visitor = 'A';
+    const late = await heldOnItsWay(worker, '/late');
+    await storeAs(worker, 'A', '/other');
+    expect(storedIn('/other')).toHaveLength(1);
+    await clearByThePage();
+    expect(pageCaches()).toEqual([]);
+
+    network.release('/late');
+    expect(await (await late.answer()).text()).toContain('answer 1');
+    // No cache of A as /late began, and one once its answer arrived (that answer opened it): one new request, begun after
+    // the clear, with A's cache there alone, so it is stored.
+    await network.arrival('/late');
+    expect(storedIn('/late')).toEqual([]);
+    network.release('/late');
+    await late.done();
+
+    expect(network.requestsFor('/late')).toHaveLength(2);
+    const [name] = pageCaches();
+    expect(pageCaches()).toHaveLength(1);
+    expect(await (await storage.match(documentKey('/late'), { cacheName: name! }))?.text()).toContain('answer 2');
   });
 
   it('two clears at once leave nothing', async () => {
@@ -1305,6 +1362,53 @@ describe('storage that fails', () => {
     network.state = 'down';
     expect((await open(worker, '/a')).text).toContain('<h1>/a for A</h1>');
     expect((await open(worker, '/b')).text).toContain('<h1>You are offline</h1>');
+  });
+
+  it.each([
+    ['a clear', 'clear'],
+    ['the deletes after a storage failure', 'recover'],
+    ['a change of visitor', 'change'],
+  ] as const)('keeps the lock through %s until every page-cache delete it started has settled, when one of them fails', async (_name, operation) => {
+    const worker = await start();
+    const failing = `${PAGES}A:${'a'.repeat(32)}`;
+    const slow = `${PAGES}B:${'b'.repeat(32)}`;
+    await storage.open(failing);
+    await storage.open(slow);
+    if (operation === 'recover') {
+      storage.failNext('keys');
+      await expect(worker.clear()).rejects.toThrow('keys failed');
+    }
+    servePage('/c', { scope: 'C', offline: false });
+    const drop = storage.delete.bind(storage);
+    let entered = () => {};
+    let finish = () => {};
+    const reached = new Promise<void>((resolve) => (entered = resolve));
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    let startedUnder: number | undefined;
+    let endedUnder: number | undefined;
+    vi.spyOn(storage, 'delete').mockImplementation(async (name) => {
+      if (name === failing) throw new Error('cannot delete A');
+      startedUnder = locks.holders.get(LOCK);
+      entered();
+      await finished;
+      endedUnder = locks.holders.get(LOCK);
+      return drop(name);
+    });
+    const operationDone = operation === 'clear' ? expect(worker.clear()).rejects.toThrow('cannot delete A') : open(worker, '/c');
+    await reached;
+
+    // A step that waits for the lock (the asset clean-up) must not run while the slow delete is still on its way.
+    const activate = new FakeExtendableEvent();
+    worker.activate(activate);
+    let activated = false;
+    const activation = activate.done().then(() => (activated = true));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const overlapped = activated && storage.caches.has(slow);
+    finish();
+    await Promise.all([operationDone, activation]);
+
+    expect(startedUnder).toBeDefined();
+    expect({ overlapped, endedUnder }).toEqual({ overlapped: false, endedUnder: startedUnder });
   });
 
   it('fails the installation when the fallback answers through a redirect', async () => {
