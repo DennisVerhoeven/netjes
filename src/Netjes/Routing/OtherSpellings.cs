@@ -52,7 +52,7 @@ internal sealed class OtherSpellings(NetjesContext context)
             || ReExecute.IsReExecution(http)
             || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
             || http.Features.Get<IExceptionHandlerFeature>() is not null
-            || LocationFor(http, endpoint.RoutePattern.PathSegments) is not { } location)
+            || LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint)) is not { } location)
         {
             return next(http);
         }
@@ -66,6 +66,15 @@ internal sealed class OtherSpellings(NetjesContext context)
         http.Response.Headers.Location = location;
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// The segments the request's path spells: the route's, without the locale for an unprefixed URL, whose path is the
+    /// visitor's and was routed with the default locale in front (<see cref="UnprefixedLocaleFeature"/>).
+    /// </summary>
+    private static IReadOnlyList<RoutePatternPathSegment> SegmentsOfTheVisitorsPath(HttpContext http, RouteEndpoint endpoint) =>
+        http.Features.Get<UnprefixedLocaleFeature>() is not null && endpoint.RoutePattern.PathSegments.Count > 0
+            ? [.. endpoint.RoutePattern.PathSegments.Skip(1)]
+            : endpoint.RoutePattern.PathSegments;
 
     /// <summary>
     /// The file's spelling of the URL the client sent, or null when it is that spelling already, when the request

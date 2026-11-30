@@ -474,7 +474,7 @@ internal sealed class PageRenderer(
     /// </summary>
     private async Task<MountChain?> MountChainAsync(HttpContext http, RouteTable table, PageRoute? route)
     {
-        var path = http.Request.Path.Value ?? "";
+        var path = LocaleRouting.RoutedPath(http).Value ?? "";
         var (mounted, values) = sources.Mounts
             .Select(m => (Mounted: m, Values: m.Mount.Prefix.Match(path)))
             .Where(m => m.Values is not null)
@@ -1306,10 +1306,11 @@ internal sealed class PageRenderer(
     private static string[] PartsOf(string pattern) => pattern.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    /// The request's path segments below the base path, as routing sees them: ASP.NET Core has already decoded the
-    /// path, so decoding again would give slots different values than the page (and could put a slash in a segment).
+    /// The request's path segments below the base path, as routing sees them (with the default locale in front of an
+    /// unprefixed URL): ASP.NET Core has already decoded the path, so decoding again would give slots different values
+    /// than the page (and could put a slash in a segment).
     /// </summary>
-    private static string[] UrlSegments(HttpContext http) => (http.Request.Path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+    private static string[] UrlSegments(HttpContext http) => (LocaleRouting.RoutedPath(http).Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
     /// How many URL segments a layout's folder covers for this request, what <c>useSelectedLayoutSegment(s)</c> count
