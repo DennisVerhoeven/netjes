@@ -506,17 +506,25 @@ public class OfflineScopeTests
 
     /// <summary>
     /// An app's middleware ahead of authentication that fails on a page (its error page is rendered before
-    /// authentication ran), and the output cache placed ahead of authentication (a stored page answered before it).
+    /// authentication ran), and the output cache placed ahead of authentication (a stored page answered before it). The
+    /// stored page holds an old scope among its headers, as one stored for another visitor or by an earlier version of
+    /// the app may: the early answer drops it too.
     /// </summary>
     [Fact]
     public async Task APageRenderedBeforeAuthenticationRan_CarriesNeitherHeader()
     {
+        const string oldScope = "an-old-scope";
         var loads = 0;
         await using var app = await TestApp.StartAsync(
             Files,
             map: a =>
             {
-                a.MapPageLoader("/kitchen", () => Page.Props(new { Load = Interlocked.Increment(ref loads) }))
+                a.MapPageLoader("/kitchen", (HttpContext http) =>
+                    {
+                        // Lands in the output cache's stored headers with the page.
+                        http.Response.Headers[NetjesHeaders.OfflineScope] = oldScope;
+                        return Page.Props(new { Load = Interlocked.Increment(ref loads) });
+                    })
                     .CacheOutput("everyone")
                     .AvailableOffline();
                 a.MapPageLoader("/plain", () => Page.Props());
@@ -545,10 +553,11 @@ public class OfflineScopeTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         // Rendered after authentication ran: the visitor's scope, and storable.
         Assert.Equal(1, loads);
-        Personal(Scope(first));
+        Assert.NotEqual(oldScope, Personal(Scope(first)));
         Assert.True(first.Headers.Contains(NetjesHeaders.Offline));
         Assert.All([failed, cached, cachedForAnon], response =>
         {
+            Assert.False(response.Headers.Contains(NetjesHeaders.OfflineScope), $"Scope: {Scope(response)}");
             Assert.Null(Scope(response));
             Assert.False(response.Headers.Contains(NetjesHeaders.Offline));
             Assert.False(response.Headers.Contains(PageResponseHeader));
