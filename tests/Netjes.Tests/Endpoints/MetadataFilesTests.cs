@@ -124,6 +124,10 @@ public class MetadataFilesTests
     [InlineData("/about%2Ficon.svg", HttpStatusCode.NotFound)]
     [InlineData("/icon.svg%5C..%5Clayout.tsx", HttpStatusCode.NotFound)]
     [InlineData("/%5Clayout.tsx", HttpStatusCode.NotFound)]
+    // Spellings the server normalizes to an allowed name: only the name as written is served.
+    [InlineData("/x/../icon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/about/%2E%2E/icon.svg", HttpStatusCode.NotFound)]
+    [InlineData("/./icon.svg", HttpStatusCode.NotFound)]
     public async Task Development_ServesNothingElseFromApp(string url, HttpStatusCode status)
     {
         await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, kestrel: true);
@@ -198,6 +202,75 @@ public class MetadataFilesTests
         Assert.Equal(HttpStatusCode.OK, icon.StatusCode);
         Assert.Contains("icon-marker", await icon.Content.ReadAsStringAsync(Ct));
         Assert.Equal(HttpStatusCode.NotFound, spelled.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/x/../caf%C3%A9/icon.svg")]
+    [InlineData("/caf%C3%A9/x/../icon.svg")]
+    [InlineData("/caf%C3%A9/./icon.svg")]
+    public async Task Development_UnderABasePath_ASpellingThatIsNormalizedToAFile_IsNotServed(string url)
+    {
+        await using var app = await TestApp.StartAsync(Pages, prepareRoot: WriteMetadataFiles, pathBase: "/café", kestrel: true);
+        var root = app.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+
+        var response = await app.Client.GetAsync(new Uri(root + url, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }), Ct);
+
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("icon-marker", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>A link in app/ to a file elsewhere, or null where the file system does not let the test make one.</summary>
+    private static bool TryLink(string link, string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(link, target);
+            return true;
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task Development_AnIconThatIsALink_IsLinked_WithTheHashOfWhatItLeadsTo()
+    {
+        var linked = false;
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, "shared"));
+            File.WriteAllText(Path.Combine(root, "shared", "icon.svg"), Svg);
+            linked = TryLink(Path.Combine(root, "app", "icon.svg"), Path.Combine(root, "shared", "icon.svg"));
+        });
+        Assert.SkipUnless(linked, "This file system does not let the test make a link.");
+
+        var (before, _) = await HeadOfAsync(app);
+        const string edited = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>edited target</title></svg>";
+        var target = Path.Combine(app.Root, "shared", "icon.svg");
+        await File.WriteAllTextAsync(target, edited, Ct);
+        File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddMinutes(1));
+        var (after, _) = await HeadOfAsync(app);
+
+        Assert.Equal([$"icon /icon.svg?{Hash(Svg)} image/svg+xml any"], before);
+        Assert.Equal([$"icon /icon.svg?{Hash(edited)} image/svg+xml any"], after);
+    }
+
+    [Fact]
+    public async Task Development_ALinkThatLeadsNowhere_IsNoMetadataFile_AndNoConflictWithPublic()
+    {
+        var linked = false;
+        await using var app = await StartDevelopmentAsync(prepareRoot: root =>
+        {
+            linked = TryLink(Path.Combine(root, "app", "manifest.json"), Path.Combine(root, "missing.json"));
+            Directory.CreateDirectory(Path.Combine(root, "public"));
+            File.WriteAllText(Path.Combine(root, "public", "manifest.json"), WebManifest);
+        });
+        Assert.SkipUnless(linked, "This file system does not let the test make a link.");
+
+        await app.GetDocumentAsync("/");
+
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
     }
 
     [Fact]

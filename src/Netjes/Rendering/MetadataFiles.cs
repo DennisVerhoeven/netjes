@@ -51,10 +51,30 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     /// <summary>The metadata file names in the app directory's root, in ordinal order (development).</summary>
     public static IReadOnlyList<string> NamesIn(string directory) =>
         System.IO.Directory.Exists(directory)
-            // A link counts when it leads to a file, as the build reads the folder: never one to a folder.
             ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
-                .Where(name => File.Exists(Path.Combine(directory, name))).Order(StringComparer.Ordinal)]
+                .Where(name => FileBehind(Path.Combine(directory, name)) is not null).Order(StringComparer.Ordinal)]
             : [];
+
+    /// <summary>
+    /// The file a path names, through any links, as the build reads it: null for a link that leads nowhere or to a folder.
+    /// </summary>
+    private static FileInfo? FileBehind(string path)
+    {
+        var info = new FileInfo(path);
+        try
+        {
+            if (info.LinkTarget is not null)
+            {
+                info = info.ResolveLinkTarget(returnFinalTarget: true) as FileInfo;
+            }
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+
+        return info is { Exists: true } ? info : null;
+    }
 
     /// <summary>The files to link, in the order the head lists them.</summary>
     public IReadOnlyList<MetadataFile> Current() => context.ScansPageFiles ? FromApp() : _production.Value;
@@ -96,8 +116,8 @@ internal sealed partial class MetadataFiles(NetjesContext context)
         var files = new List<MetadataFile>();
         foreach (var name in NamesIn(directory))
         {
-            var info = new FileInfo(Path.Combine(directory, name));
-            if (!info.Exists)
+            // The file a link leads to: its time and length say when it changed, the link's own do not.
+            if (FileBehind(Path.Combine(directory, name)) is not { } info)
             {
                 continue;
             }
@@ -178,15 +198,35 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     public IFileProvider DevelopmentFiles() => new RootNamesOnly(AppRoot(context));
 
     /// <summary>
-    /// Whether the request names a metadata file as it is written: the request target as sent ends with the decoded path
-    /// below the base path, so a percent-encoded name (<c>/%69con.svg</c>) is not served from the app directory and no
-    /// other spelling reaches it. The base path in front may be encoded (<c>/caf%C3%A9</c>).
+    /// Whether the request names a metadata file as it is written: the request target as sent is the base path (which may
+    /// be percent-encoded, <c>/caf%C3%A9</c>) followed by the path below it exactly. So a percent-encoded name
+    /// (<c>/%69con.svg</c>), and a spelling the server normalizes to a name (<c>/x/../icon.svg</c>), are not served from
+    /// the app directory.
     /// </summary>
     public static bool IsPlainRequest(HttpContext http)
     {
         var raw = http.Features.Get<IHttpRequestFeature>()?.RawTarget;
         // TestServer and some servers leave it empty: nothing to compare.
-        return string.IsNullOrEmpty(raw) || (http.Request.Path.Value is { Length: > 0 } path && raw.Split('?', 2)[0].EndsWith(path, StringComparison.Ordinal));
+        if (string.IsNullOrEmpty(raw))
+        {
+            return true;
+        }
+
+        var target = raw.Split('?', 2)[0];
+        // An absolute-form target (http://host/path) has its path after the authority.
+        if (!target.StartsWith('/') && Uri.TryCreate(target, UriKind.Absolute, out var absolute))
+        {
+            target = absolute.GetComponents(UriComponents.Path | UriComponents.KeepDelimiter, UriFormat.UriEscaped);
+        }
+
+        var path = http.Request.Path.Value;
+        if (string.IsNullOrEmpty(path) || !target.EndsWith(path, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var prefix = target[..^path.Length];
+        return Uri.UnescapeDataString(prefix) == (http.Request.PathBase.Value ?? "");
     }
 
     /// <summary>The content type of each metadata file, whatever the app's own static file mappings say.</summary>
