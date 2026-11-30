@@ -118,6 +118,37 @@ internal static class ConventionAuthorization
     }
 
     /// <summary>
+    /// The user the authentication and authorization middleware would put on the request for an endpoint carrying
+    /// <paramref name="metadata"/>, for a response that starts before they ran: the default authenticate scheme's user
+    /// when the authentication middleware has not run, then, when the endpoint's policy names schemes, the user the app's
+    /// <see cref="IPolicyEvaluator"/> merges from them. The request's own user is back afterwards.
+    /// </summary>
+    public static async Task<ClaimsPrincipal> UserAsync(HttpContext http, IEnumerable<object> metadata)
+    {
+        var requestUser = http.User;
+        try
+        {
+            if (http.Features.Get<IAuthenticationFeature>() is null && await DefaultSchemeUserAsync(http) is { } signedIn)
+            {
+                http.User = signedIn;
+            }
+
+            if (await PolicyOfAsync(http, metadata as IReadOnlyCollection<object> ?? [.. metadata]) is { AuthenticationSchemes.Count: > 0 } policy)
+            {
+                var evaluator = http.RequestServices.GetService<IPolicyEvaluator>()
+                    ?? new PolicyEvaluator(http.RequestServices.GetRequiredService<IAuthorizationService>());
+                await evaluator.AuthenticateAsync(policy, http);
+            }
+
+            return http.User;
+        }
+        finally
+        {
+            http.User = requestUser;
+        }
+    }
+
+    /// <summary>
     /// The policy the authorization middleware builds for an endpoint carrying <paramref name="items"/>: its
     /// <see cref="IAuthorizeData"/> and <see cref="AuthorizationPolicy"/>, else the fallback policy, joined by the
     /// requirements its metadata states (<see cref="IAuthorizationRequirementData"/>); null when it asks for none and the
