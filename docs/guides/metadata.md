@@ -171,10 +171,10 @@ An app people add to their home screen, and that opens without a network, is the
   export const viewport: Viewport = { themeColor: '#b4441f', viewportFit: 'cover' };
   ```
 
-- **The start page, opted in to offline.** The manifest's `start_url` is the page the installed app opens. Mark that page `.AvailableOffline()`, and load it online once the worker is running (the load that registers the worker is not stored, the next one is). `"."` is the base path's root. Point `start_url` at the page itself: the worker stores no redirect, so a `start_url` that redirects (a path without a locale under `MapLocaleRedirect`, say) is not stored, and a page is stored under its URL with the query string, so a `start_url` with one is a page of its own.
+- **The start page, opted in to offline.** The manifest's `start_url` is the page the installed app opens. Mark that page `.AvailableOffline()`, and, online with the worker in control, load it as a document (a full page load or a reload of the `start_url`: the load that registers the worker is not stored, the next one is) or call `await keepOffline(start_url)`. Following a Netjes `<Link>` to it stores only its payload, so an offline launch could still show the fallback page. `"."` is the base path's root. Point `start_url` at the page itself: the worker stores no redirect, so a `start_url` that redirects (a path without a locale under `MapLocaleRedirect`, say) is not stored, and a page is stored under its URL with the query string, so a `start_url` with one is a page of its own.
 - **The worker.** `netjes({ serviceWorker: 'sw.ts' })` builds it to `/sw.js` and `registerServiceWorker()` installs it ([putting it in an app](offline.md#putting-it-in-an-app)). Give it a `fallback` page for the pages it has no copy of ([the fallback page](offline.md#the-fallback-page)). Netjes writes no worker and marks no page for you: without them an installed app needs the network, as a bookmark does.
 
-The [Blog example](../../examples/Blog/README.md) has every part.
+The [Blog example](../../examples/Blog/README.md) shows the manifest, the icons, an opted-in start page and the worker; its layout sets neither `viewport` nor `metadata.appleWebApp`, which are yours to add as above.
 
 ## The metadata base
 
