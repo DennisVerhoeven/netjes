@@ -7,6 +7,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 ### Added
 
 - `netjes new` detects pnpm from its launcher or a workspace manifest or lockfile above the app. Use `--package-manager npm|pnpm` to choose explicitly. Run `pnpm dev` on the host for a new pnpm app. Commit its lockfile and build with `docker build .` for a standalone app, or include the app in the workspace `packages` globs and build with `docker build -f <app>/Dockerfile .` from the workspace root. See [CLI](docs/reference/cli.md#netjes-new) and [Deployment](docs/guides/deployment.md#pnpm-images).
+- Pass `--compose` to `netjes new` for a standalone pnpm app to get the Compose files and a pnpm `dev` stage. Develop with `docker compose up` or `pnpm dev`. The default pnpm scaffold still provides a production Dockerfile and uses host development. See [Deployment](docs/guides/deployment.md#pnpm-images).
 
 ### Changed
 
