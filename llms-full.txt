@@ -1614,9 +1614,15 @@ builder.Services.AddNetjesLocalization(o =>
 - A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
 - With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`) where routing gives that URL to the same page; any other visitor, a crawler without `Accept-Language` included, gets the default locale's page, and so does that visitor where that culture's URL is another page's or an endpoint of the app's (`app.MapGet("/nl/reports", ...)` beside `app/[lang]/reports/page.tsx`). Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
 
+### Alternate locale URLs
+
+A successful localized page includes one `hreflang` link for each supported culture whose URL routes to the same page pattern, using the page's route values and dropping the query string. With a prefixed default locale, `x-default` points at the URL without the prefix where `MapLocaleRedirect` can redirect it. With an unprefixed default locale, `x-default` points at the default culture's unprefixed page where that URL is available. Set `Netjes:SiteUrl` or a [metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base) for absolute URLs.
+
+An explicit `alternates.languages` in metadata replaces the generated list. Set it to `{}` to suppress the tags for a page. Set `NetjesLocalizationOptions.Alternates = false` to turn off generation for every page and the [sitemap](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#sitemap-and-robots).
+
 ### A language switcher
 
-To let a visitor choose, link to the other locale's URL and remember the choice in the cookie `LocaleCookie` names, so the redirect follows it next time:
+Use `useAlternateLocales()` to build a switcher that follows the current page on client navigations. Each `href` is relative to the app root and follows its prefix mode. Skip `x-default` when listing languages. If you use the locale redirect, remember the choice in the cookie `LocaleCookie` names so the redirect follows it next time.
 
 ```csharp
 builder.Services.AddNetjesLocalization(o =>
@@ -1628,23 +1634,26 @@ builder.Services.AddNetjesLocalization(o =>
 
 ```tsx
 'use client';
-import { Link, useLocale } from 'netjes';
+import { useAlternateLocales, useBasePath, useLocale } from 'netjes';
 
-export function LanguageSwitcher({ path }: { path: string }) {
+export function LanguageSwitcher() {
   const current = useLocale();
-  return ['en', 'nl'].filter((locale) => locale !== current).map((locale) => (
-    <Link
-      key={locale}
-      href={`/${locale}${path}`}
-      onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
-    >
-      {locale.toUpperCase()}
-    </Link>
-  ));
+  const basePath = useBasePath();
+  return useAlternateLocales()
+    .filter(({ locale }) => locale !== current && locale !== 'x-default')
+    .map(({ locale, href }) => (
+      <a
+        key={locale}
+        href={basePath + href}
+        onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
+      >
+        {locale.toUpperCase()}
+      </a>
+    ));
 }
 ```
 
-Netjes only reads the cookie; set it however suits the app, from a server action too. It matters only for URLs without a locale: a URL that names one always wins.
+Netjes reads the cookie. The app can set it from a server action as well. The hook uses the generated URLs even when metadata supplies its own language links.
 
 [Redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md) shows how to send translated strings to the client through shared props.
 
@@ -2275,6 +2284,34 @@ endpointUrl('GET /api/search', { q: 'net core', take: 10 }, { ref: 'nav' });    
 - The endpoints a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md) maps through its mount have no keys in the app's file, which holds the app's own endpoints only, below a mount's URL too. The package's own file has them, keyed by their route below the mount (`POST /messages`), and its `endpointUrl()` gives a URL below the mount, without the prefix's values: pass it through the `useHref` that file exports, which puts the mount and the base path in front (`/help/messages`).
 - Netjes's own endpoints have no keys: `/_netjes/image`, `/_netjes/antiforgery` and the vitals beacon, which `MapPages()` maps, and the locale redirect (`MapLocaleRedirect`). Nor do server actions and page actions, which `serverActions` and `<Form>` call, endpoints that name no HTTP method (`app.Map`, `MapHealthChecks`, `MapFallback`), static assets (`MapStaticAssets`) or MVC conventional routes, whose actions share one route. `MapSitemap` and `MapRobotsTxt` have keys (`GET /sitemap.xml`, `GET /robots.txt`), and so does an endpoint marked `ExcludeFromDescription`, which leaves it out of OpenAPI only. An MVC attribute route has a key, with its route values as strings and no query values: MVC reports no binding for an action's parameters.
 - The keys and types follow the C# side when the file is generated: run `npx netjes generate` after changing an endpoint, and a renamed route or parameter is a type error where the old one is used. The templates are in the generated file. Once any component calls `endpointUrl`, all of them reach the browser in the chunk that holds the file, which pages share, also those that never call it ([Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#errors-and-configuration)).
+
+## Server-sent events beside the pages
+
+For updates the server pushes, such as a build log or notifications, map an endpoint that returns .NET's `TypedResults.ServerSentEvents` next to the pages, and read it in the browser with `EventSource`:
+
+```csharp
+app.MapGet("/api/notifications", (NotificationFeed feed, CancellationToken cancellation) =>
+    TypedResults.ServerSentEvents(feed.FollowAsync(cancellation), eventType: "notification"));
+```
+
+```tsx
+import { useEffect, useState } from 'react';
+import { useHref } from 'netjes';
+import { endpointUrl } from '../generated/netjes.ts';
+
+export function useLatestNotification() {
+  const url = useHref(endpointUrl('GET /api/notifications'));
+  const [latest, setLatest] = useState<string>();
+  useEffect(() => {
+    const events = new EventSource(url);
+    events.addEventListener('notification', (event) => setLatest(event.data));
+    return () => events.close();
+  }, [url]);
+  return latest;
+}
+```
+
+An event stream is not JSON, so it has no entry in `api`, but it has an `endpointUrl` key, and `useHref` puts the base path in front. Netjes tells proxies not to buffer it and keeps it out of the output cache; a stream that writes its events by hand declares its type with `.Produces(200, contentType: "text/event-stream")`. Idle timeouts, request timeouts and compression are in [Streamed responses through proxies](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies).
 
 ## Server state with TanStack Query
 
@@ -3354,6 +3391,8 @@ A boundary whose content is ready when the shell goes out is written in place, a
 
 Under a hash-based Content-Security-Policy, which output-cached pages need, those inline scripts are blocked, so such pages must not stream. See [security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#content-security-policy).
 
+A streamed document, and a client navigation's NDJSON with deferred values, carry `X-Accel-Buffering: no`, so nginx with gzip on passes each part on instead of holding the response until it ends. See [Streamed responses through proxies](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies).
+
 ## Slow data with Page.Defer
 
 `Page.Defer` puts a value in the props that is still being computed. The page renders without waiting for it, and the value streams to the page when it is ready, like a slow `fetch` behind a Suspense boundary in a Next.js server component. Use it for parts of a page that can come a moment later: comments, an activity feed, recommendations.
@@ -3804,6 +3843,19 @@ This guide is for app developers who want a few pages to open without a network:
 - **Your pages can keep and clear.** The page can ask the worker to store pages ahead of time, and delete every stored page itself after a sign-out.
 
 Opting a page in never changes its `Cache-Control`. Netjes's own pages go out `no-store, private`, so browsers and proxies keep nothing; a page the app gives its own policy (a `CachePage` page, say) keeps that policy, and what browsers and proxies keep of it follows the app's rules, scope header included ([What it leaves to you](#what-it-leaves-to-you)). The worker's cache is its own and ignores that header.
+
+## Putting it in an app
+
+The [Blog example](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/examples/Blog/README.md) is an installed app with offline pages; its files show each step:
+
+1. **Opt pages in** in C#: `.AvailableOffline()` on the home page's loader and on the docs' (`Features/Posts/PostPages.cs`, `Features/Docs/DocsPages.cs`), and on the fallback page (`app.MapPageLoader("/offline", ...)`, in `Program.cs`), which the worker keeps when it installs.
+2. **Write the worker** in `sw.ts`, as in the next section, and build it with `netjes({ serviceWorker: 'sw.ts' })` in `vite.config.ts`. The Blog reads its base path from `self.registration.scope`, so the one build works at the site's root and under a `PathBase`. Its tsconfig for the worker (`tsconfig.sw.json`) has the WebWorker library and no DOM one.
+3. **Register it** from the root layout once the page is interactive: `registerServiceWorker()` in an effect (`components/OfflineWorker.tsx`). It registers `/sw.js` at the base path's scope, and does nothing in development.
+4. **Let it run under the policy.** The Blog's Content-Security-Policy is `script-src 'nonce-{nonce}' 'strict-dynamic'`, and a worker follows `script-src` when no `worker-src` is there, where `'strict-dynamic'` leaves `'self'` without effect: add `worker-src 'self'` (`Program.cs`). While a page is `AvailableOffline()`, Netjes warns at startup when the policy would refuse the worker ([Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md)).
+5. **Offer the visitor a way out**: a button that calls `await clearOffline()` (`components/ClearSavedPages.tsx`). An app with a sign-in signs the visitor out first.
+6. **Say what failed.** A client navigation that gets no answer while the browser is online keeps the page, and `useNavigation().error` says so (`components/NavigationNotice.tsx`, [ADR 0071](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md)); a browser that is offline loads the URL as a document, which the worker answers with the stored copy or the fallback page.
+
+The worker takes over open pages at once in the Blog (`skipWaiting()` in `install`, `clients.claim()` in `activate`), so the pages a visitor opens next are kept. Registration happens once the first page is interactive, so that first document is not stored by then: it is kept the next time it is loaded (a reload, or a visit later), and a client navigation keeps the page it goes to. Its end-to-end spec (`e2e/offline.spec.ts`) runs against the production server: a client navigation and a hard reload to a stored page offline, both with data that is as old as the copy is, the fallback page, `clearOffline()`, a server that is gone while the browser is online (a proxy the spec closes), and the Cache API behaviour the design relies on.
 
 ## The worker
 
@@ -4369,9 +4421,11 @@ With `Netjes:SiteUrl` set ([the metadata base](#the-metadata-base)), `app.MapSit
 
 `MapSitemap(siteUrl, cacheFor)` serves `/sitemap.xml`, the counterpart of `app/sitemap.ts`, from the route table:
 
-- every page without parameters, and each dynamic page's URLs from its `.StaticParams(...)` ([Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md));
+- every page without parameters, with locale values from the supported cultures and other route values from `.StaticParams(...)` ([Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md));
 - not the pages that require authorization, their own or through a fallback policy, unless they are `.AllowAnonymous()`;
 - not the pages marked `.ExcludeFromSitemap()`. On a [page package's](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md) mount it leaves out the package's pages, which a mount's `RequireAuthorization()` also keeps out, and not the app's own pages under the prefix.
+
+For a localized page, the sitemap lists the supported locale URLs that route to that page pattern on a `GET` with `Accept: text/html`. Each entry includes an XHTML `link` with `rel="alternate"`, `hreflang` and `href` for each listed locale. A `StaticParams` row with an explicit locale lists that locale alone. The links use the [locale prefix mode](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#alternate-locale-urls) and the same `x-default` rule as the page head. Set `NetjesLocalizationOptions.Alternates = false` to omit the links while keeping the locale URLs in the sitemap. Each listed locale has its own `<url>` and counts toward the 50,000-URL limit. A page listed for three cultures counts as three URLs.
 
 URLs are absolute, under `siteUrl` and the app's base path, with the base path percent-encoded as a URL path. The list of pages is built at most once per `cacheFor` (an hour by default), so `StaticParams` does not run on every request. The XML is kept for the first eight base paths it is requested under in each `cacheFor`, which is one in a normal app. When the base path can come from a client (an `X-Forwarded-Prefix` the app accepts from untrusted addresses), any further one is built from the kept list on each request instead. Under a base path longer than 256 characters as the XML writes it (percent-encoded, with each `&` as `&amp;`), `/sitemap.xml` is not found (404, `Cache-Control: no-store`, logged at debug level) and nothing is built: every URL would repeat the base path, so one small request could ask for a large answer. The sitemap itself is sent with `Cache-Control: public, max-age` set to `cacheFor`.
 
@@ -4484,6 +4538,8 @@ app.MapPageLoader("/docs/[...path]", (string path, DocsStore docs) => /* ... */)
 - Each value becomes a directory name, so it must not be empty, `.` or `..`, or contain `/`, `\`, `:` or a NUL character. The export refuses it otherwise.
 - `MapSitemap` uses the same lists for the dynamic pages in `sitemap.xml` (see [metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md)).
 
+With [locale routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales), the export fills `[lang]` from `SupportedCultures` and includes each locale URL that routes to the intended page pattern. A page such as `app/[lang]/about/page.tsx` needs no `.StaticParams(...)`. For `app/[lang]/posts/[slug]/page.tsx`, give each row a `slug` to export it in every culture, or give it a `slug` and a `lang` to export it in that culture only.
+
 Every listed page must answer 200. A loader that returns `Page.NotFound()` for a listed value fails the export, naming the URL.
 
 ## What cannot be exported
@@ -4496,7 +4552,7 @@ app.MapPageLoader("/guestbook", (GuestbookStore store) => /* ... */).ExcludeFrom
 
 Without it, the export stops before it writes anything, naming each problem, when a page:
 
-- is dynamic and has no `.StaticParams(...)`,
+- has route parameters and has no `.StaticParams(...)`. With locale routing enabled, the locale parameter is filled automatically,
 - has a page action (`MapPageAction`), since form posts need a server,
 - requires authorization, through `RequireAuthorization()` on it or a layout loader above it, a policy or requirements (`IAuthorizationRequirementData`) in its metadata, or a fallback policy (unless the page is `.AllowAnonymous()`),
 - would write the same file as another page on some file system: paths that differ only in case, Unicode normalisation or trailing dots and spaces, or a `.StaticParams` value that lands on another page's URL,
@@ -4537,8 +4593,10 @@ A parameter counts when minimal API binding takes its value from the query strin
 
 An app that maps `MapSitemap` and `MapRobotsTxt` ([metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#sitemap-and-robots)) gets both files in the export. The export requests them from the app after the pages, as it requests the pages, and writes what the app answers:
 
-- `sitemap.xml` lists the pages the export writes, in the order it writes them: each page without parameters, and each dynamic page for every value of its `.StaticParams(...)`, except the pages marked `.ExcludeFromSitemap()`. `.ExcludeFromSitemap()` on a page package's mount leaves out the package's pages, in the exported sitemap and in the one the app serves. A page marked `.ExcludeFromExport()` has no file on the static host, so the exported sitemap leaves it out, while the sitemap the app serves still lists it.
+- `sitemap.xml` lists the pages the export writes in the order it writes them, including localized pages and those from `.StaticParams(...)`. `.ExcludeFromSitemap()` removes pages from both the exported and served sitemap, including a page package's pages when applied to its mount. `.ExcludeFromExport()` removes a page from the export and its sitemap.
 - `robots.txt` is the file the app serves: its `Disallow` or `Allow` lines and its `Sitemap:` line.
+
+The generated alternate links in exported pages and the sitemap point to locales present in the export. With `PrefixDefaultLocale = false`, the default culture's unprefixed page supplies `x-default` when the export writes it. In prefix mode, the static host has no locale redirect, so the exported pages and sitemap omit `x-default`. For an export hosted under a subdirectory, the public site URL and the app's base path together give the URL prefix.
 
 Both build their URLs from the `siteUrl` that the app passes to `MapSitemap` and `MapRobotsTxt` when it runs in the Production environment, which is the environment the export runs in unless `ASPNETCORE_ENVIRONMENT` says otherwise ([environment variables](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md#environment-variables)). Pass the static host's URL there, for example from configuration, with the app reading `app.Configuration["SiteUrl"]`:
 
@@ -5992,6 +6050,42 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base; see [routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md).
 
+## Streamed responses through proxies
+
+A streamed document sends its shell before its slow parts, a client navigation's payload sends each `Page.Defer` value as it completes, and a server-sent event stream sends each event as it happens. A proxy that holds a response until it has ended undoes all three. Netjes tells proxies not to ([ADR 0080](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)):
+
+- A streamed document, an NDJSON payload with deferred values and the document .NET writes when no sidecar is ready, with deferred values, carry `X-Accel-Buffering: no`. A complete document (for a crawler, the export or with `StreamDocuments` off) does not.
+- Every `text/event-stream` response that passes through `UseNetjes`, `TypedResults.ServerSentEvents` and a hand-written one alike, gets `X-Accel-Buffering: no` and `no-transform` added to its `Cache-Control` (`no-cache, no-transform` when it has none).
+- A value the app sets wins: `X-Accel-Buffering: yes` lets a proxy buffer again.
+
+What proxies do with them:
+
+| Proxy | Without the headers | With them |
+|---|---|---|
+| nginx with `gzip on` (the type in `gzip_types`, `text/html` always) | Holds the response, headers included, until it ends | Passes each part on, still gzip-encoded |
+| nginx without gzip | Passes each part on | Passes each part on |
+| Caddy (`encode gzip zstd`) | Compresses and passes each part on | The same, but leaves an event stream uncompressed (`no-transform`) |
+| Traefik (`compress`) | Compresses and passes each part on | The same |
+
+Those were measured. For CDNs and tunnels in front of the app, check their documentation: most honour `no-transform`, and some buffer or compress whatever the origin says.
+
+- **Idle timeouts.** Proxies close a connection that sends nothing for a while: nginx after 60 seconds (`proxy_read_timeout`), many CDNs and tunnels after about 100. An event stream that can go quiet sends a comment line (`: keep-alive`, followed by a blank line) every 15 to 30 seconds.
+- **Request timeouts.** An app that uses ASP.NET Core's request timeouts (`AddRequestTimeouts`) takes them off its event streams with `.DisableRequestTimeout()`.
+- **Compression in the app.** ASP.NET Core's response compression leaves `text/event-stream` out of its default `MimeTypes`: keep it out of `ResponseCompressionOptions.MimeTypes`. `TypedResults.ServerSentEvents` sends `Content-Encoding: identity`, which keeps its stream uncompressed in the app and in nginx either way.
+- **Output caching.** An event stream is never output-cached, not even under a base policy that caches every GET: the output cache holds back the requests for one URL while the first runs, so a second subscriber would wait for the first stream to end. Netjes decides that before the endpoint runs, from the endpoint's metadata: `TypedResults.ServerSentEvents` declares its type, and a hand-written stream declares it with `.Produces(200, contentType: "text/event-stream")` (a handler that takes more than the `HttpContext`, so it maps as a route handler). A request whose `Accept` asks for `text/event-stream`, as `EventSource` sends, is treated the same, also for a page that only a base policy caches: the page is rendered, neither served from the cache nor stored. A policy on the endpoint itself (`CacheOutput`, `[OutputCache]`) still applies: don't put one on a stream.
+
+```csharp
+app.MapGet("/api/build-log", async (HttpContext http, CancellationToken cancellation) =>
+{
+    http.Response.ContentType = "text/event-stream";
+    await foreach (var line in BuildLog.FollowAsync(cancellation))
+    {
+        await http.Response.WriteAsync($"data: {line}\n\n", cancellation);
+        await http.Response.Body.FlushAsync(cancellation);
+    }
+}).Produces(StatusCodes.Status200OK, contentType: "text/event-stream");
+```
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md -->
 
 # Coding agents
@@ -6285,6 +6379,14 @@ function useLocale(): string | null;
 ```
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales).
+
+#### `useAlternateLocales`
+
+```ts
+function useAlternateLocales(): { locale: string; href: string }[];
+```
+
+The current page's generated alternate locale URLs. Each locale URL routes to the same page pattern. The paths start with `/` and are relative to the app root, without the base path or query string. The list includes `x-default` when available and is empty when the page has no generated alternates. Client navigation updates the list. See [A language switcher](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#a-language-switcher).
 
 ### Offline pages
 
@@ -7972,6 +8074,7 @@ These are not bound from configuration.
 | `SupportedCultures` | `string[]` | `["en"]` | The locales, by culture name. The first is the default. A name matches only that culture exactly. |
 | `RouteParameter` | `string` | `lang` | The route parameter that holds the locale: `app/[lang]/...`. |
 | `PrefixDefaultLocale` | `bool` | `true` | Whether the default locale is in the URL (`/en/about`). False puts its pages at the URL without it (`/about`), through the pages' own loaders, actions and authorization, and answers `/en/about` with a permanent redirect to `/about`. A page outside `[lang]` at such a URL stops startup ([The default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix)). |
+| `Alternates` | `bool` | `true` | Generates locale alternates for localized pages and the sitemap. False turns off the links. The sitemap and export include locale URLs that route to the intended page pattern in either setting. See [Alternate locale URLs](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#alternate-locale-urls). |
 | `LocaleCookie` | `string?` | `null` | The cookie that holds the visitor's chosen culture, which `MapLocaleRedirect` follows ahead of `Accept-Language` for a URL without a locale. Netjes reads it and never sets it. Null reads none ([The locale redirect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect)). |
 
 ### SkiaImageOptions
@@ -9360,6 +9463,8 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0076 – Build service workers as a classic script](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0076-build-service-workers-as-a-classic-script.md). The Vite client build emits one unhashed worker with the client manifest's hash, and registration uses the app's base path.
 - [0077 – The app supplies Vite and Tailwind](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0077-the-app-supplies-vite-and-tailwind.md) records how the dev sidecar and the plugin resolve the app's tools and how linked page packages extend the exported strict TypeScript config.
 - [0078 – Netjes new follows the package manager](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0078-netjes-new-follows-the-package-manager.md): the scaffold follows npm or pnpm, and a pnpm workspace app's Docker image builds from the workspace root.
+- [0079 – Locale alternates, sitemaps and exports follow the prefix mode](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md). Localized pages carry alternate URLs, and the sitemap and export expand locale values using the configured prefix mode.
+- [0080 – Streamed responses tell proxies not to buffer them, and an event stream is never output-cached](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md): Netjes's streamed documents, NDJSON payloads and client-render shells with deferred values, and every `text/event-stream` response, send `X-Accel-Buffering: no` (an app's own value wins), an event stream also `no-transform`; a base output-cache policy, after the app's, turns output caching off before the endpoint runs for a request whose endpoint declares `text/event-stream` or, unless it is a page, whose `Accept` asks for it.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -9392,14 +9497,18 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Changed
 
+- Localized pages get generated `hreflang` tags, and `useAlternateLocales()` exposes the paths to a language switcher. If an app renders its own alternate tags, remove them, move their values to `alternates.languages`, or disable generation with `Alternates = false`. Set `Netjes:SiteUrl` or `metadataBase` for absolute URLs. See [Alternate locale URLs](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#alternate-locale-urls).
+- The sitemap and static export include `[lang]` pages using the configured prefix mode. An app can remove `.StaticParams(...)` used solely to list every locale. Keep rows that select specific cultures or provide other route values. See [Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#dynamic-pages-staticparams) and [ADR 0079](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md).
 - The dev sidecar resolves Vite from the app, including when `netjes` is linked into a workspace. The Vite plugin resolves `@tailwindcss/vite` from the app with support for import-only exports. An app that already declares compatible versions can keep its config. In a pnpm workspace, declare both tools in the app's devDependencies if they were only available through hoisting. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#the-dev-server)
 - The viewport tag moved from the document into the route tree, which writes it for every route, with or without metadata. A layout or page that rendered its own `<meta name="viewport">` now makes a second one: move its values to `export const viewport` ([The viewport](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-viewport)).
 - The template's icon is `app/icon.svg` instead of `public/favicon.svg`, and its root layout no longer sets `icons`. Existing apps need do nothing.
 - Under `MapLocaleRedirect`, a `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, such as `/about` beside `app/[lang]/about/page.tsx`, answers a 307 to the visitor's locale (`/nl/about`, query string and base path kept; a client navigation gets a redirect payload) where it answered 404. The redirect at `/` keeps the query string too, and a client navigation to `/` now gets a redirect payload instead of a 307. A browser whose `Accept-Language` names a supported regional culture (`nl-BE`) gets that culture ahead of its language (`nl`), wherever the language is listed. The app's own endpoints, pages outside `[lang]`, posts, paths with a file extension, anything below `/_netjes/` and URLs no localized page answers are left as they were. The answer varies on `Accept-Language`. To find where such a URL goes, Netjes asks routing about the path with the locale in front, so an app's own matcher policy runs for that path too: an error it throws there now reaches the app's error handler for the URL without the locale as well, as it does for the URL with it. An app that wants those URLs to stay 404s drops `MapLocaleRedirect` and maps its own redirect at `/`; any other app has nothing to change. Without `MapLocaleRedirect` nothing changes ([The locale redirect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect)).
 - Missing JavaScript dependencies and builds now report both the npm and pnpm commands in startup errors. Run the command for the app's package manager. Existing apps need no code changes.
+- Streamed responses tell proxies not to buffer them: a streamed document, an NDJSON payload with deferred values and the client-render shell with deferred values send `X-Accel-Buffering: no`, and so does every `text/event-stream` response that passes through `UseNetjes`, which also gets `no-transform` in its `Cache-Control` (`no-cache, no-transform` when it has none). Behind nginx with gzip on, these now arrive part by part, and a response that reaches nginx uncompressed is still compressed (`TypedResults.ServerSentEvents` sends `Content-Encoding: identity`, which nginx leaves uncompressed). An app's own `X-Accel-Buffering` wins: one that relies on nginx buffering a stream sets `X-Accel-Buffering: yes`. An event stream is no longer output-cached, not even under a base policy that caches every GET: a request is left out before its endpoint runs when the endpoint declares `text/event-stream` (`TypedResults.ServerSentEvents` does) or when its `Accept` asks for it, also for a page that only a base policy caches, which is then rendered rather than served from the cache (a page's `CachePage` still applies); a hand-written stream declares its type with `.Produces(200, contentType: "text/event-stream")` ([Streamed responses through proxies](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies), [ADR 0080](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)).
 
 ### Fixed
 
+- Generated locale alternates, sitemap entries and static exports include only translations whose URLs route to the intended page. The sitemap and export check how each URL routes with `Accept: text/html`. To include a translation there, make its URL route to the same page pattern for HTML requests. See [Alternate locale URLs](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#alternate-locale-urls).
 - Docker scaffolds for pnpm workspace apps now install transitive workspace dependencies, preserve the workspace root's `.dockerignore` rules at scaffold time and keep sibling packages' `bin`, `obj` and `dist` inputs available. For an existing workspace scaffold, update the filter to `--filter "{./${APP_DIR}}..."`, scope those three generated exclusions to the app folder and append your root ignore rules to `Dockerfile.dockerignore`. See [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images).
 
 ## [0.0.5] - 2026-11-23
