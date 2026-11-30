@@ -148,6 +148,8 @@ These are not bound from configuration.
 |---|---|---|---|
 | `SupportedCultures` | `string[]` | `["en"]` | The locales, by culture name. The first is the default. A name matches only that culture exactly. |
 | `RouteParameter` | `string` | `lang` | The route parameter that holds the locale: `app/[lang]/...`. |
+| `PrefixDefaultLocale` | `bool` | `true` | Whether the default locale is in the URL (`/en/about`). False puts its pages at the URL without it (`/about`), through the pages' own loaders, actions and authorization, and answers `/en/about` with a permanent redirect to `/about`. A page outside `[lang]` at such a URL stops startup ([The default locale without a prefix](../guides/routing.md#the-default-locale-without-a-prefix)). |
+| `LocaleCookie` | `string?` | `null` | The cookie that holds the visitor's chosen culture, which `MapLocaleRedirect` follows ahead of `Accept-Language` for a URL without a locale. Netjes reads it and never sets it. Null reads none ([The locale redirect](../guides/routing.md#the-locale-redirect)). |
 
 ### SkiaImageOptions
 

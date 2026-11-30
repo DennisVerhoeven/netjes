@@ -4,6 +4,15 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- `NetjesLocalizationOptions.PrefixDefaultLocale = false` puts the default locale's pages at the URL without the locale: `/about` renders `app/[lang]/about/page.tsx` in the default culture, through the page's own `MapPageLoader` loader, `MapPageAction` action, their authorization and every other convention, and `useLocale()`, `params.lang` and `<html lang>` say the default; other cultures keep their prefix (`/nl/about`). `/en/about`, in any case, answers a permanent redirect to `/about` (a client navigation gets a redirect payload). The locale parameter then takes only supported cultures, so `/pricing` beside `app/[lang]/[slug]/page.tsx` is the slug page in the default culture. A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`) stops startup with a `RouteConflictException` that names both files. With `MapLocaleRedirect`, a visitor whose locale is another culture gets a 307 to that culture's URL, the others get the default's page, both varying on `Accept-Language`; `MapLocaleRedirect` maps nothing at `/` in this mode. Prefix-only stays the default, so nothing changes until an app sets it; an app that sets it writes its default-locale links without the locale, since a link with it costs a redirect ([The default locale without a prefix](docs/guides/routing.md#the-default-locale-without-a-prefix), [ADR 0074](docs/decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md)).
+- `NetjesLocalizationOptions.LocaleCookie` names a cookie holding the visitor's chosen culture, which `MapLocaleRedirect` follows ahead of `Accept-Language`, and its answers then vary on `Cookie` too. Netjes only reads it: set it from a language switcher. It is off by default ([A language switcher](docs/guides/routing.md#a-language-switcher)).
+
+### Changed
+
+- Under `MapLocaleRedirect`, a `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, such as `/about` beside `app/[lang]/about/page.tsx`, answers a 307 to the visitor's locale (`/nl/about`, query string and base path kept; a client navigation gets a redirect payload) where it answered 404. The app's own endpoints, pages outside `[lang]`, posts, paths with a file extension, anything below `/_netjes/` and URLs no localized page answers are left as they were. The answer varies on `Accept-Language`. An app that relied on those 404s, or answered such URLs with a middleware of its own before routing, has nothing else to change; one that wants the old behaviour drops `MapLocaleRedirect` and maps `/` itself. Without `MapLocaleRedirect` nothing changes ([The locale redirect](docs/guides/routing.md#the-locale-redirect)).
+
 ## [0.0.5] - 2026-11-23
 
 ### Added

@@ -169,6 +169,10 @@ For the endpoints Netjes maps itself:
 
 - `/_netjes/image` sends `public, max-age=` the image option `CacheDuration` (7 days) and an `ETag` with an image or a 304 ([images](images.md#the-image-endpoint)). Its error answers, such as the 400 for a width it does not allow, send none.
 - `MapSitemap` sends `public, max-age=` its `cacheFor` (an hour by default), and `no-store` on the 404 it answers under a base path that is too long ([metadata](metadata.md#sitemap-and-robots)). `MapRobotsTxt` and `MapLocaleRedirect` ([locales](routing.md#locales)) send none.
+
+### Locales without a prefix
+
+With `PrefixDefaultLocale = false` and `MapLocaleRedirect`, a URL without a locale (`/about`) answers each visitor by their locale: a 307 to another culture's URL, or the default locale's page. Netjes decides that right after routing, inside `UseNetjes()`, so with `UseOutputCache()` after `UseNetjes()`, as everywhere in these guides, a Dutch visitor still gets the 307 after an English visitor's page was stored. The page rules also key the entry for such a URL by the locale negotiated for the request, one of the supported cultures and never the raw `Accept-Language`, and both answers carry `Vary: Accept-Language` (and `Cookie` with `LocaleCookie`) for the caches in front of the app. The entry's path is the visitor's, so `RevalidatePath("/about")` evicts it; `/en/about` only redirects and has no entry of its own ([The default locale without a prefix](routing.md#the-default-locale-without-a-prefix)).
 - Server action answers and `/_netjes/antiforgery` send `no-store` ([above](#what-browsers-keep-by-default)).
 
 ### Keys and the query string
