@@ -136,6 +136,8 @@ export type PagePayload = {
   basePath?: string;
   /** The request culture, with `AddNetjesLocalization`. */
   locale?: string;
+  /** The current page’s alternate locale URLs, relative to the app root. */
+  localeAlternates?: Record<string, string>;
   /**
    * Each mounted page package's URL for this request, by npm name, without the base path: `/help`, `/acme/help`, or `/`
    * for a package mounted at the root. Null when the request has no value for one of the prefix's parameters. Left out
@@ -381,6 +383,14 @@ function pagePayload(json: Json): PagePayload {
   if (json.renderedAt !== undefined && json.renderedAt !== null) payload.renderedAt = number(json.renderedAt, 'renderedAt');
   if (json.basePath !== undefined && json.basePath !== null) payload.basePath = string(json.basePath, 'basePath');
   if (json.locale !== undefined && json.locale !== null) payload.locale = string(json.locale, 'locale');
+  if (json.localeAlternates !== undefined && json.localeAlternates !== null) {
+    payload.localeAlternates = Object.fromEntries(
+      Object.entries(object(json.localeAlternates, 'localeAlternates')).map(([locale, path]) => {
+        const field = `localeAlternates.${locale}`;
+        return [languageTag(locale, field), appPath(path, field)];
+      }),
+    );
+  }
   if (json.mounts !== undefined && json.mounts !== null) payload.mounts = mounts(json.mounts);
   if (json.draftMode !== undefined && json.draftMode !== null) {
     if (typeof json.draftMode !== 'boolean') fail('draftMode must be a boolean');
@@ -395,11 +405,10 @@ export function isDotSegment(segment: string): boolean {
 }
 
 /**
- * A mount's URL as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
- * backslash, whitespace or control character. The mounted components put it in front of their hrefs.
+ * A path relative to the app root as the server writes it: `/`, or `/` and segments, none empty or a dot segment, with no query, fragment,
+ * backslash, whitespace or control character.
  */
-function mountUrl(value: unknown, what: string): string | null {
-  if (value === null) return null;
+function appPath(value: unknown, what: string): string {
   const url = string(value, what);
   if (url === '/') return url;
   const [first, ...segments] = url.split('/');
@@ -410,7 +419,7 @@ function mountUrl(value: unknown, what: string): string | null {
 
 function mounts(value: unknown): Record<string, string | null> {
   const result: Record<string, string | null> = {};
-  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = mountUrl(url, `mounts.${name}`);
+  for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = url === null ? null : appPath(url, `mounts.${name}`);
   return result;
 }
 

@@ -568,6 +568,20 @@ describe('viewport', () => {
   });
 });
 
+describe('locale alternates', () => {
+  const base = { siteUrl: 'https://site.example', basePath: '/nl', localeAlternates: { en: '/en/about', nl: '/nl/about' } };
+
+  it.each([
+    [undefined, undefined, { en: 'https://site.example/nl/en/about', nl: 'https://site.example/nl/nl/about' }],
+    [{ alternates: { canonical: '/about' }, metadataBase: 'https://other.example' }, undefined,
+      { en: 'https://other.example/nl/en/about', nl: 'https://other.example/nl/nl/about' }],
+    [{ alternates: { languages: { fr: '/fr/about' } } }, undefined, { fr: 'https://site.example/nl/fr/about' }],
+    [undefined, { alternates: { languages: {} } }, {}],
+  ])('uses the generated languages only when no metadata source sets them', (page, server, languages) => {
+    expect(resolveMetadata([], page, server, base).alternates?.languages).toEqual(languages);
+  });
+});
+
 describe('metadataBase', () => {
   const urls = {
     alternates: { canonical: '/post', languages: { nl: '/nl/post', en: 'https://acme.test/en/post' } },

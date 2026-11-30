@@ -133,6 +133,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0076 – Build service workers as a classic script](decisions/0076-build-service-workers-as-a-classic-script.md)
 - [0077 – The app supplies Vite and Tailwind](decisions/0077-the-app-supplies-vite-and-tailwind.md)
 - [0078 – Netjes new follows the package manager](decisions/0078-netjes-new-follows-the-package-manager.md)
+- [0079 – Locale alternates, sitemaps and exports follow the prefix mode](decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md)
 
 ## The project
 

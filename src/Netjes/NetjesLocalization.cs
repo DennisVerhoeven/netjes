@@ -30,6 +30,9 @@ namespace Netjes
         /// </summary>
         public bool PrefixDefaultLocale { get; set; } = true;
 
+        /// <summary>Generate alternate-language links for localized pages and the sitemap. True by default.</summary>
+        public bool Alternates { get; set; } = true;
+
         /// <summary>
         /// The name of a cookie that holds the visitor's chosen culture (<c>nl</c>), which the locale redirects of
         /// <c>MapLocaleRedirect</c> follow ahead of <c>Accept-Language</c>. Null (the default) reads no cookie. Netjes
@@ -46,12 +49,16 @@ namespace Netjes
     {
         private volatile bool _redirects;
 
+        public LocaleRouting? Routing { get; set; }
+
         public bool Redirects
         {
             get => _redirects;
             set => _redirects = value;
         }
     }
+
+    internal sealed class LocaleRedirectMetadata;
 }
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -189,7 +196,7 @@ namespace Microsoft.AspNetCore.Builder
                 }
 
                 return http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, location, permanent: false);
-            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance);
+            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance, new LocaleRedirectMetadata());
         }
 
         /// <summary>The conventions of an endpoint that is not mapped: there is none to apply them to.</summary>

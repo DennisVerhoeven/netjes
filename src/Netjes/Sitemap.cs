@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Xml;
 using Microsoft.AspNetCore.Authorization;
@@ -17,6 +16,8 @@ internal sealed class ExcludeFromSitemapMetadata;
 
 /// <summary>On <c>MapSitemap</c> and <c>MapRobotsTxt</c>: the site URL their links start with, which the export checks.</summary>
 internal sealed record SiteUrlMetadata(Uri SiteUrl);
+
+internal sealed record SitemapEntry(string Path, IReadOnlyDictionary<string, string>? Group = null);
 
 /// <summary>
 /// What <c>MapSitemap</c> keeps between requests: the page paths (so <c>StaticParams</c> runs once per lifetime) and the
@@ -41,7 +42,7 @@ internal sealed class SitemapCache(string root, TimeSpan lifetime)
     /// </summary>
     internal static int LengthInXml(string basePath) => basePath.Length + 4 * basePath.Count(c => c == '&');
 
-    private sealed record Snapshot(List<string> Paths, DateTimeOffset At)
+    private sealed record Snapshot(List<SitemapEntry> Entries, DateTimeOffset At)
     {
         public Dictionary<string, byte[]> Xml { get; } = new(StringComparer.Ordinal);
     }
@@ -62,7 +63,7 @@ internal sealed class SitemapCache(string root, TimeSpan lifetime)
     }
 
     /// <summary>The XML for <paramref name="basePath"/>, or null, without building anything, for one too long.</summary>
-    public async Task<byte[]?> GetAsync(string basePath, DateTimeOffset now, Func<Task<List<string>>> buildPaths)
+    public async Task<byte[]?> GetAsync(string basePath, DateTimeOffset now, Func<Task<List<SitemapEntry>>> buildEntries)
     {
         if (LengthInXml(basePath) > MaxBasePathLength)
         {
@@ -77,7 +78,7 @@ internal sealed class SitemapCache(string root, TimeSpan lifetime)
 
         if (snapshot is null)
         {
-            var fresh = new Snapshot(await buildPaths(), now);
+            var fresh = new Snapshot(await buildEntries(), now);
             lock (gate)
             {
                 snapshot = current is { } s && now - s.At < lifetime ? s : current = fresh;
@@ -92,7 +93,7 @@ internal sealed class SitemapCache(string root, TimeSpan lifetime)
             }
         }
 
-        var built = SitemapEndpointRouteBuilderExtensions.Xml(root + basePath, snapshot.Paths);
+        var built = SitemapEndpointRouteBuilderExtensions.Xml(root + basePath, snapshot.Entries);
         lock (gate)
         {
             if (snapshot.Xml.Count < MaxBasePaths)
@@ -107,7 +108,7 @@ internal sealed class SitemapCache(string root, TimeSpan lifetime)
 
 /// <summary>
 /// <c>sitemap.xml</c> and <c>robots.txt</c> from the route table, like Next.js's <c>app/sitemap.ts</c> and
-/// <c>app/robots.ts</c>: every public page, dynamic ones through their <c>.StaticParams(...)</c>.
+/// <c>app/robots.ts</c>: every public page, with supported locales and other route values from <c>.StaticParams(...)</c>.
 /// </summary>
 public static class SitemapEndpointRouteBuilderExtensions
 {
@@ -119,8 +120,9 @@ public static class SitemapEndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// Answers GET and HEAD for <c>/sitemap.xml</c>: pages without parameters, and dynamic pages with
-    /// <c>.StaticParams(...)</c>, as absolute URLs under <paramref name="siteUrl"/> (and <c>UsePathBase</c>'s base path).
+    /// Answers GET and HEAD for <c>/sitemap.xml</c> with absolute page URLs under <paramref name="siteUrl"/> (and
+    /// <c>UsePathBase</c>'s base path). Locale parameters expand over the supported cultures, with alternate-language
+    /// links; other parameters need <c>.StaticParams(...)</c>.
     /// Pages that require authorization (their own, or the fallback policy's unless they are <c>.AllowAnonymous()</c>) or
     /// call <c>.ExcludeFromSitemap()</c> are left out. The result is kept for <paramref name="cacheFor"/> (default an
     /// hour), so <c>StaticParams</c> does not run on every request, and browsers and CDNs may keep it as long. Under a
@@ -142,7 +144,7 @@ public static class SitemapEndpointRouteBuilderExtensions
         return endpoints.MapMethods("/sitemap.xml", [HttpMethods.Get, HttpMethods.Head], async (HttpContext http, IRouteTableProvider routes, EndpointDataSource all, TimeProvider time) =>
             {
                 var basePath = http.Request.PathBase.ToUriComponent();
-                var xml = await cache.GetAsync(basePath, time.GetUtcNow(), () => PublicPathsAsync(http, routes, all));
+                var xml = await cache.GetAsync(basePath, time.GetUtcNow(), () => PublicEntriesAsync(http.RequestServices, routes, all, siteUrl));
                 if (xml is null)
                 {
                     logger.LogDebug(
@@ -184,7 +186,8 @@ public static class SitemapEndpointRouteBuilderExtensions
             $"{method}() without a URL uses NetjesOptions.SiteUrl, and none is set. Set Netjes:SiteUrl in configuration to the site's public URL, " +
             $"such as https://example.com, or pass the URL to {method}.");
 
-    private static async Task<List<string>> PublicPathsAsync(HttpContext http, IRouteTableProvider routes, EndpointDataSource all)
+    private static async Task<List<SitemapEntry>> PublicEntriesAsync(
+        IServiceProvider services, IRouteTableProvider routes, EndpointDataSource all, Uri siteUrl)
     {
         var pages = all.Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.Metadata.GetMetadata<PageEndpointMetadata>()?.Pattern is not null)
@@ -193,18 +196,19 @@ public static class SitemapEndpointRouteBuilderExtensions
             .ToDictionary(g => g.Key, g => g.First());
         // In netjes export, the pages it writes: a static host has no file for a page it leaves out, and it fails on a
         // page that requires authorization.
-        if (http.RequestServices.GetService<ExportPlan>()?.Pages is { } exported)
+        var localization = LocaleRouteValues.Options(services);
+        if (services.GetService<ExportPlan>()?.Pages is { } exported)
         {
-            return [.. exported
-                .Where(page => !pages.TryGetValue(page.Pattern, out var endpoint) || endpoint.Metadata.GetMetadata<ExcludeFromSitemapMetadata>() is null)
-                .Select(page => page.Url)];
+            return SitemapEntries(exported
+                .Where(page => !pages.TryGetValue(page.Pattern, out var endpoint) || endpoint.Metadata.GetMetadata<ExcludeFromSitemapMetadata>() is null),
+                localization, export: true);
         }
 
         // A fallback policy protects every endpoint without authorization metadata of its own.
-        var fallback = http.RequestServices.GetService<IAuthorizationPolicyProvider>() is { } policies
+        var fallback = services.GetService<IAuthorizationPolicyProvider>() is { } policies
             ? await policies.GetFallbackPolicyAsync()
             : null;
-        var urls = new List<string>();
+        var entries = new List<LocaleRouteEntry>();
         foreach (var page in routes.Current.Pages)
         {
             if (!pages.TryGetValue(page.Pattern, out var endpoint)
@@ -215,17 +219,47 @@ public static class SitemapEndpointRouteBuilderExtensions
                 continue;
             }
 
+            var localeValues = new LocaleRouteValues(page, localization);
             if (page.Parameters.Count == 0)
             {
-                urls.Add(page.Pattern);
+                entries.Add(new LocaleRouteEntry(page.Pattern, page.Pattern));
             }
             else if (endpoint.Metadata.GetMetadata<StaticParamsMetadata>() is { } staticParams)
             {
-                urls.AddRange(staticParams.Parameters(http.RequestServices).Select(values => PathFor(page, new RouteValueDictionary(values))));
+                foreach (var values in staticParams.Parameters(services))
+                {
+                    entries.AddRange(localeValues.Expand(new RouteValueDictionary(values), row => LocaleRouteValues.PathFor(page, row, localeValues.HasLocale)));
+                }
+            }
+            else if (!localeValues.NeedsStaticParams)
+            {
+                entries.AddRange(localeValues.Expand([], row => LocaleRouteValues.PathFor(page, row, localeValues.HasLocale)));
             }
         }
 
-        return urls;
+        if (localization is not null)
+        {
+            // The snapshot is shared by every request and lists URLs on siteUrl.
+            var probe = LocaleRouteValues.CreateDocumentProbe(services, siteUrl);
+            entries = await LocaleRouteValues.SelectPathsAsync(entries, probe, localization, export: false);
+        }
+
+        return SitemapEntries(entries, localization, export: false);
+    }
+
+    private static List<SitemapEntry> SitemapEntries(
+        IEnumerable<LocaleRouteEntry> entries, NetjesLocalizationOptions? localization, bool export)
+    {
+        var distinct = entries.DistinctBy(entry => entry.Path, StringComparer.Ordinal).ToList();
+        if (localization is not { Alternates: true })
+        {
+            return [.. distinct.Select(entry => new SitemapEntry(entry.Path))];
+        }
+
+        var groups = distinct.Where(entry => entry.Group.HasValue)
+            .GroupBy(entry => entry.Group!.Value)
+            .ToDictionary(group => group.Key, group => LocaleRouteValues.Alternates(group, localization, export));
+        return [.. distinct.Select(entry => new SitemapEntry(entry.Path, entry.Group is { } group ? groups[group] : null))];
     }
 
     /// <summary>
@@ -261,17 +295,35 @@ public static class SitemapEndpointRouteBuilderExtensions
             .ExcludeFromDescription();
     }
 
-    internal static byte[] Xml(string root, IEnumerable<string> paths)
+    internal static byte[] Xml(string root, IReadOnlyList<SitemapEntry> entries)
     {
         // Through a UTF-8 stream, so the declaration says utf-8 (a StringBuilder would make it utf-16).
         using var output = new MemoryStream();
         using (var writer = XmlWriter.Create(output, new XmlWriterSettings { Indent = true, Encoding = new UTF8Encoding(false) }))
         {
             writer.WriteStartElement("urlset", "http://www.sitemaps.org/schemas/sitemap/0.9");
-            foreach (var path in paths.Distinct(StringComparer.Ordinal))
+            const string xhtml = "http://www.w3.org/1999/xhtml";
+            if (entries.Any(entry => entry.Group is { Count: > 0 }))
+            {
+                writer.WriteAttributeString("xmlns", "xhtml", null, xhtml);
+            }
+
+            foreach (var entry in entries)
             {
                 writer.WriteStartElement("url");
-                writer.WriteElementString("loc", root + (path == "/" ? "/" : path));
+                writer.WriteElementString("loc", root + entry.Path);
+                if (entry.Group is { } group)
+                {
+                    foreach (var (locale, path) in group)
+                    {
+                        writer.WriteStartElement("xhtml", "link", xhtml);
+                        writer.WriteAttributeString("rel", "alternate");
+                        writer.WriteAttributeString("hreflang", locale);
+                        writer.WriteAttributeString("href", root + path);
+                        writer.WriteEndElement();
+                    }
+                }
+
                 writer.WriteEndElement();
             }
 
@@ -279,34 +331,5 @@ public static class SitemapEndpointRouteBuilderExtensions
         }
 
         return output.ToArray();
-    }
-
-    /// <summary>The page's path for a set of route values; catch-all values are arrays of segments.</summary>
-    internal static string PathFor(PageRoute page, RouteValueDictionary values)
-    {
-        var parameters = page.Parameters.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
-        var segments = new List<string>();
-        foreach (var segment in page.Pattern.Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var name = segment.Trim('[', ']').TrimStart('.');
-            if (!segment.StartsWith('[') || !parameters.TryGetValue(name, out var parameter))
-            {
-                segments.Add(segment);
-                continue;
-            }
-
-            values.TryGetValue(parameter.Name, out var value);
-            var parts = value switch
-            {
-                null => [],
-                string text when parameter.Kind != RouteParameterKind.Single => text.Split('/', StringSplitOptions.RemoveEmptyEntries),
-                string text => [text],
-                System.Collections.IEnumerable items => items.Cast<object?>().Select(i => Convert.ToString(i, CultureInfo.InvariantCulture) ?? "").ToArray(),
-                _ => [Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""],
-            };
-            segments.AddRange(parts.Select(Uri.EscapeDataString));
-        }
-
-        return "/" + string.Join('/', segments);
     }
 }

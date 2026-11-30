@@ -90,6 +90,7 @@ public sealed class Netjes.NetjesImageOptions
   public int[] Widths { get; set; }
 public sealed class Netjes.NetjesLocalizationOptions
   public NetjesLocalizationOptions()
+  public bool Alternates { get; set; }
   public string? LocaleCookie { get; set; }
   public bool PrefixDefaultLocale { get; set; }
   public string RouteParameter { get; set; }

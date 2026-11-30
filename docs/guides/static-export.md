@@ -37,6 +37,8 @@ app.MapPageLoader("/docs/[...path]", (string path, DocsStore docs) => /* ... */)
 - Each value becomes a directory name, so it must not be empty, `.` or `..`, or contain `/`, `\`, `:` or a NUL character. The export refuses it otherwise.
 - `MapSitemap` uses the same lists for the dynamic pages in `sitemap.xml` (see [metadata](metadata.md)).
 
+With [locale routing](routing.md#locales), the export fills `[lang]` from `SupportedCultures` and includes each locale URL that routes to the intended page pattern. A page such as `app/[lang]/about/page.tsx` needs no `.StaticParams(...)`. For `app/[lang]/posts/[slug]/page.tsx`, give each row a `slug` to export it in every culture, or give it a `slug` and a `lang` to export it in that culture only.
+
 Every listed page must answer 200. A loader that returns `Page.NotFound()` for a listed value fails the export, naming the URL.
 
 ## What cannot be exported
@@ -49,7 +51,7 @@ app.MapPageLoader("/guestbook", (GuestbookStore store) => /* ... */).ExcludeFrom
 
 Without it, the export stops before it writes anything, naming each problem, when a page:
 
-- is dynamic and has no `.StaticParams(...)`,
+- has route parameters and has no `.StaticParams(...)`. With locale routing enabled, the locale parameter is filled automatically,
 - has a page action (`MapPageAction`), since form posts need a server,
 - requires authorization, through `RequireAuthorization()` on it or a layout loader above it, a policy or requirements (`IAuthorizationRequirementData`) in its metadata, or a fallback policy (unless the page is `.AllowAnonymous()`),
 - would write the same file as another page on some file system: paths that differ only in case, Unicode normalisation or trailing dots and spaces, or a `.StaticParams` value that lands on another page's URL,
@@ -90,8 +92,10 @@ A parameter counts when minimal API binding takes its value from the query strin
 
 An app that maps `MapSitemap` and `MapRobotsTxt` ([metadata](metadata.md#sitemap-and-robots)) gets both files in the export. The export requests them from the app after the pages, as it requests the pages, and writes what the app answers:
 
-- `sitemap.xml` lists the pages the export writes, in the order it writes them: each page without parameters, and each dynamic page for every value of its `.StaticParams(...)`, except the pages marked `.ExcludeFromSitemap()`. `.ExcludeFromSitemap()` on a page package's mount leaves out the package's pages, in the exported sitemap and in the one the app serves. A page marked `.ExcludeFromExport()` has no file on the static host, so the exported sitemap leaves it out, while the sitemap the app serves still lists it.
+- `sitemap.xml` lists the pages the export writes in the order it writes them, including localized pages and those from `.StaticParams(...)`. `.ExcludeFromSitemap()` removes pages from both the exported and served sitemap, including a page package's pages when applied to its mount. `.ExcludeFromExport()` removes a page from the export and its sitemap.
 - `robots.txt` is the file the app serves: its `Disallow` or `Allow` lines and its `Sitemap:` line.
+
+The generated alternate links in exported pages and the sitemap point to locales present in the export. With `PrefixDefaultLocale = false`, the default culture's unprefixed page supplies `x-default` when the export writes it. In prefix mode, the static host has no locale redirect, so the exported pages and sitemap omit `x-default`. For an export hosted under a subdirectory, the public site URL and the app's base path together give the URL prefix.
 
 Both build their URLs from the `siteUrl` that the app passes to `MapSitemap` and `MapRobotsTxt` when it runs in the Production environment, which is the environment the export runs in unless `ASPNETCORE_ENVIRONMENT` says otherwise ([environment variables](../reference/cli.md#environment-variables)). Pass the static host's URL there, for example from configuration, with the app reading `app.Configuration["SiteUrl"]`:
 

@@ -191,7 +191,8 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             var culture = LocaleNegotiation.Negotiate(http, options);
             // Only to the same page in that locale, never to another page or an endpoint of the app's that has that URL.
             if (!string.Equals(culture, _default, StringComparison.Ordinal) && LocationWithLocale(http, culture, path) is { } location
-                && IsSamePage((await RouteAsync(http, WithLocale(culture, path))).Endpoint, endpoint))
+                && (await RouteAsync(http, WithLocale(culture, path))).Endpoint is { } alternate && IsLocalizedPage(alternate)
+                && IsSamePage(alternate, endpoint.Metadata.GetMetadata<PageEndpointMetadata>()!.Pattern!))
             {
                 await Renderer(http).RedirectToAsync(http, location, permanent: false);
                 return;
@@ -216,11 +217,42 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         // And the URL without the prefix is routed back here: routing gives it to no endpoint of the app's own, and the
         // path with the prefix, asked as that request would ask it, to this page.
         return SafeLocation.StaysOnTheSite(location) && !IsLocale(first) && !IsReserved(first)
-            && await RouteAsync(http, rest) is { Failed: false } target && IsLeftOver(target.Endpoint)
-            && await RouteAsync(http, WithLocale(_default, rest)) is { Failed: false } back && IsSamePage(back.Endpoint, page)
+            && await ResolvesWithoutLocaleAsync(http, rest, page.Metadata.GetMetadata<PageEndpointMetadata>()!.Pattern!, allowRootRedirect: false)
             ? location
             : null;
     }
+
+    /// <summary>Whether a query-free GET reaches this page, including locale routing for a bare path.</summary>
+    public async Task<bool> CanUsePagePathAsync(HttpContext http, string path, string pattern, bool bare = false)
+    {
+        if (!SafeLocation.StaysOnTheSite(path))
+        {
+            return false;
+        }
+
+        var (method, query) = (http.Request.Method, http.Request.QueryString);
+        http.Request.Method = HttpMethods.Get;
+        http.Request.QueryString = QueryString.Empty;
+        try
+        {
+            var decoded = PathString.FromUriComponent(path).Value!;
+            return bare
+                ? await ResolvesWithoutLocaleAsync(http, decoded, pattern, allowRootRedirect: options.PrefixDefaultLocale)
+                : await RouteAsync(http, decoded) is { Failed: false } target && IsSamePage(target.Endpoint, pattern);
+        }
+        finally
+        {
+            http.Request.Method = method;
+            http.Request.QueryString = query;
+        }
+    }
+
+    private async Task<bool> ResolvesWithoutLocaleAsync(HttpContext http, string path, string pattern, bool allowRootRedirect) =>
+        await RouteAsync(http, path) is { Failed: false } target
+        && (IsLeftOver(target.Endpoint) || (allowRootRedirect && target.Endpoint?.Metadata.GetMetadata<LocaleRedirectMetadata>() is not null))
+        && await RouteAsync(http, WithLocale(_default, path)) is { Failed: false, Endpoint: { } endpoint }
+        && IsLocalizedPage(endpoint)
+        && IsSamePage(endpoint, pattern);
 
     /// <summary>What routing chose for a path, with the request's method, host and headers.</summary>
     private sealed record Routed(Endpoint? Endpoint, RouteValueDictionary Values, bool Failed);
@@ -290,13 +322,9 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         ex.GetType() is { FullName: "Microsoft.AspNetCore.Routing.Matching.AmbiguousMatchException" } type
         && type.Assembly == typeof(MatcherPolicy).Assembly;
 
-    /// <summary>
-    /// Whether routing gave a path to the page <paramref name="page"/> serves: a localized page's endpoint for the same
-    /// page file, its own or its loader's or action's for the request's method.
-    /// </summary>
-    private bool IsSamePage(Endpoint? endpoint, Endpoint page) =>
-        IsLocalizedPage(endpoint)
-        && string.Equals(endpoint!.Metadata.GetMetadata<PageEndpointMetadata>()?.Pattern, page.Metadata.GetMetadata<PageEndpointMetadata>()?.Pattern, StringComparison.Ordinal);
+    /// <summary>Whether routing chose the page with this pattern, through its file, loader or action endpoint.</summary>
+    private static bool IsSamePage(Endpoint? endpoint, string pattern) =>
+        string.Equals(endpoint?.Metadata.GetMetadata<PageEndpointMetadata>()?.Pattern, pattern, StringComparison.Ordinal);
 
     /// <summary>A localized page's endpoint: a page file's, a loader's or a page action's whose route starts with the locale.</summary>
     private bool IsLocalizedPage(Endpoint? endpoint) =>

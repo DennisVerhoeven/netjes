@@ -105,6 +105,30 @@ describe('parseNavigationPayload', () => {
     expect(() => parseNavigationPayload({ ...page, mounts: ['/help'] })).toThrow(PayloadError);
   });
 
+  it('keeps the localeAlternates map', () => {
+    const localeAlternates = { en: '/', 'nl-BE': '/nl-BE/caf%C3%A9', 'x-default': '/' };
+    expect(parseNavigationPayload({ ...page, localeAlternates })).toEqual({ ...page, localeAlternates });
+  });
+
+  it.each([
+    ['', '/nl/help'],
+    ['nl_NL', '/nl/help'],
+    ['nl" onmouseover="x', '/nl/help'],
+    ['nl', '//evil.example'],
+    ['nl', '/\\evil.example'],
+    ['nl', 'https://evil.example'],
+    ['nl', '/nl/help?view=all'],
+    ['nl', '/nl/help#section'],
+    ['nl', '/nl/../help'],
+    ['nl', '/nl/%2e%2E/help'],
+    ['nl', '/nl/%2E/help'],
+    ['nl', '/nl/.%2e/help'],
+    ['nl', '/nl/%2E./help'],
+    ['x-default', 42],
+  ])('rejects the localeAlternates entry %j with path %j', (locale, path) => {
+    expect(() => parseNavigationPayload({ ...page, localeAlternates: { [locale]: path } })).toThrow(PayloadError);
+  });
+
   it('accepts built-in special pages without a page module', () => {
     expect(parseNavigationPayload({ ...page, route: null, page: null, status: 404 }).kind).toBe('page');
   });
