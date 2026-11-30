@@ -1163,4 +1163,42 @@ public class RouteDiagnosticsTests
         "slugs" => (string slugs, int page) => Props(slugs + page),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
+
+    [Fact]
+    public async Task MetadataFile_InANestedAppFolder_IsWarnedAndIgnored()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/blog/page.tsx", "app/blog/icon.png", "app/(site)/manifest.webmanifest", "app/blog/not-an-icon.png"]);
+
+        var warnings = Warnings(app);
+        var nested = await app.GetDocumentAsync("/blog/icon.png");
+        await app.GetDocumentAsync("/blog");
+
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains(warnings, w => w.StartsWith("app/(site)/manifest.webmanifest is named like a metadata file", StringComparison.Ordinal));
+        var warning = Assert.Single(warnings, w => w.Contains("app/blog/icon.png", StringComparison.Ordinal));
+        Assert.Contains("only at the root of app/", warning);
+        Assert.Contains("app/icon.png", warning); // where it would work
+        Assert.Equal(HttpStatusCode.NotFound, nested.StatusCode);
+        Assert.Null(app.Renderer.LastPayload["document"]!["head"]);
+    }
+
+    [Fact]
+    public async Task MetadataFile_InAPagePackage_IsWarnedAndIgnored()
+    {
+        var warnings = await PackageWarningsAsync(["app/page.tsx"], ["page.tsx", "icon.svg", "guides/apple-icon.png"]);
+
+        Assert.Equal(2, warnings.Count);
+        Assert.All(warnings, w => Assert.Contains($"'{TestPagePackage.Name}'", w));
+        Assert.Contains(warnings, w => w.Contains($"{TestPagePackage.Name}/app/icon.svg", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains($"{TestPagePackage.Name}/app/guides/apple-icon.png", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task MetadataFile_AtTheAppRoot_IsNotWarned()
+    {
+        var warnings = await WarningsAsync(["app/page.tsx", "app/icon.png", "app/favicon.ico"]);
+
+        Assert.Empty(warnings);
+    }
 }
