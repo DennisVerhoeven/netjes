@@ -48,7 +48,7 @@ The worker does not call `skipWaiting()` or `clients.claim()`: add them to your 
 
 - page loads (navigations);
 - the client router's payload requests (those that carry `X-Netjes-Data`);
-- the built assets under `/assets/`.
+- the files Vite builds under `/assets/`: directly in that folder, named with their content hash (`index-BxK3_9aQ.js`), and asked for without a query. Other files there, such as one the app put in `public/assets/`, go to the browser.
 
 It returns `false`, and never answers, for anything else: other methods, other origins, paths outside the base path, JSON endpoints and other `fetch` calls of the app, and event streams (`Accept: text/event-stream`). Your own rules, or the browser, handle those.
 
@@ -63,23 +63,25 @@ Only a network that fails counts: a server that answers, with a 500 or a gateway
 
 Built assets are answered from the worker's cache first and the network second.
 
+When the browser's storage fails (a full disk, storage the browser turned off), the worker passes the network's answer on and stores nothing.
+
 ## What it stores
 
 - **Documents and payloads apart.** The browser's Cache API keeps one entry per URL, whatever `Vary` says, and a page's document and its payload share one URL. The worker keeps them in caches of their own, `<prefix>:documents` and `<prefix>:payloads`, each keyed by the URL without its fragment, so neither replaces the other, and a document whose query happens to look like a payload's stays a document. Netjes's opted-in endpoints always send complete payloads (no layout skipped as already on screen), so a stored payload works after any page.
 - **Per registration.** The default prefix holds the registration's scope, so two apps under different base paths of one origin never share or clear each other's caches.
 - **What the copy says.** The worker drops `X-Netjes-Now` (the server's clock when it answered) and adds `X-Netjes-Stored-At`, the time it stored the copy in Unix milliseconds. Without `X-Netjes-Now`, the client router takes a stored payload's timestamps as they are, so its queries count as old and refetch once the network is back. A stored document the worker serves carries `Server-Timing: netjes-stored`, which the client entry reads on a full page load for the same purpose. Pages are not told that they show a stored copy.
 - **Streamed payloads complete.** A payload with deferred values (`Page.Defer`) is stored once its last line arrived.
-- **The assets of stored documents.** Storing a document also stores the stylesheets, module preloads and scripts it lists under `/assets/`. After each store, and when a new worker activates, the worker drops the assets no stored document and not the fallback lists. A stored document therefore keeps its build's assets after a deploy, until it is stored again.
+- **The assets of stored documents.** Storing a document also stores the built stylesheets, module preloads and scripts it lists under `/assets/`, each only when it answers a 200 without a redirect. After each store, and when a new worker activates, the worker drops the assets no stored document and not the fallback lists. A stored document therefore keeps its build's assets after a deploy, until it is stored again.
 - **Nothing else.** No response without `X-Netjes-Offline: 1`, none without a scope or under the scope `unknown`, none but a 200, and none that came by a redirect.
 
 ## Whose pages they are
 
 Stored pages can hold personal data, so they belong to the visitor they were stored for:
 
-- **The scope.** The worker keeps the current scope and a generation counter in `<prefix>:state`, a cache like the others, so a restarted worker still knows them. Each stored copy keeps the scope it was stored under, and is shown only under that scope.
-- **A new scope drops everything.** When a page response carries a scope other than the current one (a sign-in, a sign-out, another account, or `unknown`), the worker counts the generation up, records the new scope, and deletes every stored document and payload before it does anything else. The fallback page and the assets stay.
+- **The scope.** The worker keeps the current scope and a generation in `<prefix>:state`, a cache like the others, so a restarted worker still knows them. Each stored copy keeps the scope it was stored under, and is shown only under that scope.
+- **A new scope drops everything.** When a page response carries a scope other than the current one (a sign-in, a sign-out, another account, or `unknown`), the worker writes a new generation, records the new scope, and deletes every stored document and payload before it does anything else. The fallback page and the assets stay.
 - **A late answer is not stored.** Every request the worker handles remembers the generation it began in. An answer that arrives after the generation moved, because a response with another scope came first or the pages were cleared, goes to the page but is never stored and never changes the scope. A page of account A that was still on its way when the visitor signed out cannot bring A's pages back.
-- **Several workers and the page.** Before each write the worker reads the state again, so a clear by another instance of the worker, or by the page itself, holds.
+- **Several workers and the page.** Where the browser has Web Locks, the worker changes the state under a lock named like the state cache (`<prefix>:state`), which code in the page that changes the state takes too. Without them, the worker reads the state again before each write, and every change writes a generation no one wrote before (a random number, not a count), so a writer that acted on an old read cannot bring back a generation an earlier request began in. A clear by another instance of the worker, or by the page itself, holds either way.
 
 What the worker cannot see is a sign-out that no page response follows through it: a `fetch` to a sign-out endpoint that answers 204, or a form post whose redirect the browser follows on its own. On a device people share, clear the stored pages and wait for the worker to confirm, then sign out, while online: the client's `clearOffline()` resolves only once nothing is stored.
 
@@ -89,8 +91,8 @@ The page talks to the worker through messages, which the client's `keepOffline()
 
 | Message | What the worker does | Answer on `event.ports[0]` |
 |---|---|---|
-| `{ type: 'netjes:keep', urls: string[] }` | `keep(urls)`: fetches and stores the document, the payload and the assets of each page, one request after the other, under the generation current when it began. It fails when a page was not marked, the network failed or the scope changed meanwhile. | `{ type: 'netjes:done', generation }` once everything is stored, else `{ type: 'netjes:failed' }` |
-| `{ type: 'netjes:clear' }` | `clear()`: counts the generation up and deletes every stored document and payload (not the fallback). | `{ type: 'netjes:done', generation }` once they are deleted |
+| `{ type: 'netjes:keep', urls: string[] }` | `keep(urls)`: fetches and stores the document, the payload and the assets of each page, one request after the other, under the generation current when it began. Its first response may set the scope, when the worker had not seen this visitor yet; after that, any change of scope or a clear fails it, and a page whose response changed the scope is not stored. It also fails when a page was not marked, the network failed or a built asset could not be stored. | `{ type: 'netjes:done', generation }` once everything is stored, else `{ type: 'netjes:failed' }` |
+| `{ type: 'netjes:clear' }` | `clear()`: writes a new generation and deletes every stored document and payload (not the fallback). | `{ type: 'netjes:done', generation }` once they are deleted |
 
 `message(event)` returns `false` for any other message, so the worker's own messages can share the handler. `keep()` and `clear()` can also be called from the worker's own code.
 
@@ -119,7 +121,7 @@ The page talks to the worker through messages, which the client's `keepOffline()
 - Keep documents and payloads in separate caches, or under separate keys: one URL has both.
 - Drop `X-Netjes-Now` from a stored payload, and mark a stored document you serve in a way pages do not read (`Server-Timing: netjes-stored` is what the client entry looks for).
 - Persist the current scope. When a response carries another, delete every stored page before anything else, and never serve a copy under a scope other than its own.
-- Record a generation when a request begins, count it up on every change of scope and every clear, and store nothing whose request began in an older generation.
+- Record a generation when a request begins, write a new one, never used before, on every change of scope and every clear, and store nothing whose request began in another generation.
 - Never answer requests you did not mean to take: event streams, the app's JSON endpoints and other origins go to the network untouched.
 - Keep the fallback apart from the visitor's pages, fetched without cookies.
 

@@ -831,10 +831,10 @@ Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offlin
 
 - `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
 - `activate` drops stored pages of another visitor and the assets no stored page lists.
-- `handle` answers page loads, the client router's payload requests and the built assets under `/assets/`, same-origin `GET`s below the base path, and returns `true`: network first, then the stored copy, then the fallback for a page load, then a network error. It stores what the server marked with `X-Netjes-Offline: 1`, documents and payloads apart, under the visitor's `X-Netjes-Offline-Scope`, and drops every stored page when that scope changes. Anything else, event streams included, it leaves alone and returns `false`.
+- `handle` answers page loads, the client router's payload requests and the files Vite builds under `/assets/` (named with their content hash, without a query), same-origin `GET`s below the base path, and returns `true`: network first, then the stored copy, then the fallback for a page load, then a network error. It stores what the server marked with `X-Netjes-Offline: 1`, documents and payloads apart, under the visitor's `X-Netjes-Offline-Scope`, and drops every stored page when that scope changes. Anything else, event streams included, it leaves alone and returns `false`.
 - `message` handles `{ type: 'netjes:keep', urls }` and `{ type: 'netjes:clear' }`, the messages the client sends, and answers on `event.ports[0]` with `{ type: 'netjes:done', generation }` once the work is done or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
-- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root, and resolves with the generation it stored them under. It rejects when a page was not marked, the network failed or the visitor changed meanwhile.
-- `clear()` deletes every stored page, not the fallback, and resolves with the new generation.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root, and resolves with the generation it stored them under. It rejects when a page was not marked, the network failed, a built asset could not be stored or, after its first response, the visitor changed or the pages were cleared.
+- `clear()` deletes every stored page, not the fallback, and resolves with the new generation, a number no writer used before.
 
 ## `netjes/vite`
 

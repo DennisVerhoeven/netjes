@@ -100,7 +100,7 @@ self.addEventListener('message', (e) => offline.message(e));
 - The worker stores only what the server marked with `X-Netjes-Offline: 1` (the page endpoints opted in with `.AvailableOffline()`), documents and payloads in separate caches, per registration, and serves a stored copy when the network fails or is slower than `networkTimeout` (3000 ms). A page load it has no copy of gets the `fallback` page, a payload a network error, so the router keeps the page on screen.
 - Stored pages belong to the visitor in `X-Netjes-Offline-Scope`: a new scope (sign-in, sign-out, another account, `unknown`) deletes every stored page, and an answer whose request began before that is never stored. A sign-out the worker does not see (a `fetch` that answers 204) needs `await clearOffline()` first, online.
 - The fallback page is fetched without cookies and survives every change of visitor: it must show nothing personal.
-- It takes only same-origin `GET`s below the base path: page loads, payload requests and `/assets/*`. JSON endpoints, event streams and other origins are left to the app's own rules.
+- It takes only same-origin `GET`s below the base path: page loads, payload requests and the hashed files Vite builds under `/assets/`. JSON endpoints, event streams and other origins are left to the app's own rules.
 - `keep(urls)` and `clear()` (the client's `netjes:keep` and `netjes:clear` messages) store pages ahead and drop them, and answer on the message's port once done.
 
 ## Static export
