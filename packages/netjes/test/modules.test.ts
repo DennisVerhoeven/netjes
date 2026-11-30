@@ -80,4 +80,18 @@ describe('createModuleLoader', () => {
 
     expect(await loader.loadRoute({ page: null, segments: [] })).toEqual({ page: null, segments: [] });
   });
+
+  it("reads a layout's and a page's viewport export, from real modules, beside no metadata", async () => {
+    const loader = createModuleLoader({
+      '/app/layout.tsx': () => import('./fixtures/viewport/layout.tsx'),
+      '/app/page.tsx': () => import('./fixtures/viewport/page.tsx'),
+    });
+
+    const route = await loader.loadRoute({ page: 'app/page.tsx', segments: [{ id: 'app', layout: 'app/layout.tsx' }] });
+
+    expect(route.segments[0]?.viewport).toEqual({ themeColor: '#123456', initialScale: 1, userScalable: false });
+    expect(route.segments[0]?.metadata).toBeUndefined();
+    expect(route.pageViewport).toEqual({ viewportFit: 'cover' });
+    expect(loader.viewportOf('app/layout.tsx')).toEqual(route.segments[0]?.viewport);
+  });
 });

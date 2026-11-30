@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { QueryShell } from 'virtual:netjes/query';
 import { Document } from './document.tsx';
 import { ImageConfigProvider } from './image.tsx';
+import { HeadContext } from './metadata.tsx';
 import { documentLang } from './lang.ts';
 import { NonceProvider } from './nonce.tsx';
 import { PublicConfigProvider } from './public-config.tsx';
@@ -24,18 +25,27 @@ function RootProviders({ info, children }: { info: DocumentInfo; children: React
 
 /** The same tree on the server and in the browser, so hydration matches. */
 export function Root({ payload, modules, loader, dataJson }: RootProps) {
+  const info = payload.document;
+  const head = {
+    siteUrl: info.siteUrl,
+    basePath: payload.basePath ?? '',
+    manifestFile: Boolean(info.head?.manifest),
+    iconFiles: (info.head?.icons.length ?? 0) > 0,
+  };
   return (
-    <Document info={payload.document} lang={documentLang(payload, payload.document.lang)} dataJson={dataJson}>
-      <RootProviders info={payload.document}>
-        <RouterProvider
-          initial={payload}
-          initialModules={modules}
-          loader={loader}
-          errorPage={payload.document.errorPage}
-          documentLang={payload.document.lang}
-          shell={QueryShell}
-        />
-      </RootProviders>
+    <Document info={info} lang={documentLang(payload, info.lang)} dataJson={dataJson}>
+      <HeadContext value={head}>
+        <RootProviders info={payload.document}>
+          <RouterProvider
+            initial={payload}
+            initialModules={modules}
+            loader={loader}
+            errorPage={payload.document.errorPage}
+            documentLang={payload.document.lang}
+            shell={QueryShell}
+          />
+        </RootProviders>
+      </HeadContext>
     </Document>
   );
 }

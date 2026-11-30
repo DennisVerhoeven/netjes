@@ -1,7 +1,7 @@
 // The Next.js Metadata API: `export const metadata` from pages and layouts, plus metadata sent by the C# loader
 // (`.WithMetadata(...)`, the counterpart of generateMetadata). React 19 hoists the tags into <head>.
 
-import { Fragment } from 'react';
+import { Fragment, createContext } from 'react';
 
 /**
  * A title, a layout's `template` (`'%s · Site'`) and `default`, or an `absolute` title that skips templates. A
@@ -38,15 +38,68 @@ export type Metadata = {
   };
   twitter?: { card?: 'summary' | 'summary_large_image' | 'app' | 'player'; site?: string; creator?: string; title?: string; description?: string; images?: MetadataImages };
   icons?: { icon?: string; apple?: string };
+  /** Prefer `viewport.themeColor` (`export const viewport`), which wins over this one. */
   themeColor?: string;
+  /**
+   * The base the relative URLs of `alternates`, `openGraph.url` and the Open Graph and Twitter images resolve against,
+   * under the app's base path. Default: the server's `NetjesOptions.SiteUrl`; `null` leaves the URLs as they are.
+   */
+  metadataBase?: string | URL | null;
+  /** A web app manifest's URL, linked with `<link rel="manifest">`. A `manifest.webmanifest` or `manifest.json` file at the root of `app/` wins. */
+  manifest?: string;
+  /** How the page behaves added to an iPhone's or iPad's home screen. */
+  appleWebApp?: {
+    /** Writes `<meta name="mobile-web-app-capable" content="yes">`: opened from the home screen, the page has no browser UI. */
+    capable?: boolean;
+    title?: string;
+    statusBarStyle?: 'default' | 'black' | 'black-translucent';
+    /** A startup screen's image, or one per screen size, each a URL or `{ url, media }`. */
+    startupImage?: string | (string | { url: string; media?: string })[];
+  };
   other?: Record<string, string>;
 };
+
+/** A theme color, for the color schemes or screens its `media` query matches. */
+export type ThemeColorDescriptor = { color: string; media?: string };
+
+/**
+ * The type of `export const viewport` in layouts and pages: the `<meta name="viewport">`, `theme-color` and
+ * `color-scheme` tags, merged from the layouts down to the page (later fields win). Every document has exactly one
+ * viewport tag; without any of these it is `width=device-width, initial-scale=1`.
+ */
+export type Viewport = {
+  width?: string | number;
+  height?: string | number;
+  initialScale?: number;
+  minimumScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  viewportFit?: 'auto' | 'cover' | 'contain';
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content';
+  /** One color, or one per color scheme: `[{ color: '#fff', media: '(prefers-color-scheme: light)' }, …]`. Wins over `metadata.themeColor`. */
+  themeColor?: string | ThemeColorDescriptor | ThemeColorDescriptor[];
+  colorScheme?: string;
+};
+
+/** What the document tells the head about the app: the metadata base, the base path and its metadata files. */
+export type HeadInfo = {
+  /** The server's `NetjesOptions.SiteUrl`, the default metadata base. */
+  siteUrl?: string | undefined;
+  basePath: string;
+  /** The app has a manifest file, which the document links: `metadata.manifest` is left out. */
+  manifestFile: boolean;
+  /** The app has icon files, which the document links. */
+  iconFiles: boolean;
+};
+
+/** Provided by the document's root; a tree without one (a component test) has no metadata base and no files. */
+export const HeadContext = createContext<HeadInfo>({ basePath: '', manifestFile: false, iconFiles: false });
 
 type OpenGraph = NonNullable<Metadata['openGraph']>;
 type Twitter = NonNullable<Metadata['twitter']>;
 
 /** The merged result: one title string, the images as a list, everything else merged field by field (later wins). */
-export type ResolvedMetadata = Omit<Metadata, 'title' | 'openGraph' | 'twitter'> & {
+export type ResolvedMetadata = Omit<Metadata, 'title' | 'openGraph' | 'twitter' | 'metadataBase'> & {
   title?: string;
   openGraph?: Omit<OpenGraph, 'images'> & { images?: ResolvedImage[] };
   twitter?: Omit<Twitter, 'images'> & { images?: ResolvedImage[] };
@@ -86,13 +139,21 @@ function withImages<T extends { images?: MetadataImages }>(group: T): Omit<T, 'i
  * title and never through its own; on a layout it is the title when nothing below sets one. `title.absolute` skips
  * templates.
  */
-export function resolveMetadata(layouts: readonly (Metadata | undefined)[], page: Metadata | undefined, server?: Metadata): ResolvedMetadata {
+export function resolveMetadata(
+  layouts: readonly (Metadata | undefined)[],
+  page: Metadata | undefined,
+  server?: Metadata,
+  base: { siteUrl?: string | undefined; basePath?: string | undefined } = {},
+): ResolvedMetadata {
   let resolved: ResolvedMetadata = {};
   let template: string | undefined;
+  let metadataBase: string | URL | null | undefined = base.siteUrl;
   for (const metadata of [...layouts, page, server]) {
     if (!metadata) continue;
-    const { title, openGraph, twitter, alternates, icons, other, ...rest } = metadata;
+    const { title, openGraph, twitter, alternates, icons, other, metadataBase: ownBase, appleWebApp, ...rest } = metadata;
     resolved = { ...resolved, ...rest };
+    if (ownBase !== undefined) metadataBase = ownBase;
+    if (appleWebApp) resolved.appleWebApp = { ...resolved.appleWebApp, ...appleWebApp };
     if (title !== undefined) {
       // The template from above applies to every title but an absolute one, a default included. This title's own
       // template is stored after its title is written, so it applies only to the titles below.
@@ -106,7 +167,108 @@ export function resolveMetadata(layouts: readonly (Metadata | undefined)[], page
     if (icons) resolved.icons = { ...resolved.icons, ...icons };
     if (other) resolved.other = { ...resolved.other, ...other };
   }
-  return fillTwitter(resolved);
+  return fillTwitter(withAbsoluteUrls(resolved, metadataBase ?? null, base.basePath ?? ''));
+}
+
+/** Warnings given in this process (development only): each once. */
+const warned = new Set<string>();
+
+export function warnOnce(key: string, message: string) {
+  if (process.env.NODE_ENV === 'production' || warned.has(key)) return;
+  warned.add(key);
+  console.warn(message);
+}
+
+/** A URL with a scheme (`https:`, `data:`) or a protocol-relative one (`//cdn`): never resolved. */
+const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+
+/**
+ * The listed URLs made absolute against `base` (ADR 0073): a root-relative path under the base path, unless it starts
+ * with it already, as `<Link>` does; another relative one against the base path's folder. Without a base they stay as
+ * given, and a relative image, which a link preview cannot load, is warned about once in development.
+ */
+function withAbsoluteUrls(resolved: ResolvedMetadata, base: string | URL | null, basePath: string): ResolvedMetadata {
+  const root = base === null ? null : String(base).replace(/\/+$/, '');
+  const absolute = (url: string): string => {
+    if (root === null || url === '' || ABSOLUTE.test(url)) return url;
+    if (!url.startsWith('/')) return new URL(url, `${root}${basePath}/`).href;
+    const under = basePath && (url === basePath || url.startsWith(`${basePath}/`) || url.startsWith(`${basePath}?`) || url.startsWith(`${basePath}#`));
+    return `${root}${under ? '' : basePath}${url}`;
+  };
+  const images = (list: ResolvedImage[] | undefined) => {
+    if (root === null && list?.some((image) => !ABSOLUTE.test(image.url))) {
+      warnOnce(
+        'relative-image',
+        'netjes: a page has a relative og:image or twitter:image, and no metadata base to resolve it against, so link previews cannot load it. ' +
+          'Set Netjes:SiteUrl on the server (NetjesOptions.SiteUrl), or metadataBase in the metadata.',
+      );
+    }
+    return list?.map((image) => ({ ...image, url: absolute(image.url) }));
+  };
+  const result: ResolvedMetadata = { ...resolved };
+  if (resolved.alternates) {
+    const { canonical, languages } = resolved.alternates;
+    result.alternates = {
+      ...resolved.alternates,
+      ...(canonical !== undefined ? { canonical: absolute(canonical) } : {}),
+      ...(languages ? { languages: Object.fromEntries(Object.entries(languages).map(([lang, href]) => [lang, absolute(href)])) } : {}),
+    };
+  }
+  if (resolved.openGraph) {
+    const ogImages = images(resolved.openGraph.images);
+    result.openGraph = {
+      ...resolved.openGraph,
+      ...(resolved.openGraph.url !== undefined ? { url: absolute(resolved.openGraph.url) } : {}),
+      ...(ogImages ? { images: ogImages } : {}),
+    };
+  }
+  if (resolved.twitter?.images) result.twitter = { ...resolved.twitter, images: images(resolved.twitter.images)! };
+  return result;
+}
+
+/** The merged viewport: the layouts' and the page's, later fields winning, over `width=device-width, initial-scale=1`. */
+export function resolveViewport(layouts: readonly (Viewport | undefined)[], page: Viewport | undefined): Viewport {
+  let resolved: Viewport = { width: 'device-width', initialScale: 1 };
+  for (const viewport of [...layouts, page]) if (viewport) resolved = { ...resolved, ...viewport };
+  return resolved;
+}
+
+/** The `content` of the viewport tag, as Next.js writes it. */
+export function viewportContent(viewport: Viewport): string {
+  const parts: [string, string | number | boolean | undefined][] = [
+    ['width', viewport.width],
+    ['height', viewport.height],
+    ['initial-scale', viewport.initialScale],
+    ['minimum-scale', viewport.minimumScale],
+    ['maximum-scale', viewport.maximumScale],
+    ['user-scalable', viewport.userScalable === undefined ? undefined : viewport.userScalable ? 'yes' : 'no'],
+    ['viewport-fit', viewport.viewportFit],
+    ['interactive-widget', viewport.interactiveWidget],
+  ];
+  return parts.filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => `${key}=${String(value)}`).join(', ');
+}
+
+function themeColors(color: Viewport['themeColor']): ThemeColorDescriptor[] {
+  if (color === undefined || color === '') return [];
+  return (Array.isArray(color) ? color : [typeof color === 'string' ? { color } : color]).filter((entry) => !!entry?.color);
+}
+
+/**
+ * Every tag a route puts in the head besides the document's own: the one viewport tag, the theme colors (the
+ * viewport's, or else the metadata's) and the color scheme, then the metadata's tags when it has any.
+ */
+export function HeadTags({ viewport, metadata, head }: { viewport: Viewport; metadata?: ResolvedMetadata | undefined; head: HeadInfo }) {
+  const colors = themeColors(viewport.themeColor ?? metadata?.themeColor);
+  return (
+    <>
+      <meta name="viewport" content={viewportContent(viewport)} />
+      {colors.map((entry, index) => (
+        <meta key={`${index}:${entry.color}`} name="theme-color" content={entry.color} {...(entry.media ? { media: entry.media } : {})} />
+      ))}
+      {viewport.colorScheme && <meta name="color-scheme" content={viewport.colorScheme} />}
+      {metadata && <MetadataTags metadata={metadata} manifestFile={head.manifestFile} />}
+    </>
+  );
 }
 
 /**
@@ -139,14 +301,21 @@ function robotsContent(robots: Metadata['robots']): string | undefined {
   return `${robots.index === false ? 'noindex' : 'index'}, ${robots.follow === false ? 'nofollow' : 'follow'}`;
 }
 
-/** The tags for resolved metadata; rendered anywhere, React puts them in <head>. */
-export function MetadataTags({ metadata }: { metadata: ResolvedMetadata }) {
+/**
+ * The tags for resolved metadata; rendered anywhere, React puts them in <head>. The theme color is written with the
+ * viewport (`HeadTags`), and `metadata.manifest` is left out when the app has a manifest file, which the document links.
+ */
+export function MetadataTags({ metadata, manifestFile = false }: { metadata: ResolvedMetadata; manifestFile?: boolean }) {
   const og = metadata.openGraph;
   const twitter = metadata.twitter;
   const robots = robotsContent(metadata.robots);
   // As in Next.js, an empty Open Graph title or description counts as not set, and an empty tag is not written.
   const ogTitle = og ? og.title || metadata.title : undefined;
   const ogDescription = og ? og.description || metadata.description : undefined;
+  const apple = metadata.appleWebApp;
+  const startupImages = (apple?.startupImage === undefined ? [] : Array.isArray(apple.startupImage) ? apple.startupImage : [apple.startupImage])
+    .map((image) => (typeof image === 'string' ? { url: image } : image))
+    .filter((image): image is { url: string; media?: string } => !!image?.url);
   return (
     <>
       {metadata.title !== undefined && <title>{metadata.title}</title>}
@@ -154,13 +323,19 @@ export function MetadataTags({ metadata }: { metadata: ResolvedMetadata }) {
       {metadata.keywords && <meta name="keywords" content={metadata.keywords.join(', ')} />}
       {metadata.authors?.map((author) => <meta key={author.name} name="author" content={author.name} />)}
       {robots && <meta name="robots" content={robots} />}
-      {metadata.themeColor && <meta name="theme-color" content={metadata.themeColor} />}
       {metadata.alternates?.canonical && <link rel="canonical" href={metadata.alternates.canonical} />}
       {Object.entries(metadata.alternates?.languages ?? {}).map(([lang, href]) => (
         <link key={lang} rel="alternate" hrefLang={lang} href={href} />
       ))}
       {metadata.icons?.icon && <link rel="icon" href={metadata.icons.icon} />}
       {metadata.icons?.apple && <link rel="apple-touch-icon" href={metadata.icons.apple} />}
+      {metadata.manifest && !manifestFile && <link rel="manifest" href={metadata.manifest} />}
+      {apple?.capable && <meta name="mobile-web-app-capable" content="yes" />}
+      {apple?.title && <meta name="apple-mobile-web-app-title" content={apple.title} />}
+      {apple?.statusBarStyle && <meta name="apple-mobile-web-app-status-bar-style" content={apple.statusBarStyle} />}
+      {startupImages.map((image, index) => (
+        <link key={`${index}:${image.url}`} rel="apple-touch-startup-image" href={image.url} {...(image.media ? { media: image.media } : {})} />
+      ))}
       {ogTitle && <meta property="og:title" content={ogTitle} />}
       {ogDescription && <meta property="og:description" content={ogDescription} />}
       {og?.url && <meta property="og:url" content={og.url} />}

@@ -64,4 +64,4 @@ export {
   useSharedProps,
 } from './router.tsx';
 export type { StandardSchemaV1 } from './schema.ts';
-export type { Metadata, MetadataImage, MetadataTitle } from './metadata.tsx';
+export type { Metadata, MetadataImage, MetadataTitle, ThemeColorDescriptor, Viewport } from './metadata.tsx';

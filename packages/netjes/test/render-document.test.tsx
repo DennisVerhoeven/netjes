@@ -247,6 +247,29 @@ describe('renderDocument', () => {
     expect(payloadOf(html).segments).toEqual([{ id: 'app', layout: 'app/layout.tsx', depth: 0 }]);
   });
 
+  it.each([
+    ['app/page.tsx', {}],
+    ['app/not-found.tsx', { url: '/missing' }],
+    ['app/error.tsx', {}],
+    ['app/global-error.tsx', {}],
+  ] as const)('ends %s with exactly one viewport tag, in the head', async (file, options) => {
+    const withGlobalError = { ...modules, '/app/global-error.tsx': page(() => <h1>Everything failed</h1>) };
+
+    const html = await render(file, { modules: withGlobalError, ...options });
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
+    expect(html.indexOf('name="viewport"')).toBeLessThan(html.indexOf('</head>'));
+  });
+
+  it("writes the layout's viewport, and nothing else, for a route without metadata", async () => {
+    const viewportLayout = { ...modules, '/app/layout.tsx': async () => ({ default: RootLayout, viewport: { themeColor: '#111111', maximumScale: 1 } }) };
+
+    const html = await render('app/page.tsx', { modules: viewportLayout });
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>']);
+    expect(html).toContain('<meta name="theme-color" content="#111111"/>');
+  });
+
   it('puts the nonce on every script', async () => {
     const html = await render('app/comments/page.tsx', { props: { thread: { comments: Promise.resolve(['First']) } }, nonce: 'n0nce' });
 

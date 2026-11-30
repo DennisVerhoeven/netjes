@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { type Metadata, resolveMetadata } from '../src/metadata.tsx';
+import { describe, expect, it, vi } from 'vitest';
+import { type HeadInfo, HeadContext, type Metadata, MetadataTags, type Viewport, resolveMetadata, resolveViewport, viewportContent } from '../src/metadata.tsx';
 import { createModuleLoader } from '../src/modules.ts';
 import type { PagePayload } from '../src/payload.ts';
 import { RouterProvider } from '../src/router.tsx';
@@ -398,5 +398,248 @@ describe('metadata exports and tags', () => {
       '<meta property="og:image" content="https://acme.test/a.png"/>',
       '<meta name="twitter:image" content="https://acme.test/t.png"/>',
     ]);
+  });
+});
+
+describe('viewport', () => {
+  it('defaults to the device width at scale 1, and merges the layouts and the page, later fields winning', () => {
+    expect(viewportContent(resolveViewport([], undefined))).toBe('width=device-width, initial-scale=1');
+    expect(
+      viewportContent(resolveViewport([{ initialScale: 2, maximumScale: 3 }, { userScalable: false }], { maximumScale: 5, viewportFit: 'cover' })),
+    ).toBe('width=device-width, initial-scale=2, maximum-scale=5, user-scalable=no, viewport-fit=cover');
+    expect(viewportContent({ width: 400, height: 'device-height', minimumScale: 0.5, userScalable: true, interactiveWidget: 'resizes-content' })).toBe(
+      'width=400, height=device-height, minimum-scale=0.5, user-scalable=yes, interactive-widget=resizes-content',
+    );
+  });
+
+  /** A route's HTML, rendered by the router, with a layout and a page module of the given exports. */
+  async function htmlFor(
+    layout: Record<string, unknown>,
+    page: Record<string, unknown> = {},
+    options: { head?: HeadInfo; metadata?: Metadata } = {},
+  ): Promise<string> {
+    const modules = {
+      '/app/layout.tsx': async () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, ...layout }),
+      '/app/page.tsx': async () => ({ default: () => <h1>Home</h1>, ...page }),
+    };
+    const initial: PagePayload = {
+      kind: 'page',
+      route: '/',
+      page: 'app/page.tsx',
+      segments: [{ id: 'app', layout: 'app/layout.tsx' }],
+      props: {},
+      params: {},
+      shared: null,
+      status: 200,
+      url: '/',
+      version: 'v1',
+      ...(options.metadata ? { metadata: options.metadata } : {}),
+    };
+    const loader = createModuleLoader(modules);
+    const router = <RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} />;
+    return renderToString(options.head ? <HeadContext value={options.head}>{router}</HeadContext> : router);
+  }
+
+  it("writes one viewport tag for a route whose files export no metadata, with the layout's viewport", async () => {
+    const html = await htmlFor({ viewport: { initialScale: 1.5, themeColor: '#0a0a0a', colorScheme: 'dark light' } satisfies Viewport });
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1.5"/>']);
+    expect(html).toContain('<meta name="theme-color" content="#0a0a0a"/>');
+    expect(html).toContain('<meta name="color-scheme" content="dark light"/>');
+    expect(html).not.toContain('<title>');
+  });
+
+  it('writes the default viewport for a route without a viewport or metadata', async () => {
+    const html = await htmlFor({});
+
+    expect(html.match(/<meta name="viewport"[^>]*>/g)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
+  });
+
+  it("lets the page's viewport win over the layout's, and writes a theme-color tag per entry, with its media", async () => {
+    const html = await htmlFor(
+      { viewport: { maximumScale: 1, themeColor: 'red' } satisfies Viewport },
+      {
+        viewport: {
+          themeColor: [
+            { color: '#fff', media: '(prefers-color-scheme: light)' },
+            { color: '#000', media: '(prefers-color-scheme: dark)' },
+          ],
+        } satisfies Viewport,
+      },
+    );
+
+    expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>');
+    expect(html.match(/<meta name="theme-color"[^>]*>/g)).toEqual([
+      '<meta name="theme-color" content="#fff" media="(prefers-color-scheme: light)"/>',
+      '<meta name="theme-color" content="#000" media="(prefers-color-scheme: dark)"/>',
+    ]);
+  });
+
+  it("lets viewport.themeColor win over metadata.themeColor, which still works on its own", async () => {
+    const both = await htmlFor({ metadata: { themeColor: 'blue' } satisfies Metadata, viewport: { themeColor: 'green' } satisfies Viewport });
+    const metadataOnly = await htmlFor({ metadata: { themeColor: 'blue' } satisfies Metadata });
+
+    expect(both.match(/<meta name="theme-color"[^>]*>/g)).toEqual(['<meta name="theme-color" content="green"/>']);
+    expect(metadataOnly.match(/<meta name="theme-color"[^>]*>/g)).toEqual(['<meta name="theme-color" content="blue"/>']);
+  });
+
+  it('writes appleWebApp and manifest tags', async () => {
+    const html = await htmlFor({
+      metadata: {
+        manifest: '/app.webmanifest',
+        appleWebApp: {
+          capable: true,
+          title: 'Recipes',
+          statusBarStyle: 'black-translucent',
+          startupImage: ['/startup.png', { url: '/startup-768.png', media: '(device-width: 768px)' }],
+        },
+      } satisfies Metadata,
+    });
+
+    expect(html).toContain('<link rel="manifest" href="/app.webmanifest"/>');
+    expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"/>');
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Recipes"/>');
+    expect(html).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>');
+    expect(html).toContain('<link rel="apple-touch-startup-image" href="/startup.png"/>');
+    expect(html).toContain('<link rel="apple-touch-startup-image" href="/startup-768.png" media="(device-width: 768px)"/>');
+  });
+
+  it('writes a startup image given as one string', async () => {
+    const html = await htmlFor({ metadata: { appleWebApp: { startupImage: '/startup.png' } } satisfies Metadata });
+
+    expect(html).toContain('<link rel="apple-touch-startup-image" href="/startup.png"/>');
+    expect(html).not.toContain('mobile-web-app-capable');
+  });
+
+  it("leaves metadata.manifest out when the app has a manifest file, which the document links", async () => {
+    const html = await htmlFor({ metadata: { manifest: '/app.webmanifest' } satisfies Metadata }, {}, { head: { basePath: '', manifestFile: true, iconFiles: false } });
+
+    expect(html).not.toContain('rel="manifest"');
+  });
+
+  it('warns once in development when a layout sets metadata.icons and the app has icon files', async () => {
+    // Fresh modules, so no warning from an earlier test has been given already.
+    vi.resetModules();
+    const fresh = { metadata: await import('../src/metadata.tsx'), modules: await import('../src/modules.ts'), router: await import('../src/router.tsx') };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const render = async (layout: Record<string, unknown>) => {
+        const loader = fresh.modules.createModuleLoader({
+          '/app/layout.tsx': async () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, ...layout }),
+          '/app/page.tsx': async () => ({ default: () => <h1>Home</h1> }),
+        });
+        const initial: PagePayload = {
+          kind: 'page', route: '/', page: 'app/page.tsx', segments: [{ id: 'app', layout: 'app/layout.tsx' }],
+          props: {}, params: {}, shared: null, status: 200, url: '/', version: 'v1',
+        };
+        return renderToString(
+          <fresh.metadata.HeadContext value={{ basePath: '', manifestFile: false, iconFiles: true }}>
+            <fresh.router.RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} />
+          </fresh.metadata.HeadContext>,
+        );
+      };
+      const html = await render({ metadata: { icons: { icon: '/own.png' } } satisfies Metadata });
+      await render({ metadata: { icons: { icon: '/own.png' } } satisfies Metadata });
+      await render({});
+
+      expect(html).toContain('<link rel="icon" href="/own.png"/>');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('metadata.icons');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('metadataBase', () => {
+  const urls = {
+    alternates: { canonical: '/post', languages: { nl: '/nl/post', en: 'https://acme.test/en/post' } },
+    openGraph: { url: 'post', images: ['/og.png', { url: 'https://cdn.test/og.png' }] },
+    twitter: { images: [{ url: '/tw.png', alt: 'Card' }] },
+  } satisfies Metadata;
+
+  it('resolves the relative URLs against the site URL and the base path, and leaves absolute ones', () => {
+    const resolved = resolveMetadata([], urls, undefined, { siteUrl: 'https://acme.test', basePath: '/docs' });
+
+    expect(resolved.alternates).toEqual({ canonical: 'https://acme.test/docs/post', languages: { nl: 'https://acme.test/docs/nl/post', en: 'https://acme.test/en/post' } });
+    expect(resolved.openGraph?.url).toBe('https://acme.test/docs/post');
+    expect(resolved.openGraph?.images?.map((image) => image.url)).toEqual(['https://acme.test/docs/og.png', 'https://cdn.test/og.png']);
+    expect(resolved.twitter?.images).toEqual([{ url: 'https://acme.test/docs/tw.png', alt: 'Card' }]);
+  });
+
+  it('does not add the base path twice to a path that starts with it', () => {
+    const resolved = resolveMetadata([], { alternates: { canonical: '/docs/post' } }, undefined, { siteUrl: 'https://acme.test/', basePath: '/docs' });
+
+    expect(resolved.alternates?.canonical).toBe('https://acme.test/docs/post');
+  });
+
+  it('resolves without a base path too', () => {
+    const resolved = resolveMetadata([], urls, undefined, { siteUrl: 'https://acme.test/' });
+
+    expect(resolved.alternates?.canonical).toBe('https://acme.test/post');
+    expect(resolved.openGraph?.images?.[0]?.url).toBe('https://acme.test/og.png');
+  });
+
+  it("takes a layout's or page's metadataBase over the site URL, a string or a URL, and null turns resolution off", () => {
+    expect(resolveMetadata([{ metadataBase: 'https://other.test' }], urls, undefined, { siteUrl: 'https://acme.test' }).alternates?.canonical).toBe('https://other.test/post');
+    expect(resolveMetadata([{ metadataBase: new URL('https://other.test/') }], urls, undefined, { siteUrl: 'https://acme.test' }).alternates?.canonical).toBe(
+      'https://other.test/post',
+    );
+    expect(resolveMetadata([{ metadataBase: 'https://other.test' }], { ...urls, metadataBase: null }, undefined, { siteUrl: 'https://acme.test' }).alternates?.canonical).toBe('/post');
+  });
+
+  it('leaves the URLs as they are without a base, and does not write metadataBase as a tag', () => {
+    const resolved = resolveMetadata([], urls);
+
+    expect(resolved.alternates?.canonical).toBe('/post');
+    expect(resolved.openGraph?.images?.[0]?.url).toBe('/og.png');
+    expect(renderToString(<MetadataTags metadata={resolveMetadata([{ metadataBase: 'https://acme.test' }], { title: 'x' })} />)).not.toContain('acme');
+  });
+
+  it('warns once in development about a relative image without a base', async () => {
+    vi.resetModules();
+    const fresh = await import('../src/metadata.tsx');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fresh.resolveMetadata([], { openGraph: { images: 'https://acme.test/abs.png' } });
+      fresh.resolveMetadata([], { openGraph: { images: '/og-a.png' } }, undefined, { siteUrl: 'https://acme.test' });
+      expect(warn).not.toHaveBeenCalled();
+      fresh.resolveMetadata([], { openGraph: { images: '/og-a.png' } });
+      fresh.resolveMetadata([], { twitter: { images: '/tw-a.png' } });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('SiteUrl');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('resolves through the router with the site URL and base path the document gives', async () => {
+    const modules = {
+      '/app/page.tsx': async () => ({ default: () => <h1>Home</h1>, metadata: { alternates: { canonical: '/' }, openGraph: { images: '/og.png' } } satisfies Metadata }),
+    };
+    const initial: PagePayload = {
+      kind: 'page',
+      route: '/',
+      page: 'app/page.tsx',
+      segments: [],
+      props: {},
+      params: {},
+      shared: null,
+      status: 200,
+      url: '/docs/',
+      version: 'v1',
+      basePath: '/docs',
+    };
+    const loader = createModuleLoader(modules);
+
+    const html = renderToString(
+      <HeadContext value={{ siteUrl: 'https://acme.test', basePath: '/docs', manifestFile: false, iconFiles: false }}>
+        <RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} />
+      </HeadContext>,
+    );
+
+    expect(html).toContain('<link rel="canonical" href="https://acme.test/docs/"/>');
+    expect(html).toContain('<meta property="og:image" content="https://acme.test/docs/og.png"/>');
   });
 });
