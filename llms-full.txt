@@ -234,24 +234,26 @@ Next:
 
 The folder name gives the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` picks another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, since the two halves speak one protocol. [The netjes command](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md#netjes-new) lists the options.
 
+For pnpm, run `pnpm dlx netjes new my-app`, then `cd my-app` and `pnpm dev`. For a standalone pnpm app, add `--compose` when scaffolding to get the Compose files and run `docker compose up`. See [pnpm images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images) for Docker.
+
 ## What is in it
 
 ```text
 my-app/
   app/
-    layout.tsx               the root layout: a skip link, the header, the navigation, the title template and the favicon
+    layout.tsx               the root layout: a skip link, the header, the navigation and the title template
     page.tsx                 /, with props from a C# loader
     about/page.tsx           /about, a page without a loader
     not-found.tsx            unknown URLs, and Page.NotFound() from a loader
     error.tsx                errors below the root layout
     document.test.ts         a test of the home page's whole document, rendered with renderDocument
+    icon.svg                 the app's icon, served at /icon.svg and linked from every page: the Netjes mark until you put your own there
   components/                Greeting.tsx and HelloForm.tsx, each with a *.test.tsx next to it
   Features/Home/HomePage.cs  the home page's loader and the home.greet server action
   Program.cs                 services and the request pipeline
   SiteProps.cs               the shared props every page and layout gets
   generated/netjes.ts        zod schemas, typed actions, routes and endpoint URLs, generated from the C# types
   styles/global.css          Tailwind CSS, imported by app/layout.tsx
-  public/favicon.svg         the favicon, the Netjes mark until you put your own there
   tests/MyApp.Tests/         the C# tests: AppFactory.cs runs the app in memory, HomePageTests.cs tests the home page
   e2e/home.spec.ts           Playwright tests of the home page, with and without JavaScript; playwright.config.ts runs them
   MyApp.csproj, package.json, vite.config.ts
@@ -688,7 +690,7 @@ Outside Development the template sends HSTS on https responses, and redirects ht
 
 ## Run it in Docker
 
-The template's `Dockerfile` has a development target and a production target, and three Compose files use them:
+An npm app and a standalone pnpm app created with `--compose` have a `Dockerfile` with development and production targets and three Compose files:
 
 ```bash
 docker compose up                                                     # development: dotnet watch and Vite, http://localhost:8080
@@ -699,7 +701,7 @@ Both publish the app on port 8080 of the host. To use another port, set `APP_POR
 
 Development bind-mounts the source, so edits reload as they do outside Docker, and binds the app's port (`APP_PORT`, 8080 unless set) and Vite's (`VITE_PORT`, 5173 unless set) to localhost only, keeping the Data Protection keys on a volume. The production image builds the client in one stage and publishes the app in another, then runs it on the ASP.NET Core runtime image with a Node binary next to it, as a non-root user, under tini, a small init: it passes the signal of `docker stop` on to the app, and makes a crash end the container ([deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#a-crash-in-a-container)). The production Compose file makes the filesystem read-only, drops capabilities, limits CPU and memory, restarts the container, checks `/healthz`, and keeps ASP.NET Core's Data Protection keys, which sign antiforgery tokens, in a named volume. ASP.NET Core logs a warning that those keys are not encrypted at rest; configure one of its `ProtectKeysWith...` options to encrypt them.
 
-The image restores `Netjes` from NuGet and `netjes` from npm, so it needs the `package-lock.json` that `npm install` wrote. [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
+The image restores `Netjes` from NuGet and fetches `netjes` from the npm registry. Keep the lockfile your package manager wrote, `package-lock.json` for npm or `pnpm-lock.yaml` for pnpm. [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md) covers configuration, health checks, telemetry, proxies and running several instances.
 
 ## Add Netjes to an existing app
 
@@ -805,8 +807,9 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `route.ts` | A minimal API endpoint (`app.MapGet`, `app.MapPost`). A `route.ts` file in `app/` stops the app in development and fails the production build, saying so. `MapGet` answers `GET` only, where a route handler's `GET` also answers `HEAD`: map both with `MapMethods(pattern, [HttpMethods.Get, HttpMethods.Head], handler)` ([HEAD requests](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#head-requests)). An endpoint whose URLs a catch-all page matches too, such as `/docs/{**path:regex(\.md$)}` next to `app/docs/[...path]/page.tsx`, needs `.WithOrder(-1)` ([Endpoints next to pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#endpoints-next-to-pages)) |
 | `middleware.ts` | ASP.NET Core middleware, in `Program.cs` |
 | `public/` | `public/` |
-| `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) |
-| `icon.png`, `opengraph-image.tsx`, `manifest.json` | Not yet: set icons and Open Graph images through the Metadata API |
+| `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, or without a URL under `Netjes:SiteUrl`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) |
+| `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files at the root of `app/`: served at the site root and linked from every page: the `icon` and `apple-icon` files with a content hash, their type and the sizes read from the file, `favicon.ico` and the manifest at their plain URLs. Only at the root, not in nested folders ([Icons and the manifest](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest)) |
+| `opengraph-image.tsx`, `twitter-image`, `manifest.ts` | Not yet: set Open Graph images through the Metadata API, and write `manifest.webmanifest` as a file |
 | `instrumentation.ts` | OpenTelemetry in `Program.cs`, with the `Netjes` ActivitySource and Meter. [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md) |
 
 ### Data
@@ -860,6 +863,8 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 |---|---|
 | `export const metadata` | The same, on pages and layouts: title templates, description, Open Graph, Twitter, robots, canonical. Twitter tags that are not set fill in from Open Graph and the page's title and description, as in Next.js |
 | `generateMetadata` | `.WithMetadata(new PageMetadata { Title = post.Title })` on the loader's result, merged over the files' metadata |
+| `export const viewport` | The same, on pages and layouts, merged down the layouts to the page; every document has exactly one viewport tag ([The viewport](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-viewport)). No `generateViewport` |
+| `metadataBase` | The same in `metadata`, or `Netjes:SiteUrl` on the server for every page, under the base path ([The metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)) |
 | `<html lang>` in the root layout | `NetjesOptions.Lang`, or `PageMetadata.Lang` from a page's or a layout's loader, which a client navigation keeps up to date ([The `lang` attribute](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-lang-attribute)) |
 | `next/head` | `metadata`, or React 19's own `<title>` and `<meta>` |
 | `next/script` | `<Script strategy="afterInteractive">`, `lazyOnload` or `beforeInteractive`. A `beforeInteractive` script can stand in any component the server renders in the shell, not only the root layout: inline code runs where it stands, before what follows it is painted, and external scripts run in order once the shell is parsed, before the page's code and hydration ([code that runs before the first paint](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#code-that-runs-before-the-first-paint)) |
@@ -1566,7 +1571,7 @@ builder.Services.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]);
 // ...
 app.UseNetjes();
 app.UseNetjesLocalization(); // after UseNetjes: it reads the [lang] route value
-app.MapLocaleRedirect();     // "/" redirects to the browser's best locale, /nl for nl-BE
+app.MapLocaleRedirect();     // "/" and "/about" redirect to the visitor's locale, /nl and /nl/about for nl-BE
 ```
 
 ```tsx
@@ -1580,6 +1585,66 @@ const locale = useLocale(); // 'nl' at /nl/about; null without AddNetjesLocaliza
 - A supported locale in another case (`/EN/about`) reaches loaders and `params.lang` as configured (`en`).
 - Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, so an output-cached page cannot serve one visitor's language to everyone. Parent-culture fallback is off: list `nl-BE` as well as `nl` if both should match a request culture provider you add yourself. `MapLocaleRedirect` still sends an `nl-BE` browser to `/nl`.
 - `NetjesLocalizationOptions.RouteParameter` names another parameter than `lang`.
+
+### The locale redirect
+
+`MapLocaleRedirect` sends a visitor to their locale where the URL names none. The visitor's locale is the culture in the cookie `LocaleCookie` names, when you set one and it holds a supported culture's name (in any case; nothing else in it counts), then the best supported match for the browser's `Accept-Language` (a supported `nl-BE` for `nl-BE`, else `nl`), then the default. It answers:
+
+- `/`, with a 307 to `/nl`, query string kept;
+- every other `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, with a 307 there: `/about?tab=team` goes to `/nl/about?tab=team`, under the base path too. A client navigation gets a redirect payload, which the router follows.
+
+It leaves alone the app's own endpoints (`/api/...`), pages outside `[lang]`, posts and other methods, a path with a file extension, anything below `/_netjes/`, a URL no localized page answers, its route constraints included (it keeps its 404: `/docs` beside `app/[lang]/docs/[...rest]/page.tsx`, whose catch-all needs a segment) and a URL that names a locale, supported or not (`/NL/about` renders in `nl`, `/xx/about` stays a 404). Its answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. A location that could lead off the site, from a path such as `//evil.example`, is never sent. Without `MapLocaleRedirect`, a URL without a locale is a 404 as before.
+
+### The default locale without a prefix
+
+By default every locale is in the URL, the default one too (`/en/about`). `PrefixDefaultLocale = false` puts the default locale's pages at the URL without it:
+
+```csharp
+builder.Services.AddNetjesLocalization(o =>
+{
+    o.SupportedCultures = ["en", "nl"];
+    o.PrefixDefaultLocale = false; // /about is English, /nl/about Dutch
+});
+```
+
+- `/about` renders `app/[lang]/about/page.tsx` in the default culture: `useLocale()`, `params.lang`, the loaders and `<html lang>` say `en`. It runs the page's own endpoints, so its `MapPageLoader` loader, its `MapPageAction` action, their authorization and every other convention (`CachePage`, `MapPages()`'s, a layout loader's) apply as at `/en/about`. `usePathname()`, the payload's URL, `Request.Path` in a loader or an action and the URL a sign-in redirect comes back to say `/about`.
+- `/en/about` and `/EN/about`, as a visitor sends them, answer a permanent redirect to `/about` (a client navigation gets a redirect payload), so each page has one URL. The prefix stays where the URL without it would lead elsewhere: `/en/nl`, the default locale's page for the slug `nl`, is not redirected to `/nl`, the Dutch home, `/en/api/ping` is not redirected to an endpoint of the app's at `/api/ping`, and `/en/_netjes/...`, in any case, is not redirected below Netjes's own `/_netjes/`. Write the default locale's links without the locale, since a link with it costs a redirect, except to those pages, which keep it (`/en/nl`): the URL without it is another page. The generated file lists each localized page's URL without the locale too, so `route('/about')` builds it and `isHref('/about')` takes it.
+- The locale parameter takes only supported cultures: with `app/[lang]/page.tsx` and `app/[lang]/[slug]/page.tsx`, `/` is the default home, `/nl` the Dutch home, `/pricing` the slug page in the default culture and `/nl/pricing` the slug page in Dutch.
+- A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`, `app/page.tsx` beside `app/[lang]/page.tsx`, or a page package's page mounted below `/[lang]`) stops startup with a `RouteConflictException`, naming both files.
+- A page package mounted below the locale (`/[lang]/help`) is at `/help` for the default locale; its links go below that.
+- With `MapLocaleRedirect`, a `GET` or `HEAD` without a locale from a visitor whose locale is another culture gets a 307 to that culture's URL (`/about` to `/nl/about`) where routing gives that URL to the same page; any other visitor, a crawler without `Accept-Language` included, gets the default locale's page, and so does that visitor where that culture's URL is another page's or an endpoint of the app's (`app.MapGet("/nl/reports", ...)` beside `app/[lang]/reports/page.tsx`). Both answers vary on `Accept-Language` (and `Cookie`). `MapLocaleRedirect` maps nothing at `/` in this mode, since `/` is the default home, so it ties with no `app/page.tsx`. Without `MapLocaleRedirect`, `/about` always renders the default locale, and its answer does not vary on `Accept-Language` or `Cookie`.
+
+### A language switcher
+
+To let a visitor choose, link to the other locale's URL and remember the choice in the cookie `LocaleCookie` names, so the redirect follows it next time:
+
+```csharp
+builder.Services.AddNetjesLocalization(o =>
+{
+    o.SupportedCultures = ["en", "nl"];
+    o.LocaleCookie = "locale";
+});
+```
+
+```tsx
+'use client';
+import { Link, useLocale } from 'netjes';
+
+export function LanguageSwitcher({ path }: { path: string }) {
+  const current = useLocale();
+  return ['en', 'nl'].filter((locale) => locale !== current).map((locale) => (
+    <Link
+      key={locale}
+      href={`/${locale}${path}`}
+      onClick={() => { document.cookie = `locale=${locale}; path=/; max-age=31536000; samesite=lax`; }}
+    >
+      {locale.toUpperCase()}
+    </Link>
+  ));
+}
+```
+
+Netjes only reads the cookie; set it however suits the app, from a server action too. It matters only for URLs without a locale: a URL that names one always wins.
 
 [Redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md) shows how to send translated strings to the client through shared props.
 
@@ -3451,6 +3516,14 @@ Some responses always get `no-store` in place of the page's own header: draft pa
 
 Static files are ASP.NET Core's: in production, the content-hashed files Vite writes under `/assets` are sent with `Cache-Control: public, max-age=31536000, immutable`, and the other files in `public/` with no `Cache-Control`.
 
+## No-store and a service worker's cache
+
+`no-store` speaks to HTTP caches: the browser's own cache and the proxies and CDNs in between. A service worker's cache (the Cache API) ignores it, and tells a page's document and payload apart by `Vary` only against the headers of the request each was stored with, which a worker that stores by URL does not keep. So a page marked [`AvailableOffline()`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#availableoffline) keeps its own `Cache-Control` (`no-store, private` by default, which HTTP caches do not keep; a `public` one the app sets, under `CachePage` say, still lets them), while the app's service worker may store it: the server tells the worker what it may store and whose it is, and the worker keeps documents and payloads apart itself.
+
+- **What may be stored.** A 200 page response of such an endpoint, read with `GET` or `HEAD`, document or client payload, carries `X-Netjes-Offline: 1`. A draft, the page a failed form post renders, a page action's response, the client-rendered fallback, an error or not-found page and a redirect do not.
+- **Complete payloads.** Such a page ignores `X-Netjes-Segments` and sends every layout's props, so a stored payload works after any page, not only after one that holds the same layouts. Under `CachePage` it is stored once, whatever layouts the client says it holds.
+- **Whose it is.** While any endpoint is `AvailableOffline()`, every page the renderer writes (a page, a not-found or error page, a document or a payload) carries `X-Netjes-Offline-Scope`: `anon` for a visitor who is not signed in, a value of the user's own for one who is (a hash, so the identifier is never in the header in clear, but not a secret: whoever knows the application's name and can guess an identifier can compute it), and `unknown` when the server cannot tell the user apart, which also leaves out `X-Netjes-Offline`. The worker drops every stored page when a page arrives for another scope, so after a sign-out or an account switch that a page follows, a stored page never shows to the next visitor. A sign-out no page follows (a `fetch` that answers 204, a redirect to another site) is not seen by the worker: the app signs out, then awaits `clearOffline()`. The scope is set as the response starts, from the request's user, so a page from the output cache carries the current visitor's, not the one it was rendered for. Redirects, static files and other endpoints carry no scope, and a page answered before authentication ran (by the output cache placed ahead of `UseAuthentication()`, say) carries neither header. `Cache-Control` stays the page's own, a `public` one included: a CDN or proxy that keeps such a page would replay one visitor's scope to others, so it drops `X-Netjes-Offline-Scope`, or the app leaves that page out of `AvailableOffline()`. The scope is the request's user: an app that tells visitors apart some other way (its own cookie, no `ClaimsPrincipal`) must not mark those pages `AvailableOffline()`, since they would all be stored as `anon`.
+
 ## Output-cached pages
 
 `CachePage` caches a page on ASP.NET Core output caching, like incremental static regeneration in Next.js: the page is rendered at most once per `duration` and served from the cache in between.
@@ -3606,6 +3679,10 @@ For the endpoints Netjes maps itself:
 
 - `/_netjes/image` sends `public, max-age=` the image option `CacheDuration` (7 days) and an `ETag` with an image or a 304 ([images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#the-image-endpoint)). Its error answers, such as the 400 for a width it does not allow, send none.
 - `MapSitemap` sends `public, max-age=` its `cacheFor` (an hour by default), and `no-store` on the 404 it answers under a base path that is too long ([metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#sitemap-and-robots)). `MapRobotsTxt` and `MapLocaleRedirect` ([locales](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales)) send none.
+
+### Locales without a prefix
+
+With `PrefixDefaultLocale = false` and `MapLocaleRedirect`, a URL without a locale (`/about`) answers each visitor by their locale: a 307 to another culture's URL, or the default locale's page. Netjes decides that right after routing, inside `UseNetjes()`, so with `UseOutputCache()` after `UseNetjes()`, as everywhere in these guides, a Dutch visitor still gets the 307 after an English visitor's page was stored. The page rules also key the entry for such a URL by the locale negotiated for the request, one of the supported cultures and never the raw `Accept-Language`, and both answers carry `Vary: Accept-Language` (and `Cookie` with `LocaleCookie`) for the caches in front of the app. The entry's path is the visitor's, so `RevalidatePath("/about")` evicts it; `/en/about` only redirects and has no entry of its own ([The default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix)).
 - Server action answers and `/_netjes/antiforgery` send `no-store` ([above](#what-browsers-keep-by-default)).
 
 ### Keys and the query string
@@ -3713,6 +3790,179 @@ Where Netjes sends `no-store` whatever the page set (draft pages and draft redir
 ## Images
 
 The `<Image>` endpoint (`/_netjes/image`) is output-cached whenever the app uses output caching, for signed-in visitors too, and sends long-lived `Cache-Control` and an `ETag`. See [images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
+
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md -->
+
+# Offline pages
+
+This guide is for app developers who want a few pages to open without a network: an installed app's start page, or a page someone keeps open where the connection drops, such as a manual in a workshop or a checklist on a site visit. Netjes stays a server-rendered framework: the server still loads and renders every page, and a service worker keeps copies of the pages the server lets it keep, which it shows when the network is gone. It covers what the server marks, the worker from `netjes/service-worker`, what it stores and for whom, keeping pages ahead and clearing them after a sign-out, the fallback page, what it promises and what it leaves to you, and the rules for a worker you write yourself. The design is recorded in ADR 0075.
+
+## How it fits together
+
+- **The server marks what may be stored.** A page endpoint you opt in with `.AvailableOffline()` answers its 200s, documents and client payloads alike, with `X-Netjes-Offline: 1`. Drafts, failed form posts, error and not-found pages and redirects never carry it. While at least one endpoint is opted in, every page the server renders (a page, a not-found or an error page, as a document or a payload) also carries `X-Netjes-Offline-Scope`, for the user the request ended with: `anon` for a signed-out visitor, a value of its own for each signed-in one (derived from the user's identifier, never the identifier itself), and `unknown` when the server cannot tell the user apart unambiguously. Three exceptions: a page `unknown` is never marked `X-Netjes-Offline: 1`; in an app that registers authentication, a page rendered before authentication ran (one Netjes answers before the app's authentication middleware) carries neither header; and redirects and other responses never carry the scope.
+- **Your service worker stores and serves.** `offlinePages()` from `netjes/service-worker` takes the worker's events, stores what the server marked and shows the stored copy when the network fails.
+- **Your pages can keep and clear.** The page can ask the worker to store pages ahead of time, and delete every stored page itself after a sign-out.
+
+Opting a page in never changes its `Cache-Control`. Netjes's own pages go out `no-store, private`, so browsers and proxies keep nothing; a page the app gives its own policy (a `CachePage` page, say) keeps that policy, and what browsers and proxies keep of it follows the app's rules, scope header included ([What it leaves to you](#what-it-leaves-to-you)). The worker's cache is its own and ignores that header.
+
+## The worker
+
+```ts
+// sw.ts
+import { offlinePages } from 'netjes/service-worker';
+
+declare const self: ServiceWorkerGlobalScope;
+
+const offline = offlinePages({ fallback: '/offline', networkTimeout: 3000, basePath: '' });
+
+self.addEventListener('install', (e) => offline.install(e));
+self.addEventListener('activate', (e) => offline.activate(e));
+self.addEventListener('fetch', (e) => {
+  if (offline.handle(e)) return;
+  // The app's own rules for everything else.
+});
+self.addEventListener('message', (e) => offline.message(e));
+```
+
+Type-check it with the `WebWorker` library (`"lib": ["ES2023", "WebWorker"]` in the config that covers `sw.ts`). The module has no dependencies and no framework code, so it adds a few kilobytes to the worker.
+
+The options:
+
+| Option | Default | What it does |
+|---|---|---|
+| `fallback` | none | A page to show for a page load that has no stored copy while the network is down, written from the app's root like a link (`/offline`). |
+| `networkTimeout` | `3000` | Milliseconds to wait for the network before the stored copy is shown, when there is one. `0` waits as long as the network takes. |
+| `basePath` | `''` | The app's base path, as `netjes({ basePath })` sets it. The worker takes only requests below it, and puts it in front of the paths you give it. |
+
+The cache names are fixed ([What it stores](#what-it-stores)), so the client's `clearOffline()` finds them with nothing to pass. Register the worker at the base path's scope, as `registerServiceWorker()` does.
+
+The worker does not call `skipWaiting()` or `clients.claim()`: add them to your own handlers if a new worker should take over open pages at once.
+
+### What it takes
+
+`handle(event)` answers, and returns `true` for, same-origin `GET` requests below the base path that are:
+
+- page loads (navigations);
+- the client router's payload requests (those that carry `X-Netjes-Data`);
+- files under `/assets/` named as Vite names the files it builds: directly in that folder, with a content hash (`index-BxK3_9aQ.js`), and asked for without a query. The worker goes by the name alone and cannot tell where a file came from: a file the app put in `public/assets/` under such a name counts as built too. Other files there go to the browser.
+
+It returns `false`, and never answers, for anything else: other methods, other origins, paths outside the base path, JSON endpoints and other `fetch` calls of the app, and event streams (`Accept: text/event-stream`). Your own rules, or the browser, handle those.
+
+### How it answers
+
+1. **The network first.** The answer goes to the page as it streams in. When the server marked it, the worker stores a copy (below).
+2. **The stored copy** when the network fails, or when it takes longer than `networkTimeout` and a copy is there. A slow answer that arrives after that is still stored for next time. Without a stored copy the worker keeps waiting for the network.
+3. **The fallback page**, for a page load the worker has no copy of.
+4. **A network error** otherwise, for a payload it has no copy of above all, so the client router keeps the page on screen and reports the failed navigation as it does without a worker.
+
+Only a network that fails counts: a server that answers, with a 500 or a gateway's 502, is passed on as it answered.
+
+Built assets are answered from the worker's cache first and the network second, always without cookies (`credentials: 'omit'`), whatever the page's request asked.
+
+When the browser's storage fails (a full disk, storage the browser turned off), the worker passes the network's answer on and stores nothing. Once it could not list, create or delete a page cache, it shows no stored page and stores none (an answer already on its way included), since it cannot know whose pages are there: before each page request it tries to delete every page cache, and shows stored pages again only after that worked, starting over empty. Its steps on the page caches run one at a time (see "One step at a time" below), so a failure comes before or after a write, never during one: a page written just before it is shown to no one and deleted with the rest. A page that fails to store (a full disk on one `put`) is simply not stored, and the pages already there stay.
+
+## What it stores
+
+- **One cache per visitor.** The worker keeps a visitor's pages in one cache, `netjes-offline:<registration scope>:pages:<scope>:<id>`: the registration's scope (`https://example.com/docs/`), the visitor's `X-Netjes-Offline-Scope`, and 32 random hexadecimal digits, so a name is never used twice. The name is all the worker knows about whose pages they are: there is no other record. Built assets go in `netjes-offline:<registration scope>:assets` and the fallback page in `netjes-offline:<registration scope>:shell`; neither holds anything personal.
+- **Documents and payloads apart.** The browser's Cache API keeps one entry per URL, whatever `Vary` says, and a page's document and its payload share one URL. Inside the visitor's cache the worker keys them apart, under `__netjes-offline/document?url=` and `__netjes-offline/payload?url=` with the page's URL (without its fragment) encoded after it, resolved against the registration's scope. No page's own URL is ever a key, so a document whose query happens to look like a payload's stays a document. Netjes's opted-in endpoints always send complete payloads (no layout skipped as already on screen), so a stored payload works after any page.
+- **Per registration.** The names hold the registration's scope, and a page cache is known by its whole name (the prefix, then the scope, `:` and the 32 digits, and nothing more), so two apps under different base paths of one origin, a nested one included, never read or delete each other's caches, even when the nested app's path goes on with a segment that begins with `:pages:`.
+- **What the copy says.** The worker drops `X-Netjes-Now` (the server's clock when it answered) and adds `X-Netjes-Stored-At`, the time it stored the copy in Unix milliseconds. Without `X-Netjes-Now`, the client router takes a stored payload's timestamps as they are, so its queries count as old and refetch once the network is back. A stored document the worker serves carries `Server-Timing: netjes-stored`, which the client entry reads on a full page load for the same purpose. Pages are not told that they show a stored copy.
+- **Streamed payloads complete.** A payload with deferred values (`Page.Defer`) is stored once its last line arrived.
+- **The assets of stored documents.** Storing a document also stores the built stylesheets, module preloads and scripts it lists under `/assets/`, each fetched without cookies and only when it answers a 200 without a redirect and without `Cache-Control: private` or `no-store`. Built files are the same for everyone, so serve them publicly: Netjes sends `public, max-age=31536000, immutable` for them. After each store, and when a new worker activates, the worker drops the assets no stored document and not the fallback lists. A stored document therefore keeps its build's assets after a deploy, until it is stored again.
+- **Nothing else.** No response without `X-Netjes-Offline: 1`, none without a scope or under the scope `unknown`, none but a 200, and none that came by a redirect.
+
+## Whose pages they are
+
+Stored pages can hold personal data, so they belong to the visitor they were stored for:
+
+- **A response is stored only in the cache its request saw.** When a page request begins, the worker lists the page caches. It stores the answer only when, as it arrives, there is still exactly that one cache, and it is the answer's visitor's. A change of visitor or a clear deletes that cache, so an answer whose request began before it is never stored after it: a page of account A that was still on its way when the visitor signed out cannot bring A's pages back.
+- **Another visitor deletes everything.** When a rendered page arrives for another visitor than the stored pages' (a sign-in, a sign-out, another account), and nothing changed since its request began, the worker deletes every page cache before it opens one for the new visitor. An answer whose request began before the last change changes nothing. The scope `unknown`, or a value the worker cannot read, deletes every page cache and opens none. A response without a scope (a redirect, an endpoint that is not a page) changes nothing. A marked page whose body fails on the way is not stored, but the visitor its headers name counts all the same.
+- **A page begun when its visitor had no cache can be asked for again, once.** A storable answer (a marked 200 that did not come by a redirect, with a scope other than `unknown`) is not stored when no cache of its visitor existed as its request began: the answer that opens the visitor's cache after a sign-in, a clear or a first visit, or one still on its way when another page opened that cache. When such an answer's body arrived in full and its visitor has a cache once it arrives (the answer opened it, or another page did), the worker makes one new request for the page in the background. That request is an ordinary one: its answer is stored only when it is a marked 200 with a complete body and its visitor's cache existed, alone, as it began, and not when that cache is deleted on its way. It is never asked for again, whatever its answer. There is no new request when a cache of the visitor existed as the original request began, even one with no page in it, one deleted on the way (by a clear) or one next to another visitor's cache, and none for an answer that was not storable otherwise (not a 200, a redirect, not marked) or whose body failed on the way. An answer whose request began with the visitor's cache already there, alone, is stored as it comes, also when an unmarked page opened the cache. So the opted-in page that opens the visitor's cache can be there offline too, if that one background request is answered with a page that qualifies; the worker cannot promise it.
+- **One step at a time.** Every step the worker's instances take on the page caches runs under the Web Lock `netjes-offline:<registration scope>:pages`, from its first call to its last: an offline read (the listing and the read), a write (the listing, the checks and the put), a change of visitor, the deletes after a storage failure, a clear, `keep()`'s last check and the asset clean-up. No two of them interleave, in one worker or in two, and network requests wait outside the lock. Nothing else has to take it: the client's `clearOffline()` only deletes caches by name, and a page a worker writes into a cache deleted meanwhile lands where no name reaches it.
+- **Only with Web Locks.** In a browser without Web Locks (every current browser has them in a worker) the worker stores and serves no pages: it answers from the network, shows the fallback page (which it still stores when it installs), and `keep()` fails.
+- **Two caches.** If two page caches exist at once (another worker opened one in between), the worker shows no stored page, and the next answer replaces both.
+
+## Keeping pages ahead and clearing them
+
+The client's `keepOffline()` sends the worker a message; `clearOffline()` needs no worker:
+
+| Message | What the worker does | Answer on `event.ports[0]` |
+|---|---|---|
+| `{ type: 'netjes:keep', urls: string[] }` | `keep(urls)`: fetches and stores the document, the payload and the assets of each page, one request after the other. When its first answer is not stored only because the visitor had no cache as its request began, and has one now, it asks for that page once more, by the same rule as a page load. Every page must then land in that one cache, and it must still be the only one when the batch ends: a change of visitor or a clear meanwhile fails it. It also fails when a page was not marked, the network failed, a built asset could not be stored or the browser has no Web Locks. | `{ type: 'netjes:done' }` once everything is stored, else `{ type: 'netjes:failed' }` |
+
+`message(event)` returns `false` for any other message, so the worker's own messages can share the handler. `keep()` and `clear()` can also be called from the worker's own code; `clear()` deletes every page cache.
+
+**Clearing** is a matter of names: the client's `clearOffline()` deletes, in the page, every cache whose whole name is `netjes-offline:<registration scope>:pages:<scope>:<id>`, and lists them again until none is left. It sends no message, takes no lock and needs no worker. It keeps the fallback and the assets.
+
+**On a device people share, sign out, then `await clearOffline()`.** Once it resolves nothing of that visitor is stored, and nothing that was on its way when it was called is stored later. A sign-out by a form post, where the page's code stops, calls `clearOffline()` before posting, and leaves the rest to the next page, which the server renders for the signed-out visitor.
+
+## The fallback page
+
+`install` fetches the `fallback` page without cookies (`credentials: 'omit'`) and stores it, with its assets, in `netjes-offline:<registration scope>:shell`, apart from the visitor's pages. It is shown to whoever is offline and survives every change of visitor and every clear, so a page load of a page never stored still gets it after a sign-out. Make it a page anyone may see that shows nothing personal: "You are offline", and links to the pages an installed app keeps. A fallback that answers anything but a 200, or answers through a redirect (to a sign-in page, say), fails the worker's installation with a message that names it.
+
+## The cases, in short
+
+| Situation | What the visitor gets |
+|---|---|
+| Online, any page | The network's answer; a marked page is stored on the way |
+| Offline, a stored page | The stored copy, on a client navigation and on a full page load, its queries stale |
+| Network slower than `networkTimeout`, a stored page | The stored copy; the late answer is stored for next time |
+| Offline, a page never stored, a page load | The fallback page, or a network error without one |
+| Offline, a page never stored, a client navigation | The router keeps the page on screen and reports the failure |
+| After a sign-out or another sign-in seen through the worker | Nothing of the visitor before; the fallback page still shows |
+| A page of the visitor before arriving late | Shown, not stored |
+| An opted-in page begun when its visitor had no cache, whose visitor has one once its answer arrives: the first after a sign-in, a clear or a first visit, or one still on its way when another page opened the cache | Shown; when it was otherwise storable (a marked 200, not reached through a redirect) and its body arrived in full, one more request in the background (none when the body failed, the page was not marked or it came by a redirect). Its answer is stored only by the ordinary rule: a marked 200, a complete body, and its visitor's cache there, alone, as the second request began, and still there |
+| After `await clearOffline()` | No page stored before it was called, and none begun before it stored later; the fallback page still shows |
+| A page begun while its visitor's cache existed, on its way while `clearOffline()` deleted it | Shown; neither stored nor asked for again |
+| The browser's storage fails | The network's answer; no stored page until every page cache could be deleted |
+| A browser without Web Locks | The network's answer and the fallback page; nothing stored |
+| Two apps under two base paths of one origin | Each its own caches |
+
+## What it promises
+
+For an app whose worker is built on `offlinePages()`, registered at the base path's scope, whose pages tell visitors apart by `HttpContext.User`, in a browser with Web Locks:
+
+- **Only marked pages.** The worker stores a response only when it is a 200 that did not come by a redirect, carries `X-Netjes-Offline: 1`, and carries a scope other than `unknown`.
+- **One visitor.** Every stored page was answered by the server with the scope in the name of the cache that holds it. The worker serves stored pages only from the single page cache of its registration, so it never serves pages of two visitors.
+- **A change of visitor.** When a rendered page arrives with another scope than the stored pages', and its request began while those pages were current, every stored page is deleted before anything is stored for the new visitor. An answer whose request began before the last change or clear changes nothing and is never stored.
+- **A clear.** `await clearOffline()` resolves once a listing shows no page cache, so every page stored before it was called is gone. After it resolves, no answer to a request that began before it was called is ever stored, the worker's one background request included (a request begins when the worker takes it and lists the page caches). A request that began while its visitor's cache existed is neither stored nor asked for again. One that began when its visitor had no cache is asked for again only when its visitor has a cache once its answer arrives, and that second request is an ordinary one: stored only when its visitor's cache existed, alone, as it began, and not when the clear deleted that cache meanwhile. When it begins after the clear's last listing it is stored for whoever the server takes the visitor for by then: after a sign-out, the signed-out visitor (anonymous, say), and only when that page is marked and that visitor's cache was already there as it began, so right after a sign-out it usually only opens that visitor's cache; after a clear with no sign-out, the same visitor, whose page can be stored again after the clear, if that request's own answer qualifies. A page request that begins while `clearOffline()` runs, after its last listing, is an ordinary request in the same way.
+- **A sign-out.** If the server has signed the visitor out before `clearOffline()` is called, no page of that visitor is stored or served after it resolves.
+- **Without Web Locks** the worker stores and serves no pages and `keep()` fails. The fallback page still works.
+- **Storage that fails.** When the worker cannot list, create or delete a page cache, it answers from the network, stores nothing (no answer already on its way either), and serves no stored page until it has deleted every page cache, for as long as that worker runs.
+- **Public parts.** The fallback page and built assets are fetched without cookies, a built asset the worker has no copy of included. An asset is stored only when it sits directly under `/assets/` with a name as Vite gives its built files, answered a 200, not redirected, and neither `private` nor `no-store`. The worker knows a built file by its name, not by where it came from, so a file in `public/assets/` with such a name is treated the same; either way it is what the server answers without cookies. They hold nothing personal and survive a clear.
+- **Two apps on one origin** under different base paths never read or delete each other's caches.
+- **A stored copy looks as old as it is**, on a client navigation and on a full page load.
+
+## What it leaves to you
+
+- **A sign-out the worker never sees.** The worker learns who the visitor is from the pages the server renders. A sign-out that no page follows (a `fetch` that answers 204, a redirect to another site) leaves the stored pages until the next page, or until the app calls `clearOffline()`.
+- **Clearing before signing out.** `clearOffline()` empties the store at one moment. A page the server still answers for the signed-in visitor afterwards is stored again, until a page for the next visitor arrives, and a page the worker asks for again after the clear can be, when that request's own answer qualifies ([What it promises](#what-it-promises)). Sign out first, then clear.
+- **Storage the browser will not change.** When the browser refuses to delete a cache, the pages in it stay until a delete succeeds. The worker that saw it serves none of them meanwhile; a worker started later cannot know.
+- **The device itself.** Stored pages are as private as the browser profile. Someone who can open the browser's developer tools before the pages are cleared can read them.
+- **A shared HTTP cache.** `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others: have it drop the header, or leave such pages out of `AvailableOffline()`.
+- **The scope is not a secret.** A signed-in visitor's scope is a hash of the user's identifier and the app's name, without a key: it keeps the identifier out of the header in clear, but someone who knows or can guess an identifier can work out its scope and recognise it in a header or a cache name.
+- **Visitors the server does not see as users.** The scope is the request's user. An app that tells visitors apart some other way (its own cookie, no `ClaimsPrincipal`) must not mark those pages `AvailableOffline()`: they would all be stored as `anon`.
+- **Pages under different sign-in schemes.** Pages whose policies name different schemes can carry different scopes for one person. The worker keeps pages for one scope at a time, so moving between them drops the stored pages.
+- **Other code writing these caches.** Only `offlinePages()` writes the page caches. A worker you write yourself follows the rules below, or the guarantees are yours to prove.
+
+## A worker you write yourself
+
+`offlinePages()` follows these rules; a hand-written worker that stores Netjes pages has to follow them too:
+
+- Store only 200 responses that did not come by a redirect and carry `X-Netjes-Offline: 1` and a scope other than `unknown`. Take a scope that is not 1 to 64 letters, digits, `-` or `_` as `unknown`.
+- Keep one visitor's pages in one cache named `netjes-offline:<registration scope>:pages:<scope>:<id>`, with 128 random bits as 32 lowercase hexadecimal digits for the id, and nothing else under that prefix. Know a page cache by its whole name, never by the prefix alone: the client's `clearOffline()` deletes every cache with such a name. Put a mark entry in a new cache, and key documents and payloads apart, never under a page's own URL.
+- List the page caches when a request begins. Store its answer only into the one cache there is, only when it is the one the request saw and holds the answer's visitor, and only when the mark is still there after you open it (an `open` of a deleted name creates an empty cache: delete it).
+- For another visitor, no cache or several: if the listing still equals what the request saw, delete every page cache, then create the new visitor's; otherwise do nothing. A marked answer whose body fails still counts for its visitor; only the body is not stored.
+- Take every step on the page caches under one Web Lock, each operation from its first call to its last: a listing with the read it leads to, a listing and its checks with the write they allow, a recovery's deletes with the end of the failure. Fetch outside it. Without Web Locks, store and serve no pages (a public fallback is fine).
+- After a listing, a create or a delete fails, store and serve no page until every page cache is deleted; check for that failure under the lock before each read and each write.
+- Serve a stored page only when exactly one page cache exists, read by its name (`caches.match(key, { cacheName })`).
+- Drop `X-Netjes-Now` from a stored payload, and mark a stored document you serve in a way pages do not read (`Server-Timing: netjes-stored` is what the client entry looks for).
+- Never answer requests you did not mean to take: event streams, the app's JSON endpoints and other origins go to the network untouched.
+- Keep the fallback apart from the visitor's pages. Fetch it, and every built asset, stored or not, without cookies.
+
+## More
+
+[Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md) for what browsers and proxies keep, [Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md) for streamed payloads and failed navigations, and [Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md) for the Content-Security-Policy a worker needs.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md -->
 
@@ -3895,7 +4145,7 @@ All of the endpoint's options are listed in [Options](https://raw.githubusercont
 
 # Metadata
 
-This guide is for app developers. It covers what goes in a page's `<head>`: titles, descriptions, Open Graph and Twitter tags, canonical and alternate links, from page and layout files or from a C# loader. It also covers `sitemap.xml` and `robots.txt`, and loading third-party scripts with `<Script>`. The API follows the Next.js Metadata API.
+This guide is for app developers. It covers what goes in a page's `<head>`: titles, descriptions, Open Graph and Twitter tags, canonical and alternate links, from page and layout files or from a C# loader; icons and the web app manifest as files; the viewport; and the metadata base that makes URLs absolute. It also covers `sitemap.xml` and `robots.txt`, and loading third-party scripts with `<Script>`. The API follows the Next.js Metadata API.
 
 ## Titles and tags from page files
 
@@ -3916,7 +4166,7 @@ export const metadata: Metadata = {
 export const metadata: Metadata = { title: 'Guestbook' }; // <title>Guestbook · Netjes Blog</title>
 ```
 
-Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
+Netjes merges the metadata of the layouts above a page (outermost first), then the page's own, then what the page's C# loader sent, and writes the result as tags that React puts in the head. Each later one replaces what the earlier ones set, field by field: `openGraph`, `twitter`, `alternates`, `icons`, `appleWebApp` and `other` are merged key by key, everything else is replaced. On a client navigation the tags change with the page.
 
 ### Titles
 
@@ -3953,11 +4203,14 @@ A docs page that sets no title is then `Docs · Netjes Blog`: the default goes t
 | `alternates.languages: { 'nl': '/nl' }` | `<link rel="alternate" hreflang>` per language |
 | `openGraph` | `og:title`, `og:description`, `og:url`, `og:site_name`, `og:type`, `og:locale`, and `og:image` per image, each followed by its `og:image:width`, `og:image:height` and `og:image:alt` when set |
 | `twitter` | `twitter:card`, `twitter:site`, `twitter:creator`, `twitter:title`, `twitter:description`, and `twitter:image` per image, each followed by its `twitter:image:alt` when set |
-| `icons: { icon, apple }` | `<link rel="icon">`, `<link rel="apple-touch-icon">` |
-| `themeColor` | `<meta name="theme-color">` |
+| `icons: { icon, apple }` | `<link rel="icon">`, `<link rel="apple-touch-icon">`. Prefer [icon files](#icons-and-the-manifest) |
+| `themeColor` | `<meta name="theme-color">`, unless `viewport.themeColor` is set ([the viewport](#the-viewport)) |
+| `manifest` | `<link rel="manifest">`, unless the app has a [manifest file](#icons-and-the-manifest) |
+| `appleWebApp: { capable, title, statusBarStyle, startupImage }` | `<meta name="mobile-web-app-capable" content="yes">` when `capable`, `apple-mobile-web-app-title`, `apple-mobile-web-app-status-bar-style`, and `<link rel="apple-touch-startup-image">` per startup image (a URL or `{ url, media }`) |
+| `metadataBase` | No tag: the base relative URLs resolve against ([the metadata base](#the-metadata-base)) |
 | `other: { name: content }` | `<meta name content>` per entry |
 
-An image's `alt` is written only when it is not empty, and its `width` and `height` only when they are above zero. URLs are written as given, so give crawlers absolute image URLs: under a [base path](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#base-path), an icon in `public/` needs the base path in front (`useBasePath()` in a layout that renders the `<link>` itself).
+An image's `alt` is written only when it is not empty, and its `width` and `height` only when they are above zero. The canonical and alternate URLs, `og:url` and the Open Graph and Twitter images are made absolute against the [metadata base](#the-metadata-base); every other URL is written as given.
 
 Another case of a page's literal segments, and with `TrailingSlash.Never` a trailing slash, is redirected to the file's spelling, so a crawler that follows such a link indexes the page once ([One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#one-url-per-page)). Each query string is still a URL of its own, though, so a page reached with query strings that show the same content, such as `?utm_source=newsletter` or a sort order, names the URL to index with `alternates.canonical`: `export const metadata: Metadata = { alternates: { canonical: '/blog' } }`, or `Alternates` in a loader's `PageMetadata` when the URL has route values.
 
@@ -3980,6 +4233,77 @@ An empty title or description counts as not set, so it takes the fallback, and n
 ### `<title>` and `<meta>` elements
 
 React 19 hoists `<title>`, `<meta>` and `<link>` elements rendered anywhere into the head, so a component can render them itself. Below a layout that sets a title, use `metadata` instead: the layout's title is still written, so a `<title>` element makes a second one.
+
+## Icons and the manifest
+
+Icon and manifest files at the root of `app/` are served at the site root and linked from every page, as in Next.js. No `<link>` tags and no `metadata.icons` are needed:
+
+| File | Served at | Linked as |
+|---|---|---|
+| `favicon.ico` | `/favicon.ico` | `<link rel="icon" href="/favicon.ico" sizes="any">` |
+| `icon.ico`, `icon.png`, `icon.svg`, `icon.jpg`, `icon.jpeg`, and `icon1.png`, `icon2.png` and on | the same name | `<link rel="icon" href="/icon.png?…" type="image/png" sizes="32x32">`; an SVG is `sizes="any"` |
+| `apple-icon.png`, `apple-icon.jpg`, `apple-icon.jpeg`, and `apple-icon1.png` and on | the same name | `<link rel="apple-touch-icon" href="/apple-icon.png?…" type="image/png" sizes="180x180">` |
+| `manifest.webmanifest` or `manifest.json` | the same name | `<link rel="manifest" href="/manifest.webmanifest">` (the `.webmanifest` one when both are there) |
+
+- An icon's link carries a hash of its content (`?` and 16 hex digits), so a browser fetches a changed icon at once; `favicon.ico` and the manifest keep their plain URLs. `sizes` is read from the file: a PNG's header, each size in an ICO, a JPEG's frame. A file it cannot read gets no `sizes`.
+- Under a [base path](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#base-path) the links carry it, and the files are served there.
+- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), is neither served nor linked, and the app logs a route warning naming it. Nothing else in `app/` is ever served: not a page, not a stylesheet, not another spelling of these names.
+- In development Netjes serves them from `app/`. `npm run build` copies them into `dist/client`, with a list of them that production links, so production links the same files: never one that only `public/` has.
+- A file of the same name in `public/` would be served in its place: the app stops at startup in development, and the build fails, naming both.
+- The document .NET writes when no sidecar is ready links them too.
+- A layout's `metadata.icons` still writes its own links, next to the files'. Use one or the other: in development the browser console says so when a page has both.
+
+Inside `manifest.webmanifest`, write URLs relative to it (`"start_url": "."`, `"src": "icon.svg"`) so they hold under a base path too.
+
+An installable web app needs `manifest.webmanifest`, an `icon.svg` or PNG icons, an `apple-icon.png` and, for iOS, `metadata.appleWebApp`:
+
+```tsx
+// app/layout.tsx
+export const metadata: Metadata = {
+  title: { default: 'Field notes', template: '%s · Field notes' },
+  appleWebApp: { capable: true, title: 'Field notes', statusBarStyle: 'black-translucent' },
+};
+export const viewport: Viewport = { themeColor: '#b4441f' };
+```
+
+## The viewport
+
+Every document has exactly one `<meta name="viewport">`, `width=device-width, initial-scale=1` unless a layout or a page sets another with `export const viewport`, the counterpart of Next.js's:
+
+```tsx
+// app/layout.tsx
+import type { Viewport } from 'netjes';
+
+export const viewport: Viewport = {
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { color: '#faf8f3', media: '(prefers-color-scheme: light)' },
+    { color: '#1c1917', media: '(prefers-color-scheme: dark)' },
+  ],
+  colorScheme: 'light dark',
+};
+```
+
+- The layouts' viewports and the page's merge as metadata does, outermost first, field by field: a page's `maximumScale` replaces the layout's and keeps the rest.
+- `width`, `height`, `initialScale`, `minimumScale`, `maximumScale`, `userScalable` (`user-scalable=yes` or `no`), `viewportFit` and `interactiveWidget` go into the viewport tag. `themeColor`, one color or one per `media` query, writes a `theme-color` tag each and wins over `metadata.themeColor`. `colorScheme` writes `<meta name="color-scheme">`.
+- A route that exports no `metadata` gets the viewport too, and so does every not-found, error and global-error page, the document of a client render, and `renderDocument` in tests.
+- Don't render a `<meta name="viewport">` yourself: the document would have two. Move it to `export const viewport`. A `viewport` in `metadata.other`, or in `PageMetadata.Other` from C#, is left out, with a warning in development.
+
+## The metadata base
+
+Link previews and search engines need absolute URLs. Set the site's public URL once, in configuration:
+
+```json
+{ "Netjes": { "SiteUrl": "https://blog.example" } }
+```
+
+The relative URLs in a page's metadata, from its files or from C#, then resolve against it: `alternates.canonical`, each of `alternates.languages`, `openGraph.url` and the Open Graph and Twitter images. A path that starts with `/` goes under the app's base path, unless it starts with it already, as `<Link>` does: with the base path `/docs`, `{ alternates: { canonical: '/intro' } }` is `https://blog.example/docs/intro`. Absolute URLs stay as they are.
+
+- `metadata.metadataBase`, a string or a `URL`, in a layout or a page, replaces `SiteUrl` for the pages below it; `metadataBase: null` turns resolution off.
+- Without either, the URLs stay as given, and in development the browser console warns once about a relative `og:image` or `twitter:image`, which no link preview can load.
+- `SiteUrl` is an absolute `http` or `https` URL without a query or fragment; another value stops the app at startup. Netjes never takes it from the request's `Host`, which a client chooses.
+- `MapSitemap()` and `MapRobotsTxt()` without a URL use it too ([sitemap and robots](#sitemap-and-robots)).
 
 ## Metadata from C#
 
@@ -4005,7 +4329,7 @@ It is merged over the files' metadata, so the layouts' title templates still app
 
 A layout loader's result can carry metadata too, but only the page loader's reaches the head. Its `Lang` is the one exception: it sets the language of the pages below the layout ([below](#the-lang-attribute)).
 
-If no Node sidecar is ready and the browser renders the page itself, the document Netjes writes has the title (`AbsoluteTitle` first, else `Title`), description and robots from C# only, and the `lang` of `<html>` as a server render writes it; the layouts' templates and the files' metadata apply once the page has rendered ([Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md)).
+If no Node sidecar is ready and the browser renders the page itself, the document Netjes writes has the title (`AbsoluteTitle` first, else `Title`), description and robots from C# only, the links to the [icon and manifest files](#icons-and-the-manifest), the default viewport, and the `lang` of `<html>` as a server render writes it; the layouts' templates and the files' metadata apply once the page has rendered ([Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md)).
 
 ## The `lang` attribute
 
@@ -4040,6 +4364,8 @@ app.MapSitemap(siteUrl);
 app.MapRobotsTxt(siteUrl);
 app.MapPages();
 ```
+
+With `Netjes:SiteUrl` set ([the metadata base](#the-metadata-base)), `app.MapSitemap()` and `app.MapRobotsTxt()` take their URL from it. Without it, they stop the app at startup with a message that says to set it.
 
 `MapSitemap(siteUrl, cacheFor)` serves `/sitemap.xml`, the counterpart of `app/sitemap.ts`, from the route table:
 
@@ -4137,7 +4463,7 @@ npx netjes export --no-build
 - `out/404.html`, the not-found page,
 - `out/sitemap.xml` and `out/robots.txt` when the app maps `MapSitemap` and `MapRobotsTxt`, the sitemap listing only pages the export writes ([below](#sitemap-and-robotstxt)),
 - a file at its URL for each endpoint marked `.IncludeInExport()`, such as `out/llms.txt` ([below](#other-endpoints-as-files-includeinexport)),
-- a copy of the client build (`dist/client`, without Vite's `.vite/` folder).
+- a copy of the client build (`dist/client`, without Vite's `.vite/` folder), which holds the [icon and manifest files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
 As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
 
@@ -4225,6 +4551,13 @@ When that URL is a loopback address, such as the `http://localhost:5080` that th
 ```text
 warn: Netjes.Export.StaticExportService[0]
       /sitemap.xml is written with the site URL http://localhost:5080, a loopback address, so its links point at the machine of whoever opens them. Pass the static host's URL to MapSitemap and MapRobotsTxt in the Production environment that netjes export runs in, for example through configuration.
+```
+
+With `Netjes:SiteUrl` set, `app.MapSitemap()` and `app.MapRobotsTxt()` take it, and the pages' relative metadata URLs resolve against it too ([the metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)): `Netjes__SiteUrl=https://www.example.com npx netjes export` sets it for the export. When it is a loopback address the export warns once more, for the pages:
+
+```text
+warn: Netjes.Export.StaticExportService[0]
+      The pages are written with the site URL http://localhost:5080 (Netjes:SiteUrl), a loopback address, so their absolute metadata URLs point at the machine of whoever opens them. Set Netjes:SiteUrl to the static host's URL in the Production environment that netjes export runs in.
 ```
 
 To leave either file out of the export, add `.ExcludeFromExport()` to its Map call: `app.MapSitemap(siteUrl).ExcludeFromExport()`. `robots.txt` always has a `Sitemap:` line, so when you leave the sitemap out, leave `MapRobotsTxt` out too, or its `Sitemap:` line names a file the static host does not have.
@@ -4405,13 +4738,13 @@ builder.Services.AddLocalization();
 // ...
 app.UseNetjes();
 app.UseNetjesLocalization(); // after UseNetjes: it reads the [lang] route value
-app.MapLocaleRedirect();     // "/" → "/nl" for a Dutch browser
+app.MapLocaleRedirect();     // "/" → "/nl", "/about" → "/nl/about" for a Dutch browser
 ```
 
 Loaders run with `CultureInfo.CurrentCulture` set, so formatting and `IStringLocalizer<T>` follow the URL.
 
 - Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, because an output-cached copy would otherwise serve the first visitor's language to everyone. If such pages are not cached and should follow the browser, add `AcceptLanguageHeaderRequestCultureProvider` to `RequestLocalizationOptions.RequestCultureProviders` yourself (and vary any caching by `Accept-Language`).
-- Netjes turns off parent-culture fallback, so a name matches only a configured culture exactly: list `nl-BE` as well as `nl` if both should match. The `/` redirect from `MapLocaleRedirect` is separate: it sends an `nl-BE` browser to `/nl`.
+- Netjes turns off parent-culture fallback, so a name matches only a configured culture exactly: list `nl-BE` as well as `nl` if both should match. The redirect from `MapLocaleRedirect` is separate: it sends an `nl-BE` browser to `/nl`. It also follows a cookie you name in `LocaleCookie`, and `PrefixDefaultLocale = false` puts the default locale at URLs without a prefix ([The locale redirect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect)).
 - An unsupported locale renders the 404 page in the default culture. Any other endpoint whose route has the locale parameter (a minimal API at `/{lang}/api/...`) answers a bare 404 for one too, so give a parameter that is not a locale another name.
 - A supported locale in another case (`/EN/about`) reaches loaders and `params.lang` as configured (`en`).
 - The route parameter is `lang` unless you set `NetjesLocalizationOptions.RouteParameter`.
@@ -4557,6 +4890,7 @@ Netjes sends the policy as written, in every environment, and compares it with w
 
 - the scripts, in the list that script elements follow: `script-src-elem`, else `script-src`, else `default-src`. A list that holds the document's nonce allows them all, since Netjes puts that nonce on every script it writes. Netjes warns when any other list refuses the bootstrap (it holds neither every hash in `ScriptHashes` nor `'unsafe-inline'` without a hash, a nonce or `'strict-dynamic'` beside it), has `'strict-dynamic'`, which leaves the module scripts nothing to be allowed by, or refuses the module scripts (it holds none of `'self'`, `*`, `http:`, `https:` or a host source). Netjes does not judge which host a host source names: behind a proxy, the request's host is not always the one the browser sees. So a list of other hosts only gets no warning, and nor does `self` without its quotes, which browsers read as a host named `self`. When the list is `default-src`, a warning says to add the missing source there; a `script-src` added instead takes the place of `default-src` for every script, so it needs `'self'` as well;
 - a nonce that is not the document's, such as one your own code makes without `GetCspNonce()`. It is on none of what Netjes renders, and next to it `'unsafe-inline'` does not count, so when the rest of its list refuses one of the scripts, or in Development the inlined styles, Netjes warns once, about the nonce;
+- the service worker, while any page is [`AvailableOffline()`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#availableoffline), in the list that workers follow: `worker-src`, else `child-src`, else `script-src`, else `default-src`. The worker is a script the app serves, registered without a nonce or a hash, so Netjes warns, and says to add `worker-src 'self'`, when that list allows neither `'self'` nor a source that may name the app's own origin (a host source, `*`, `http:` or `https:`), and when it is the list of scripts and holds `'strict-dynamic'`, next to which browsers ignore `'self'` and host sources. Here `self` without its quotes counts as the mistake it almost always is: it names a host called `self`, never the app. A policy written for nonces and `'strict-dynamic'` therefore adds `worker-src 'self'`, which lets the app register its own worker without opening `script-src`;
 - in Development, the Vite dev server's scripts, its socket and the inlined styles ([in development](#in-development)).
 
 A policy that allows all of it, but blocks something else, such as a script that streams a deferred value, gets no warning. Netjes compares no more than about 100 different policies, so an app that writes another one for each request does not make it keep them all. The static export (`netjes export`) is not checked: its files go out under the static host's policy.
@@ -5339,6 +5673,12 @@ The published folder runs without `node_modules`. Three MSBuild properties chang
 | `NetjesBuildCommand` | `npm run build` | The command that builds the client. |
 | `NetjesRoot` | the project's folder | Where `package.json` and `dist/` are. |
 
+For a pnpm app, set the build command when publishing from the host:
+
+```bash
+dotnet publish -c Release -o bin/publish -p:NetjesBuildCommand="pnpm run build"
+```
+
 `netjes build` does the client build on its own (it also writes the generated types first), and `netjes start` runs the app in Production from the project or a published `.dll` (run from the `.dll`'s folder). See the [CLI reference](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md).
 
 ## What the server needs
@@ -5353,16 +5693,20 @@ When the app finds no build, or cannot start Node.js, it says so in one line and
 
 ```text
 crit: Netjes.Rendering.ViteManifestProvider[0]
-      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, build first: `npm run build` in '/app'.
+      No production build found at '/app/dist/client/.vite/manifest.json'. To develop, run `npm run dev` or `pnpm dev`, or start the app with ASPNETCORE_ENVIRONMENT=Development. To run in production, run your package manager's build command (`npm run build` or `pnpm run build`) in '/app'.
 ```
 
-For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.`, and for a build without the sidecar script `` Cannot find the netjes sidecar at '/app/dist/server/netjes-sidecar.mjs'. Run `npm run build` in '/app'. ``. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-app-over-http)).
+For Node.js the line is `Could not start 'node'. Is Node.js installed and on the PATH? Set Netjes:NodeExecutable to use another executable.` For a build without the sidecar script, the message gives the missing path and the npm and pnpm build commands. A container runtime or process manager sees exit code 1 for these failures. In a test host such as `WebApplicationFactory`, the start fails with that message instead ([testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-app-over-http)).
 
 Exit code 1 is for these failures only, and in Development for a Vite dev server that does not start ([the sidecar pool](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#the-sidecar-pool)). An exception that nothing catches, such as one thrown from `Program.cs` or on a thread the app starts itself, ends the app as .NET ends any process that crashes: it prints the exception with its stack and aborts, which is exit code 134 (SIGABRT) on Linux and macOS. That includes Netjes's other startup checks, such as page files in a `pages/` folder or two pages that match the same URLs: `UseNetjes()` and `MapPages()` throw their exception into `Program.cs`. `Environment.FailFast` and a stack overflow end it the same way. A request's exceptions do not end it: ASP.NET Core catches them, and Netjes renders a page's as its [error page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#error-pages). The host catches one from a `BackgroundService`, logs it and stops the app with exit code 0. In a container, the abort ends the process only under an init; see [a crash in a container](#a-crash-in-a-container).
 
 ## Docker
 
-Every app made with `netjes new` has a `Dockerfile` and three Compose files. An app scaffolded from a Netjes checkout references that checkout instead of the packages, and the Docker build cannot see the checkout, so pass `--packages` there.
+An app scaffolded from a Netjes checkout references the checkout. Pass `--packages` when scaffolding an app to build with the generated Dockerfile so Docker can restore the published packages.
+
+### npm and Compose
+
+An npm app made with `netjes new` has a `Dockerfile` and three Compose files.
 
 ```bash
 docker compose up                                                     # development: dotnet watch + Vite HMR on http://localhost:8080
@@ -5389,6 +5733,17 @@ The Compose files:
 - `docker-compose.prod.yml` publishes the app on port 8080, or `APP_PORT`, and runs the container read-only, with a `tmpfs` at `/tmp`, `no-new-privileges`, every capability dropped, limits of one CPU and 512 MB, `restart: always`, and a named volume for ASP.NET Core's Data Protection keys, which sign antiforgery tokens and the draft mode cookie, so they survive restarts and new images.
 
 ASP.NET Core logs a warning at startup that those keys are not encrypted at rest. Encrypt them with one of the `ProtectKeysWith...` methods (a certificate, Azure Key Vault) if that matters where you run.
+
+### pnpm images
+
+Develop on the host with `pnpm dev`. Both pnpm scaffolds include a production Dockerfile. Run `pnpm install` and commit the lockfile before building.
+
+- For a standalone app, run `docker build .` from the app folder. The `deps` stage reads `package.json` and `pnpm-lock.yaml` and runs `pnpm install --frozen-lockfile`.
+- For an app in a workspace, include the app in the `packages` globs in `pnpm-workspace.yaml` and build from the workspace root with `docker build -f apps/my-app/Dockerfile .`. Use the actual app path for `-f`. The frozen install uses a directory filter such as `--filter "{./apps/my-app}..."` to include the app and its transitive workspace dependencies. The generated `Dockerfile.dockerignore` excludes `bin`, `obj` and `dist` in the app folder, leaving sibling packages' inputs available. At scaffold time, `netjes new` appends the workspace root's `.dockerignore` rules to that file. Keep the copied rules up to date when the root file changes, since Docker uses the app's `Dockerfile.dockerignore` for the build context.
+
+Both images run the published app as a non-root user under tini and check `/healthz` on port 8080. The client stage uses `pnpm run build` and the .NET stage publishes its output with `NetjesSkipClientBuild=true`. Mount persistent storage writable by the `app` user at `/home/app/.aspnet/DataProtection-Keys` to retain ASP.NET Core Data Protection keys across container replacements.
+
+Pass `--compose` to `netjes new` for a standalone pnpm app to include the three Compose files and a `dev` stage. Use the same Compose commands and `APP_PORT` and `VITE_PORT` settings as above. The `dev` stage runs `pnpm dev` with frozen dependencies from the image and the source bind-mounted from the host. The production Compose file uses the `production` stage and mounts the Data Protection volume. In a pnpm workspace, use `pnpm dev` on the host and build the production image from the workspace root.
 
 ### A crash in a container
 
@@ -5617,8 +5972,9 @@ A proxy in front of a Netjes app must pass these headers through unchanged:
 | `X-Netjes-Cookies` | response | Tells the client router that an action signed someone in or out, so it forgets the pages it keeps for Back and Forward and clears the query cache. |
 | `X-Netjes-Antiforgery` | response | Marks a 400 for a refused antiforgery token, the only one the client sends again. |
 | `X-Netjes-Now` | response | The server's clock, which the client uses to judge how fresh seeded data is. |
+| `X-Netjes-Offline`, `X-Netjes-Offline-Scope` | response | With a page marked `AvailableOffline()`: which page responses the app's service worker may store, and whose they are, so it drops what it stored when the visitor changes. Without them, the worker stores nothing. |
 
-A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#cdns-and-proxies).
+A proxy that also caches must keep responses apart by `X-Netjes-Data` and `X-Netjes-Segments` (they carry `Vary` for both), or not cache pages; see [caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#cdns-and-proxies). `X-Netjes-Offline-Scope` names the visitor. If the app lets a CDN or proxy keep a page (its own `Cache-Control` on a `CachePage` page), that cache replays one visitor's scope to others: have it drop the header, or leave such pages out of `AvailableOffline()`. Netjes's own pages stay `no-store, private`.
 
 A proxy that rewrites `Host` makes every action fail the same-origin check until the app sees its public host. Forward the host as well (`ForwardedHeaders.XForwardedHost`, with `ForwardedHeadersOptions.AllowedHosts` set to your host names), or list the public origin in `AllowedActionOrigins`; see [security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#server-actions-and-page-actions).
 
@@ -5703,6 +6059,7 @@ This is the reference for the npm package `netjes`: every export of every entry 
 | [`netjes/testing/setup`](#netjestestingsetup) | A Vitest setup file that unmounts what each test rendered |
 | [`netjes/testing/vitest`](#netjestestingvitest) | A Vitest setup file for fake timers and the app's query defaults |
 | [`netjes/vitals`](#netjesvitals) | Core Web Vitals: `useReportWebVitals()` and `<WebVitals />` |
+| [`netjes/service-worker`](#netjesservice-worker) | `offlinePages()`, offline pages for the app's own service worker |
 | [`netjes/vite`](#netjesvite) | The `netjes()` Vite plugin |
 | [`netjes/client-entry`, `netjes/server-entry`, `netjes/sidecar`](#internal-entry-points) | Used by the plugin and the .NET app, not by app code |
 
@@ -5911,7 +6268,7 @@ In a layout: every URL segment below it, decoded. Route groups do not appear, si
 function useBasePath(): string;
 ```
 
-The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<link rel="icon" href={`${basePath}/favicon.svg`}>`.
+The base path the app is mounted under with `UsePathBase`, or `''` at the root. For URLs in your own markup that Netjes does not prefix, such as `<img src={`${basePath}/logo.svg`}>`.
 
 #### `useHref`
 
@@ -5928,6 +6285,38 @@ function useLocale(): string | null;
 ```
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales).
+
+### Offline pages
+
+#### `registerServiceWorker`
+
+```ts
+function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined>;
+```
+
+Call from browser code to register the worker from the [Vite build](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
+
+`keepOffline()` still uses an existing registration for the app's scope in development.
+
+#### `keepOffline`
+
+```ts
+function keepOffline(href: Href | readonly Href[]): Promise<void>;
+```
+
+Ask the app's active worker to fetch and store one or more pages. Pass URLs as you would to `Link`, for example `await keepOffline(['/news', '/saved'])`. The promise resolves once the worker acknowledges the request, or immediately when the app has no registration. It rejects if the worker fails or its acknowledgement times out.
+
+#### `clearOffline`
+
+```ts
+function clearOffline(): Promise<void>;
+```
+
+Deletes the app's stored pages from the page itself. It deletes, with `caches.delete`, every cache the worker named as a page cache: `netjes-offline:<scope>:pages:<visitor>:<id>`, where `<scope>` is the absolute URL of the base path with a trailing `/` (`https://example.com/docs/`), the scope `registerServiceWorker()` registers the worker under, `<visitor>` is the `X-Netjes-Offline-Scope` value (1 to 64 letters, digits, `-` and `_`) and `<id>` is 32 lowercase hexadecimal digits. It goes by the whole name, not its start: the caches of an app nested at `/docs/:pages:x` start with `netjes-offline:https://example.com/docs/:pages:` too, and it keeps them. Then it lists the caches again and deletes any that appeared meanwhile, until a listing shows none, and resolves. The worker keeps one such cache per visitor, so this deletes every visitor's pages. It keeps the fallback page and the built assets (`:shell` and `:assets`), the caches of an app under another base path on the same origin, and any other cache.
+
+It sends the worker no message, needs no registration and no Web Locks, and works in development too. Without Cache Storage it resolves at once. A listing or a delete that throws rejects the promise.
+
+On a device people share, sign the visitor out first, then `await clearOffline()`: once it resolves, nothing of that visitor is stored, and no answer to a request that was on its way when it was called is stored afterwards, the worker's second request for such a page included. A page the server still answers for the signed-in visitor after a clear is stored again, until a page for the next visitor arrives; so is the worker's second request for a page whose visitor had no cache as it began, when that request begins after the clear, but only if the original answer's body was received in full, and only if the second answer itself qualifies for storage: a marked 200 with a complete body, and its visitor's cache there, alone, as the request began and still there when its answer is stored. A sign-out by a form post, where the page's code stops, calls `clearOffline()` before posting, and leaves the rest to the next page, which the server renders for the signed-out visitor.
 
 ### Forms and server actions
 
@@ -6156,12 +6545,38 @@ type Metadata = {
     images?: string | URL | MetadataImage | (string | URL | MetadataImage)[];
   };
   icons?: { icon?: string; apple?: string };
-  themeColor?: string;
+  themeColor?: string;                // viewport.themeColor wins over it
+  metadataBase?: string | URL | null; // default: NetjesOptions.SiteUrl; null turns resolution off
+  manifest?: string;                  // a manifest file at the root of app/ wins
+  appleWebApp?: {
+    capable?: boolean; title?: string; statusBarStyle?: 'default' | 'black' | 'black-translucent';
+    startupImage?: string | (string | { url: string; media?: string })[];
+  };
   other?: Record<string, string>;
 };
 ```
 
-The type of `export const metadata` in pages, layouts and special pages. See [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) for how it is merged and which tags it writes.
+The type of `export const metadata` in pages, layouts and special pages. See [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)).
+
+#### `Viewport`
+
+```ts
+type Viewport = {
+  width?: string | number;          // default 'device-width'
+  height?: string | number;
+  initialScale?: number;            // default 1
+  minimumScale?: number;
+  maximumScale?: number;
+  userScalable?: boolean;
+  viewportFit?: 'auto' | 'cover' | 'contain';
+  interactiveWidget?: 'resizes-visual' | 'resizes-content' | 'overlays-content';
+  themeColor?: string | ThemeColorDescriptor | ThemeColorDescriptor[];
+  colorScheme?: string;
+};
+type ThemeColorDescriptor = { color: string; media?: string };
+```
+
+The type of `export const viewport` in pages and layouts, merged from the layouts down to the page, later fields winning. Every document has exactly one `<meta name="viewport">` from it, a `theme-color` tag per color and a `color-scheme` tag. See [The viewport](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-viewport).
 
 #### `MetadataTitle`
 
@@ -6442,10 +6857,12 @@ type RenderDocumentOptions = {
   mounts?: Record<string, string>;                   // page packages by npm name, at their prefix as MapPagePackage takes it
   modules?: Record<string, () => Promise<unknown>>;  // the pages map, keyed '/app/...' and '/<package>/app/...'; default netjes()'s
   signal?: AbortSignal;                              // stops the render, which rejects with its reason
+  head?: DocumentHead;                               // the links to the app's icon and manifest files, { icons, manifest }
+  siteUrl?: string;                                  // NetjesOptions.SiteUrl, the base of relative metadata URLs
 };
 ```
 
-Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
+Renders the document of `page`, a file of the pages map named from the app's root (`'app/blog/[slug]/page.tsx'`), as the Node sidecar renders it for a crawler, and resolves with its HTML, from `<!DOCTYPE html>` to `</html>`: the page inside the layouts the server wraps it in, with the head, Netjes's inline scripts and the payload. It builds the payload's route and segments from the pages map by the server's rules, and takes everything else from `options`; no C# runs. It waits for every Suspense boundary, and a Promise in the props or a layout's props is a `Page.Defer` value: rendered in place once it resolves, left as its Suspense fallback when it rejects, and waited for while it is pending, until `signal` aborts. The head has the one viewport tag every document has, and the links to the metadata files only when `head` gives them. What the server adds and `options` cannot set is left out: the build's stylesheets and scripts, development styles, the query entries a loader seeds with `.WithQuery`, metadata from C#, an antiforgery token, the locale, draft mode, the base path and the image optimiser's settings.
 
 It renders a page file and the `not-found`, `error`, `forbidden`, `unauthorized` and `global-error` files, with the status the server gives them (404, 500, 403, 401 and 500) unless `status` sets another, and their props as given. A boundary file renders inside the layouts down to its own folder, as the server renders it in place of a page in or below that folder, but with a `null` route in the payload, and a section's own `forbidden` or `unauthorized` file inside the section's layout, which the server leaves out for a user who fails the section's layout loader's authorization. With `mounts`, such as `{ '@acme/help-center': '/(marketing)/help' }`, the files of each page package in the pages map go into the app's folders under the prefix, by the server's rule: an app page in `app/(marketing)/help/(center)/` renders inside the package's layouts there, and a package's page, named by its id (`'@acme/help-center/app/contact/page.tsx'`), inside the app's layouts above the mount. The payload's `mounts` holds each prefix's URL for `params`, `null` where they lack a value; `url` stays `'/'` unless it is given. A package's pages folder is the one `netjes({ packages })` lists, or `app`. It rejects a file of a package that `mounts` leaves out, a prefix `MapPagePackage` refuses, and segment files of two sources in one folder, as the server does.
 
@@ -6490,6 +6907,42 @@ function WebVitals(): null;
 ```
 
 Sends the page load's Core Web Vitals to the server with `navigator.sendBeacon`, which records them as `netjes.web_vitals.*` histograms when `NetjesOptions.CollectWebVitals` is on; without it, it sends nothing. Each measurement is sent once, even when the component unmounts and mounts again. Render it once, in the root layout. See [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md).
+
+## `netjes/service-worker`
+
+Offline pages for the app's own service worker: a module with no dependencies and no framework code, for a worker type-checked with the `WebWorker` library. The main entry never imports it. How it works, what it stores and for whom are in [Offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md).
+
+#### `offlinePages`
+
+```ts
+function offlinePages(options?: OfflinePagesOptions): OfflinePages;
+
+type OfflinePagesOptions = {
+  fallback?: string;        // a page for a page load with no stored copy while offline, from the app's root: '/offline'
+  networkTimeout?: number;  // milliseconds before a stored copy is shown; default 3000, 0 waits for the network
+  basePath?: string;        // the app's base path, as netjes({ basePath }) sets it; default ''
+};
+
+type OfflinePages = {
+  install(event: OfflineExtendableEvent): void;
+  activate(event: OfflineExtendableEvent): void;
+  handle(event: OfflineFetchEvent): boolean;
+  message(event: OfflineMessageEvent): boolean;
+  keep(urls: string | readonly string[]): Promise<void>;
+  clear(): Promise<void>;
+};
+```
+
+Pass it the worker's events: `self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; ... })`, and the same for `install`, `activate` and `message`. The event types (`OfflineExtendableEvent`, `OfflineFetchEvent`, `OfflineMessageEvent`) are the parts of the browser's `ExtendableEvent`, `FetchEvent` and `ExtendableMessageEvent` it uses, so the browser's events fit them.
+
+- `install` stores the `fallback` page, fetched without cookies, and its assets; it fails the installation when the page does not answer a 200 without a redirect.
+- `activate` drops the assets no stored page and not the fallback lists.
+- `handle` answers page loads, the client router's payload requests and the files under `/assets/` named as Vite names its built files (with their content hash, without a query; the worker goes by the name alone), same-origin `GET`s below the base path, and returns `true`. A page goes network first, then the stored copy, then the fallback for a page load, then a network error; a built asset comes from the cache first, then the network, without cookies. It stores what the server marked with `X-Netjes-Offline: 1` in one cache per visitor, named `netjes-offline:<registration scope>:pages:<X-Netjes-Offline-Scope>:<random id>`, only into the cache that existed, alone, when the request began; a page for another visitor deletes every page cache first. A marked page whose visitor had no cache as its request began is not stored; when that answer is otherwise storable (a marked 200, not reached through a redirect) and its body was received in full, and its visitor has a cache once it arrives (the first after a change, or one still on its way when another page opened the cache), the worker makes one more request for the page in the background; an answer whose body failed, or that is not storable, gets none. That request is an ordinary one: its answer is stored only when it is a marked 200 with a complete body and its visitor's cache existed, alone, as the request began and was not deleted on its way, and it is never asked for again. A visitor whose cache existed as the original request began (even one deleted on the way by a clear) gets no second request. Its steps on the page caches run one at a time under a Web Lock, network requests outside it. A page cache is known by its whole name, so a nested app's caches are never taken for its own. Without Web Locks it stores and serves no pages. Anything else, event streams included, it leaves alone and returns `false`.
+- `message` handles `{ type: 'netjes:keep', urls }`, the message `keepOffline()` sends, and answers on `event.ports[0]` with `{ type: 'netjes:done' }` once the pages are stored or `{ type: 'netjes:failed' }`. It returns `false` for any other message.
+- `keep(urls)` fetches and stores the document, the payload and the assets of each page, paths written from the app's root. It rejects when the browser has no Web Locks, a page was not marked, the network failed, a built asset could not be stored, or the pages did not all land in one visitor's cache that is still the only one at the end (the visitor changed or the pages were cleared meanwhile).
+- `clear()` deletes every page cache, not the fallback and not the assets. The client's `clearOffline()` does the same from the page, by name, without the worker.
+
+What the worker promises, and what it leaves to the app, are in [Offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md#what-it-promises).
 
 ## `netjes/vite`
 
@@ -6568,7 +7021,7 @@ The extension methods belong to these static classes, which app code never names
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
 | `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes` |
-| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys` |
+| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
 | `NetjesLocalizationApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjesLocalization`, `MapLocaleRedirect` |
@@ -6593,7 +7046,7 @@ Registers Netjes: options bound from the `Netjes` configuration section and then
 public static IApplicationBuilder UseNetjes(this IApplicationBuilder app)
 ```
 
-Adds static files (`public/` in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#what-is-not-there)).
+Adds static files (`public/` and the [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) at the root of `app/`, by their names only, in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#what-is-not-there)).
 
 ### MapPages
 
@@ -6965,6 +7418,8 @@ Head tags from C#, passed to `WithMetadata`. Properties left `null` leave the fi
 ```csharp
 public static IEndpointConventionBuilder MapSitemap(this IEndpointRouteBuilder endpoints, Uri siteUrl, TimeSpan? cacheFor = null);
 public static IEndpointConventionBuilder MapRobotsTxt(this IEndpointRouteBuilder endpoints, Uri siteUrl, IReadOnlyList<string>? disallow = null);
+public static IEndpointConventionBuilder MapSitemap(this IEndpointRouteBuilder endpoints, TimeSpan? cacheFor = null);
+public static IEndpointConventionBuilder MapRobotsTxt(this IEndpointRouteBuilder endpoints, IReadOnlyList<string>? disallow = null);
 public static TBuilder ExcludeFromSitemap<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder;
 ```
 
@@ -6972,6 +7427,7 @@ In the `Netjes` namespace (`SitemapEndpointRouteBuilderExtensions`), like Next.j
 
 - `MapSitemap` serves `/sitemap.xml`, for `GET` and `HEAD`: every page without route parameters, and dynamic pages through their `.StaticParams(...)`, as absolute URLs under `siteUrl` and the base path. Pages that require authorization (their own, or the fallback policy's unless they are `.AllowAnonymous()`) or call `.ExcludeFromSitemap()` are left out. The list of pages is built at most once per `cacheFor` (default an hour) and the response is sent with that `max-age`. Base paths are percent-encoded in the URLs. The XML is stored for the first eight base paths requested in each `cacheFor`; others, which a client can cause through `X-Forwarded-Prefix`, are built from the stored list on each request. Under a base path longer than 256 characters as the XML writes it (percent-encoded, with each `&` as `&amp;`), it answers 404 without building anything.
 - `MapRobotsTxt` serves `/robots.txt`, for `GET` and `HEAD`: `User-agent: *`, a `Disallow` line for each path in `disallow` (or `Allow: /` without any), and a `Sitemap:` line with the sitemap's absolute URL, under `siteUrl` and the base path like `MapSitemap`'s.
+- The overloads without a URL use `NetjesOptions.SiteUrl` (`Netjes:SiteUrl`), and throw `InvalidOperationException` when the app maps them while it is not set.
 - `netjes export` writes both files, since both carry `IncludeInExport`, unless the call is `.ExcludeFromExport()`. In the export, the sitemap lists the pages the export writes, in its order, without those marked `.ExcludeFromSitemap()`, so a page marked `.ExcludeFromExport()` is not listed. Both use the `siteUrl` passed in the environment the export runs in, Production unless `ASPNETCORE_ENVIRONMENT` says otherwise, and the export logs a warning when it is a loopback address such as `http://localhost:5080` ([static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#sitemap-and-robotstxt)).
 
 Both endpoints allow anonymous access, and answer a `HEAD` with the status and headers of a `GET`, without the body. Each answers one spelling of its path, as a page does: another case (`/Sitemap.xml`), or a trailing slash under `TrailingSlash.Never`, gets a 308 to `/sitemap.xml` or `/robots.txt`, as `RedirectLiteralCase` and `TrailingSlash` ask ([One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#one-url-per-page)).
@@ -7054,6 +7510,21 @@ public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params st
 
 Names the query keys an output-cached page reads, so that other query strings add no entries. A request is cached as usual, keyed on its query string as sent, when it has no query string or when every segment of its query string has a name in `keys`, decoded as `Request.Query` decodes it and compared without regard to case. Any other request, with another key, an empty segment (`?`, `?page=2&`) or a segment without a name (`?=1`), is rendered for itself: it is neither served from the output cache nor stored in it, the page rendered for it goes out `Cache-Control: no-store, private` unless the page sets its own (or a visitor's first page sets the antiforgery cookie, under output caching other than `CachePage`, and gets ASP.NET Core's `no-cache, no-store`), and its payload keeps the URL as sent. A loader's redirect is not stored either, and carries no `Cache-Control`, as on any page. With no keys, every query string is treated so. It applies to a page under any output caching and to an endpoint `CachePage` is put on, in either order of the calls. It does not turn caching on, and on an endpoint the page rules do not apply to, it does nothing and does not throw, since a route group can mix pages and APIs: use `SetVaryByQuery` there. Of two calls on one endpoint, the last decides. On a layout loader it applies to each page below the layout, unless a later call replaces it there: the page's own, or, for a page without a loader, one on `MapPages()`. A `null` array throws `ArgumentNullException`, and a `null` or empty key `ArgumentException`. See [query strings a page does not read](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#query-strings-a-page-does-not-read).
 
+### AvailableOffline
+
+```csharp
+public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder)
+    where TBuilder : IEndpointConventionBuilder
+```
+
+Lets a service worker keep the page for offline use (`netjes/service-worker`). On `MapPageLoader`, on `MapPages()` (every file page), on a route group, on a page package's mount (`MapPagePackage(...)`) and on an endpoint that returns `Page.Render`; each endpoint it is put on carries an [`OfflinePageMetadata`](#endpoint-metadata). What the server then does ([ADR 0075](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)):
+
+- A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker may store it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
+- Its payloads are always complete: it ignores `X-Netjes-Segments`, so every layout's props are in it and a stored payload works after any page. With `CachePage`, one payload entry is kept whatever that header says.
+- While any endpoint carries it, every page the renderer writes carries `X-Netjes-Offline-Scope`, whose visitor the worker keeps stored pages for ([`NetjesHeaders`](#netjesheaders)). A visitor whose scope is `unknown` gets no `X-Netjes-Offline`.
+- `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#no-store-and-a-service-workers-cache)).
+- The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#what-netjes-checks)).
+
 ### IPageCache
 
 ```csharp
@@ -7106,9 +7577,9 @@ public static IEndpointConventionBuilder MapLocaleRedirect(this IEndpointRouteBu
 
 - `AddNetjesLocalization` turns on locale routing: request localization driven only by the `[lang]` route value, with parent-culture fallback off. With it, the payload carries the locale, `<html lang>` follows it, and `useLocale()` returns it.
 - `UseNetjesLocalization`, after `UseNetjes()`, sets the request culture from the route value. An unsupported locale gets the not-found page (in the default culture) on a page, and a bare 404 on any other endpoint with the parameter; a supported one in another case is replaced by its configured name.
-- `MapLocaleRedirect` maps `/`, for `GET` and `HEAD`, to a redirect to the browser's best supported locale by `Accept-Language` (an `nl-BE` browser goes to `/nl`), else the default. Keep the pages under `app/[lang]/`: an `app/page.tsx` next to it ties with it for `/`, so ASP.NET Core answers 500 there, and Netjes reports it as a route warning ([An endpoint that ties with a page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#an-endpoint-that-ties-with-a-page)).
+- `MapLocaleRedirect` sends a visitor to their locale where the URL names none: the culture in the cookie `LocaleCookie` names when it is supported, else the browser's best supported locale by `Accept-Language` (an `nl-BE` browser goes to `/nl`), else the default. It maps `/`, for `GET` and `HEAD`, to a 307 to that locale (query string kept; a client navigation gets a redirect payload), and answers every other `GET` or `HEAD` without a locale and without a file extension that a localized page answers once the locale is in front with a 307 there (`/about` to `/nl/about`, query string and base path kept; a client navigation gets a redirect payload). The app's own endpoints, pages outside `[lang]`, other methods and anything below `/_netjes/` are left alone, and a location that could lead off the site is never sent. The answers vary on `Accept-Language`, and on `Cookie` with a locale cookie. With `PrefixDefaultLocale = false` it maps nothing at `/`, the default home, and sends only a visitor whose locale is another culture on, with a 307 to that culture's URL where routing gives it to the same page. Keep the pages under `app/[lang]/`: in prefix mode an `app/page.tsx` next to it ties with it for `/`, so ASP.NET Core answers 500 there, and Netjes reports it as a route warning ([An endpoint that ties with a page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#an-endpoint-that-ties-with-a-page)).
 
-`NetjesLocalizationOptions` has `SupportedCultures` (default `["en"]`, the first is the default) and `RouteParameter` (default `lang`). See [redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md#internationalized-routing).
+`NetjesLocalizationOptions` has `SupportedCultures` (default `["en"]`, the first is the default), `RouteParameter` (default `lang`), `PrefixDefaultLocale` (default `true`; false puts the default locale's pages at the URL without the locale and redirects `/en/about` permanently to `/about`) and `LocaleCookie` (default `null`) ([Locales](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#locales)). See [redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md#internationalized-routing).
 
 ## Security
 
@@ -7185,6 +7656,8 @@ public static class NetjesHeaders
     public const string Antiforgery = "X-Netjes-Antiforgery";
     public const string Cookies = "X-Netjes-Cookies";
     public const string Redirected = "X-Netjes-Redirected";
+    public const string Offline = "X-Netjes-Offline";
+    public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
 ```
 
@@ -7198,6 +7671,8 @@ The headers between the client router and the server, for tests and proxies.
 | `Antiforgery` | `invalid` on the 400 a client's action call gets when its antiforgery token was refused. |
 | `Cookies` | `changed` on the response to a client's action call or form post that set or deleted a cookie other than the antiforgery cookie. |
 | `Redirected` | `1`, with `Data`, on the client router's request for the URL a redirect sent it to. Where no page answers that URL, the server answers `{ "kind": "document" }` without running the endpoint, and the router loads the URL as a document ([When the router hands over to the browser](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#when-the-router-hands-over-to-the-browser)). |
+| `Offline` | `1` on a page response a service worker may store: a 200 document or payload, read with `GET` or `HEAD`, of an endpoint marked [`AvailableOffline()`](#availableoffline), and not a draft, a client-rendered fallback, an error or not-found page, a redirect, or the response to a visitor whose scope is `unknown`. |
+| `OfflineScope` | On every page the renderer writes (documents and payloads, not-found and error pages, fresh or from the output cache) while any endpoint is marked `AvailableOffline()`, and on none otherwise: `anon` for a visitor who is not signed in; for one who is, 22 characters (base64url of a SHA-256 hash of the application's name and the user's identifier, each identity's `ClaimTypes.NameIdentifier`, else its `sub`), the same on every request and every instance, which never shows the identifier; `unknown` when the authenticated identities carry no identifier (a name alone is not unique) or disagree on it. Set as the response starts, from the request's user as authentication and authorization left it, so a page from the output cache carries the current visitor's. Not on a redirect (a loader's, a challenge's, the one to a URL's own spelling), the client router's hand-off, static files or other endpoints' answers; a page that starts before authentication ran carries neither this header nor `Offline`. `Cache-Control` is unchanged. |
 
 ## Images
 
@@ -7289,12 +7764,15 @@ public sealed class CachedPageMetadata
     public TimeSpan Duration { get; }
     public IReadOnlyList<string> Tags { get; }
 }
+
+public sealed class OfflinePageMetadata;
 ```
 
 What app code and tests read from the endpoints to find the app's pages and their loaders, as `netjes routes` does, and the settings `CachePage` was given. The report's output caching (`cached` in `--json`) does not come from `CachedPageMetadata`: it is true under any output-cache policy on the endpoint, while `CachedPageMetadata` is there only under `CachePage` ([the route table](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-route-table)). Netjes puts both on the endpoints, and their constructors are internal.
 
 - `PageRouteMetadata` is on every endpoint that serves a page: the `GET` and `HEAD` endpoint of a page file or of `MapPageLoader`, and the `POST` endpoint of `MapPageAction`. `Pattern` is the page's URL as its file names it (`/blog/[slug]`), and for a page package's page its URL where the package is mounted (`/help/articles/[slug]`), as `netjes routes` lists it; it leaves out the prefix of a route group the endpoint is mapped in, which the endpoint's own route pattern includes. `IsLoader` is true on the endpoint `MapPageLoader` maps, and false on a page file's own endpoint (a page without a loader) and on a page action's. No other endpoint carries it: not the not-found fallback, a server action, a minimal API that returns `Page.Render`, or the endpoints Netjes maps, such as `/_netjes/image`, and `/sitemap.xml` from `MapSitemap`.
 - `CachedPageMetadata` is on every endpoint `CachePage` is put on (a page loader, each file page under `MapPages().CachePage(...)`, a minimal API that returns `Page.Render`, the endpoints of a route group), with the `duration` and the `tags` it was given, in the order given. An endpoint output-cached without `CachePage` (`CacheOutput`, `[OutputCache]`, a base policy) carries none. A `CacheOutput(...)` after `CachePage` on the same endpoint replaces the policy `CachePage` set, and the metadata still holds what `CachePage` was given ([caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#under-any-output-caching)).
+- `OfflinePageMetadata` is on every endpoint [`AvailableOffline()`](#availableoffline) is put on, the endpoints of a route group, a mount or `MapPages()` included. It has no members.
 
 Read them from `Endpoint.Metadata` once the app has started, in a test through the [factory](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-app-over-http) and in the app through an injected `EndpointDataSource`:
 
@@ -7407,6 +7885,7 @@ Configuration adds list items to what a list holds already, while the delegate r
 | `StreamDocuments` | `bool` | `true` | Stream documents: the shell first, with fallbacks for what is still waiting, the rest as it is ready. `false` sends every document complete. |
 | `CrawlerUserAgents` | `string` | a regular expression matching search engine bots, social previews, validators and Lighthouse | A regular expression, matched without regard to case against the `User-Agent`; matching requests get complete documents. |
 | `ClientRenderFallback` | `bool` | `true` | In production, a document request that finds no sidecar process ready is answered with a shell .NET writes, and the browser renders the page. `false` waits for a restart and shows the error page if none comes in time. See [rendering](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#when-no-sidecar-is-ready). |
+| `SiteUrl` | `Uri?` | none | The site's public URL, such as `https://blog.example`: the metadata base that relative metadata URLs (the canonical and alternate URLs, `og:url`, the Open Graph and Twitter images) resolve against, under the base path, and the URL of `MapSitemap()` and `MapRobotsTxt()` without one. An absolute `http` or `https` URL without a query, a fragment or credentials; another value stops the app at startup. Never taken from the request ([The metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)). |
 | `Lang` | `string` | `en` | The `lang` attribute of `<html>`. With `AddNetjesLocalization` the request's locale is used instead, and a loader's `PageMetadata.Lang` wins over both for its pages ([The `lang` attribute](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-lang-attribute)). |
 | `IncludeErrorDetails` | `bool?` | `true` in the Development environment, else `false` | Show exception messages and stacks in error pages and in failed actions' and deferred values' messages. Without them, an exception's message stays on the server: an error page gets the status's reason phrase, a failed deferred value `Something went wrong` and a server action call Netjes's own message, each with `withheld` true ([`ErrorPageProps`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#errorpageprops)). The one case that differs is a 4xx from a server action call made by the client, such as a `BadHttpRequestException`, whose message is always sent. |
 
@@ -7492,6 +7971,8 @@ These are not bound from configuration.
 |---|---|---|---|
 | `SupportedCultures` | `string[]` | `["en"]` | The locales, by culture name. The first is the default. A name matches only that culture exactly. |
 | `RouteParameter` | `string` | `lang` | The route parameter that holds the locale: `app/[lang]/...`. |
+| `PrefixDefaultLocale` | `bool` | `true` | Whether the default locale is in the URL (`/en/about`). False puts its pages at the URL without it (`/about`), through the pages' own loaders, actions and authorization, and answers `/en/about` with a permanent redirect to `/about`. A page outside `[lang]` at such a URL stops startup ([The default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix)). |
+| `LocaleCookie` | `string?` | `null` | The cookie that holds the visitor's chosen culture, which `MapLocaleRedirect` follows ahead of `Accept-Language` for a URL without a locale. Netjes reads it and never sets it. Null reads none ([The locale redirect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect)). |
 
 ### SkiaImageOptions
 
@@ -7586,22 +8067,31 @@ netjes generate: unknown option '--chek'; did you mean '--check'?
 ## netjes new
 
 ```text
-netjes new <dir> [--name <Name>] [--packages] [--skip-install]
+netjes new <dir> [--name <Name>] [--packages] [--package-manager npm|pnpm] [--compose] [--skip-install]
 ```
 
-Creates an app in `<dir>`, runs `npm install` in it, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app)). `npm install` brings Playwright's package and no browser; `npx playwright install chromium` fetches that once.
+Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app)). Fetch Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
 
 | Argument or option | What it does | Default |
 |---|---|---|
 | `<dir>` | The folder to create the app in. It must not exist yet, or be empty. | asked for in a terminal; required otherwise |
 | `--name <Name>` | The .NET project name and root namespace. | the folder name in PascalCase: `my-shop` gives `MyShop` |
 | `--packages` | Use the Netjes NuGet and npm packages even when netjes runs from a Netjes checkout. | off; outside a checkout the packages are used anyway |
-| `--skip-install` | Do not run `npm install` in the new app. | off |
+| `--package-manager npm\|pnpm` | Choose the package manager for installation and the generated Docker setup. | pnpm when detected, otherwise npm |
+| `--compose` | Include the Compose files and a Docker development stage for a standalone pnpm app. npm apps already include them. | off for pnpm |
+| `--skip-install` | Write the app and print its install command for you to run. | off |
 
 ```bash
 npx netjes new my-shop
 npx netjes new my-shop --name Shop --skip-install
+pnpm dlx netjes new apps/my-shop
 ```
+
+`netjes new` selects pnpm when launched by pnpm or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. Use `--package-manager npm` or `--package-manager pnpm` to choose explicitly. With pnpm, the next steps are `pnpm dev` and `pnpm run build`.
+
+For a standalone pnpm app, run `docker build .` from the app folder to build the production image. Pass `--compose` when creating the app to also get the three Compose files and a `dev` stage. Start the development stack with `docker compose up` or develop on the host with `pnpm dev`. See [pnpm images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images).
+
+In a pnpm workspace the CLI rejects `--compose` and warns if the new folder is outside the `packages` globs. Add the folder to those globs and run `pnpm install` to include it in the workspace lockfile. The scaffold writes `Dockerfile` and `Dockerfile.dockerignore` in the app and appends any root `.dockerignore` rules to the generated ignore file. From the workspace root, build with `docker build -f apps/my-shop/Dockerfile .`, using the app's actual path.
 
 Names. The project gets three names: a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. From the folder name `my-shop` they are `MyShop`, `my-shop` and `My Shop`; a name that starts with a digit gets `App` in front (`1shop` gives `App1shop`), and accents are dropped (`Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`). `--name` is used as given for the .NET name, and must be letters and digits starting with a letter; the npm name and the title are made from it (`--name MyShop` gives `my-shop` and `My Shop`). netjes refuses, before it writes anything:
 
@@ -7615,7 +8105,7 @@ How the app references Netjes. From the published package, the `.csproj` gets `<
 
 Without `<dir>`, netjes asks for the folder when stdin and stdout are a terminal, and fails as a usage error otherwise, so scripts and CI never hang on a prompt. An empty answer or Ctrl+D at the prompt is a usage error too; Ctrl+C stops netjes with exit code 130, before it writes anything.
 
-When `npm install` fails, the app stays where it is: netjes says so on stderr and exits with npm's exit code. Fix what npm reported, then run `npm install` in the app.
+When installation fails, netjes prints where the app is and returns the package manager's exit code. Fix the error and run `npm install` or `pnpm install` in the app.
 
 ## netjes dev
 
@@ -7889,6 +8379,7 @@ export default defineConfig({
 netjes({
   appDir: 'app',
   basePath: '/docs',
+  serviceWorker: 'sw.ts',
   tailwind: true,
   query: { defaultOptions: { queries: { staleTime: 5 * 60_000 } } },
   test: true,
@@ -7900,6 +8391,7 @@ netjes({
 |---|---|---|---|
 | `appDir` | `string` | `'app'` | The folder of page files, relative to the Vite root. It must match `Netjes:AppDirectory` in the .NET app. |
 | `basePath` | `string` | none | The path the app is mounted under with `app.UsePathBase(...)`, such as `'/docs'`. Built asset URLs get it (Vite's `base`); links, forms, redirects and router calls get it from the server at runtime. It must match the base path in `Program.cs`. |
+| `serviceWorker` | `string` | none | The entry for the app's [service worker](#service-worker), relative to the Vite root. |
 | `tailwind` | `boolean` | `true` | Adds `@tailwindcss/vite`. Import Tailwind with `@import "tailwindcss";` in a stylesheet that a layout imports. With `false`, `tailwindcss` and `@tailwindcss/vite` need not be installed. |
 | `query` | `boolean \| { defaultOptions?: DefaultOptions }` | `true` | The built-in TanStack Query client, which loaders seed with `.WithQuery(key, data)`. `false` removes it, and TanStack Query with it, from the bundle. An object configures the client; its `defaultOptions` are merged over the Netjes defaults (`staleTime` of one minute, so seeded data is not fetched again at once). Under Vitest, unless `test` is `false`, the plugin hands the same `defaultOptions` to `createTestApp()`, which keeps all of them but `retryDelay` and the queries' `gcTime` ([Vitest defaults](#vitest-defaults)). |
 | `test` | `boolean` | `true` | Vitest defaults, below. `false` adds none. |
@@ -7965,7 +8457,8 @@ In development, when the .NET app renders a page of an installed page package th
 
 - input: the Netjes client entry; output: `dist/client/`, emptied first;
 - a manifest in `dist/client/.vite/manifest.json`, from which the .NET app learns the routes and the assets of each page in production. The app never serves the `.vite/` folder: a request for it answers 404;
-- with `packages`, a build record in `dist/client/.vite/netjes.json`, where the .NET app finds the page packages in production, which has no `node_modules` to read them from. It lists each package's name, version, `peerDependencies.netjes`, folder of pages and, when its `netjes` field names one, its `nuget` package, and maps each of its convention files' ids to the file's key in the manifest. Without packages there is no record.
+- with `packages`, a build record in `dist/client/.vite/netjes.json`, where the .NET app finds the page packages in production, which has no `node_modules` to read them from. It lists each package's name, version, `peerDependencies.netjes`, folder of pages and, when its `netjes` field names one, its `nuget` package, and maps each of its convention files' ids to the file's key in the manifest. Without packages there is no record;
+- the [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) at the root of `appDir` (`favicon.ico`, `icon*`, `apple-icon*`, `manifest.webmanifest` or `manifest.json`), copied into `dist/client/`, and their list in `dist/client/.vite/metadata-files.json` (`{ "files": ["icon.svg", "manifest.webmanifest"] }`), which the .NET app links in production: never a file that only `public/` put there. No list without such files. A file of the same name in `public/` fails the build, naming both.
 
 ```json
 {
@@ -7991,6 +8484,12 @@ In development, when the .NET app renders a page of an installed page package th
 Both builds stop on a route handler in `appDir` or in a page package's folder of pages: a file named `route` plus one extension (`route.ts`, `route.js`; a test such as `route.test.ts` is not one), outside private folders (`_lib/`) and slots (`@modal/`). The error names the first in ordinal order, with the message the app stops with in development: route handlers are C# in Netjes, and an API is a minimal API endpoint (`app.MapGet`, `app.MapPost`; [What is not there](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#what-is-not-there)).
 
 `netjes build` runs both, after regenerating `generated/netjes.ts`, and `dotnet publish` runs `npm run build`, which the template defines as `vite build && vite build --ssr`.
+
+### Service worker
+
+Set `netjes({ serviceWorker: 'sw.ts' })` to compile the app's worker after the client build. Vite bundles the entry and its imports into one classic script at `dist/client/sw.js`. The fixed filename lets browsers check the same URL for updates across deploys. The worker can use `__NETJES_BUILD__`, a string with the first 12 hexadecimal digits of the client manifest's SHA-256 hash. To use it in TypeScript, add `declare const __NETJES_BUILD__: string;` to the worker source.
+
+Register the worker from browser code with [`registerServiceWorker()`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#registerserviceworker). For an app under `/docs`, the script URL is `/docs/sw.js` and its scope is `/docs/`. The dev server skips the worker build.
 
 ### Resolution and dependencies
 
@@ -8277,7 +8776,7 @@ export default definePage(pages['/blog/[slug]'], function Post({ title, body }) 
 - Give each page a title of its own (`metadata`, or `PageMetadata` from C#), and keep the "Skip to content" link the first thing in the root layout, `app/layout.tsx`, that takes the focus, also when the root layout is kept bare and the site's chrome is in a group layout such as `app/(site)/layout.tsx`: after a client navigation the router announces the page by its title and starts the focus over at the top ([references/routing.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md)).
 - Never edit `generated/netjes.ts`; regenerate it and commit it with the change.
 - Anything in `Netjes:PublicConfig` or shared props is sent to the browser. So is the route of each endpoint with an `endpointUrl` key, one mapped only in Development included, once any component calls `endpointUrl`: keep secrets out of routes, and authorize on the endpoint.
-- Caching, streaming and static export have sharp edges: read [references/caching-and-streaming.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md) before using `.CachePage`, `Page.Defer` or `netjes export`.
+- Caching, streaming and static export have sharp edges: read [references/caching-and-streaming.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md) before using `.CachePage`, `Page.Defer`, `netjes export` or `netjes/service-worker` (offline pages).
 - Shipping: [references/deployment.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/deployment.md).
 
 ## Commands
@@ -8319,6 +8818,7 @@ ASP.NET Core does the routing: every page file becomes an endpoint with an ordin
 | `not-found.tsx` | Rendered for `Page.NotFound()` from a loader below it, and the root one for unknown URLs, except below a page package's mount, where the package's renders. |
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` / `Page.Unauthorized()` and for empty 403/401 responses from authorization; without one, the error page renders. |
 | `global-error.tsx` | In `app/` only: rendered without any layout when even the error page fails. |
+| `favicon.ico`, `icon.svg` (`.png`, `.ico`, `.jpg`; `icon1.png` and on), `apple-icon.png` (and on), `manifest.webmanifest` | At the root of `app/` only: served at the site root and linked from every page (with a content hash, type and sizes, under the base path). Write no `<link>` tags or `metadata.icons` for them. The same name in `public/` stops the app; in a subfolder or a page package they are ignored with a route warning. |
 
 Built-in pages stand in for missing boundary files.
 
@@ -8369,6 +8869,8 @@ ASP.NET Core ranks the endpoints a URL matches by order (pages and `MapGet` endp
 - From C#: `.WithMetadata(new PageMetadata { Title = post.Title, Description = ... })` on the loader's result, merged over the files' metadata, so the layouts' title templates wrap `Title`; `AbsoluteTitle = ...` is a title they leave alone.
 - `<html lang>` is `NetjesOptions.Lang` (or the locale), and `PageMetadata.Lang = "nl"` from a loader sets it: a layout loader's for the pages below it, a page loader's wins. A client navigation updates it, and a page without one goes back to the app's. It must be a BCP 47 tag's shape, or setting it throws. Do not set `document.documentElement.lang` in an effect.
 - Below a layout that sets a title, use `metadata`, not a `<title>` element (that makes a second title).
+- `export const viewport: Viewport = { themeColor: '#123', viewportFit: 'cover' }` in a layout or page sets the one `<meta name="viewport">` every document has (default `width=device-width, initial-scale=1`), the `theme-color` tags (one per `{ color, media }`) and `color-scheme`. Never render a viewport `<meta>` yourself: that makes a second one.
+- Write metadata URLs relative (`alternates.canonical: '/blog'`, `openGraph.images: '/og.png'`): they resolve against `Netjes:SiteUrl` in configuration (or `metadataBase`), under the base path. `app.MapSitemap()` and `app.MapRobotsTxt()` without a URL use it too. `metadata.appleWebApp` and `metadata.manifest` cover an installable app.
 - Code the first paint needs, such as a theme set on `<html>`, goes in `<Script id="theme" strategy="beforeInteractive">{code}</Script>` first in the root layout (a script takes no focus, so the skip link after it stays first): the server writes inline code where it stands and the parser runs it there. An external `beforeInteractive` script runs once the shell is parsed, in order, before the page's code; hydration waits for it, and inline code runs before it. That holds in a server-rendered document: a component that mounts in the browser, after a client navigation or when no sidecar was ready, adds its script after mounting, as `afterInteractive` does. Keep them outside Suspense boundaries. Under a hash-based policy, list the hash of the code as the document carries it, which `inlineScriptHashes` from `netjes/testing` gives, and an external script's origin in `script-src`.
 
 ## Protecting sections
@@ -8390,7 +8892,7 @@ A page package is an npm package and a NuGet package of one version that bring p
 
 ## Base path and locales
 
-`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it.
+`app.UsePathBase("/docs")` with `netjes({ basePath: '/docs' })`; links, forms and redirects add it, and app code is written as if at the root (`useHref(path)` for a plain `<a>`). Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` reads it. `MapLocaleRedirect` sends `/` and any URL without a locale that a localized page answers (`/about`) to the visitor's locale with a 307: the cookie `LocaleCookie` names, then `Accept-Language`, then the default. `PrefixDefaultLocale = false` serves the default locale at URLs without it (`/about` in English, `/nl/about` in Dutch) through the page's own loader, actions and authorization, and redirects `/en/about` permanently to `/about`; write default-locale links without the locale.
 
 ## More
 
@@ -8592,6 +9094,27 @@ function ActivityFeed({ activity }: { activity: PromiseLike<ActivityItem[]> }) {
 - A boundary that is ready when the shell goes out is written in place, so it shows without JavaScript too.
 - A value that fails rejects, so `use()` throws to the nearest `error.tsx`: with error details off its message is a stand-in marked `withheld`, and a cancelled task fails with "The value was cancelled".
 
+## Offline pages
+
+A few opted-in pages can open without a network through the app's own service worker, built on `offlinePages()` from `netjes/service-worker`:
+
+```ts
+// sw.ts, type-checked with "lib": ["ES2023", "WebWorker"]
+import { offlinePages } from 'netjes/service-worker';
+declare const self: ServiceWorkerGlobalScope;
+const offline = offlinePages({ fallback: '/offline', basePath: '' });
+self.addEventListener('install', (e) => offline.install(e));
+self.addEventListener('activate', (e) => offline.activate(e));
+self.addEventListener('fetch', (e) => { if (offline.handle(e)) return; /* the app's own rules */ });
+self.addEventListener('message', (e) => offline.message(e));
+```
+
+- The worker stores only what the server marked with `X-Netjes-Offline: 1` (the page endpoints opted in with `.AvailableOffline()`), in one cache per visitor and registration, and serves a stored copy when the network fails or is slower than `networkTimeout` (3000 ms). A page load it has no copy of gets the `fallback` page, a payload a network error, so the router keeps the page on screen.
+- Stored pages belong to the visitor in `X-Netjes-Offline-Scope`: a page for another visitor (sign-in, sign-out, another account, `unknown`) deletes every stored page, and an answer whose request began before that is never stored. A marked page whose visitor had no cache as its request began, and has one once its answer arrives (the first opted-in page after a change, or one on its way when another page opened the cache), is fetched once more in the background, never a third time. That second request is an ordinary one: stored only when its visitor's cache existed, alone, as it began and was not deleted on its way; after a sign-out its answer is the next visitor's. A visitor whose cache existed as the original request began (even one a clear deleted on the way) gets no second request. After `await clearOffline()` resolves, nothing whose request began before it was called is stored, that second request included. On a shared device, sign out, then `await clearOffline()`: it deletes the page caches by name and needs no worker. Without Web Locks in the browser it stores and serves no pages (the fallback page is still stored).
+- The fallback page is fetched without cookies and survives every change of visitor: it must show nothing personal.
+- It takes only same-origin `GET`s below the base path: page loads, payload requests and files under `/assets/` named as Vite names its built files (it goes by the name alone, and fetches them without cookies). JSON endpoints, event streams and other origins are left to the app's own rules.
+- `keep(urls)` (the client's `netjes:keep` message, answered on the message's port once done) stores pages ahead; `clear()` deletes every stored page.
+
 ## Static export
 
 `npx netjes export [dir]` builds, runs the app once in Production and writes every page as static HTML (default `out/`). `dir` must be inside the app: `netjes export` refuses any other folder before it builds. Dynamic pages need `.StaticParams(...)` (`.StaticParams<PostStore>(s => s.All.Select(p => new { slug = p.Slug }))`, arrays for catch-all parameters); pages that need a server take `.ExcludeFromExport()`. The export fails before writing anything for a dynamic page without static params, a page with a page action, or a page that requires authorization. Exported pages navigate with full page loads and carry no antiforgery token.
@@ -8608,7 +9131,7 @@ Leave `/_netjes/` out of `disallow`: `<Image>` serves every image through `/_net
 
 ## More
 
-[Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.
+[Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md), [Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/testing.md -->
 
@@ -8830,7 +9353,13 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0069 – A page keeps values with its history entry, and hears when Back shows it from memory](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0069-a-page-keeps-values-with-its-history-entry-and-hears-when-back-shows-it-from-memory.md): `useHistoryState` keeps values by name in `history.state`, carried over while the page stays on screen and set by a navigation's `historyState`, initial while hydrating; the router keeps the keys of others; `useHistoryRestore` calls back when Back or Forward shows a page from memory.
 - [0070 – A page can hold a navigation and ask, Back and Forward included](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0070-a-page-can-hold-a-navigation-and-ask-back-and-forward-included.md): `useNavigationGuard` asks before links, forms that navigate, the router's calls and the browser's Back and Forward; for Back and Forward the router keeps each entry's place in `history.state`, puts the entry back, then asks; `proceed()` always works, a newer navigation takes the place of one waiting, and what unloads the document goes through `beforeunload` alone.
 - [0071 – A navigation that fails keeps the page, and a redirect to no page loads a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md): a navigation, a refresh or a form post that gets no answer while the browser is online, or a server error that is no page, keeps the page and sets `useNavigation().error` (`kind`, `status`, `location`); `refresh()` does not reject; Back and Forward step back; an offline browser and a redirect `fetch` cannot follow load the document; the request a redirect leads to carries `X-Netjes-Redirected`, and where no page answers the URL the server says to load it as a document, so its endpoint runs once.
+- [0072 – Metadata files live at the app root, are served at the site root and are linked by the server](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0072-metadata-files-are-served-and-linked-by-the-server.md): `favicon.ico`, `icon*`, `apple-icon*` and the web app manifest at the root of `app/` are served at the site root by those names only, never as a file server over `app/`; the server sends their links, with a content hash and the sizes from each file's header, in `document.head`, which `Document` and the client-render shell write; production links only the files the build listed; a file of the same name in `public/` stops the start and the build.
+- [0073 – SiteUrl is the metadata base, and every document has one viewport tag](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md): `NetjesOptions.SiteUrl`, never the request's host, is the base relative metadata URLs resolve against under the base path, unless `metadataBase` says otherwise, and the URL of `MapSitemap()` and `MapRobotsTxt()` without one; `export const viewport` merges down the layouts, and the route tree writes exactly one viewport tag for every document, which `Document` no longer writes.
+- [0074 – Paths without a locale redirect to the visitor's locale, and the default locale can go without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md): with `MapLocaleRedirect`, a GET or HEAD without a locale that routing gave to no endpoint of the app's own and that a localized page answers with a locale in front gets a 307 to the visitor's locale (a cookie the app names, then `Accept-Language`, then the default); `PrefixDefaultLocale = false` routes such a path again with the default locale in front, so the page's own loader, actions and authorization answer it, and `/en/about` redirects permanently to `/about`; every location is checked to stay on the site.
+- [0075 – Pages opt in to offline storage, and the server marks what may be stored and whose it is](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md): `.AvailableOffline()` marks the pages a service worker may store; their 200 page responses read with `GET` or `HEAD` carry `X-Netjes-Offline: 1` (not a draft, a form post's response, a client-rendered shell, a boundary or a redirect) and complete payloads; while any page is opted in, every page the renderer writes carries `X-Netjes-Offline-Scope`, `anon`, a hash of the app's name and the user's identifier, or `unknown`, set from the request's final user, and no redirect and nothing answered before authentication does; the worker keeps one visitor's pages in one cache named by the scope, stores a response only in the cache its request saw, and deletes it when the scope changes; `clearOffline()` deletes the page caches by name; `Cache-Control` is unchanged; pages are not told they show a stored copy.
+- [0076 – Build service workers as a classic script](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0076-build-service-workers-as-a-classic-script.md). The Vite client build emits one unhashed worker with the client manifest's hash, and registration uses the app's base path.
 - [0077 – The app supplies Vite and Tailwind](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0077-the-app-supplies-vite-and-tailwind.md) records how the dev sidecar and the plugin resolve the app's tools and how linked page packages extend the exported strict TypeScript config.
+- [0078 – Netjes new follows the package manager](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0078-netjes-new-follows-the-package-manager.md): the scaffold follows npm or pnpm, and a pnpm workspace app's Docker image builds from the workspace root.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -8845,10 +9374,33 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 ### Added
 
 - `netjes/tsconfig.strict-app.json` exports the strict TypeScript compiler options. A page package can extend it by package name and set its own `include` and ambient `types`. The linked-package `extends` check also looks for shared JSON configs under conditional exports. If it reports a missing base, install the shared config as a devDependency of the workspace package that references it and use an entry that TypeScript and Vite can both resolve. [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#pnpm-workspaces)
+- `.AvailableOffline()` lets the app's service worker keep a page for offline use, on `MapPageLoader`, `MapPages()`, a route group, a page package's mount or an endpoint that returns `Page.Render`. Its 200 documents and payloads, read with `GET` or `HEAD`, carry `X-Netjes-Offline: 1`; a draft, a failed form post's page, a page action's response, the client-rendered fallback, an error or not-found page and a redirect do not. Its payloads are always complete (it ignores `X-Netjes-Segments`), and `CachePage` keeps one payload entry for it. `Cache-Control` is unchanged. Endpoints carry `OfflinePageMetadata`. Nothing changes for an app that does not call it ([AvailableOffline](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#availableoffline), [ADR 0075](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)).
+- While any endpoint is `AvailableOffline()`, every page the renderer writes (a page, a not-found or error page, a document or a payload, fresh or from the output cache) carries `X-Netjes-Offline-Scope`, from the request's user as authentication left it: `anon`, a hash of the application's name and the user's identifier (`ClaimTypes.NameIdentifier`, else `sub`), or `unknown` for a signed-in visitor without one or whose identities disagree, who then gets no `X-Netjes-Offline`. Redirects, static files and other endpoints carry no scope, and a page answered before authentication ran carries neither header. `Cache-Control` is unchanged everywhere. A service worker drops what it stored when the scope changes. A proxy in front of the app passes both headers through ([Proxies and base paths](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#proxies-and-base-paths)). An app whose users are identified only by a name claim adds a `NameIdentifier` claim, or its users get no stored pages. The scope is the request's user: an app that tells visitors apart some other way (its own cookie, no `ClaimsPrincipal`) must not mark those pages `AvailableOffline()`, since they would all be stored as `anon`.
+- While any endpoint is `AvailableOffline()`, the Content-Security-Policy check warns when the policy refuses the app's service worker: the list that governs workers (`worker-src`, else `child-src`, else `script-src`, else `default-src`) allows neither `'self'` nor a host, or is the list of scripts and holds `'strict-dynamic'`. Add `worker-src 'self'` ([What Netjes checks](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#what-netjes-checks)).
+- Metadata files: `favicon.ico`, `icon.svg` (or `.png`, `.ico`, `.jpg`, `.jpeg`, and `icon1.png` and on), `apple-icon.png` (and on) and `manifest.webmanifest` or `manifest.json` at the root of `app/` are served at the site root and linked from every page, as in Next.js: the `icon` and `apple-icon` files with a content hash, their type and the `sizes` read from the file, `favicon.ico` (`sizes="any"`) and the manifest at their plain URLs, all under the base path too, also in the document .NET writes when no sidecar is ready. `npm run build` copies them into `dist/client` and lists them; production links only those. Nothing else in `app/` is served. A file of the same name in `public/` stops the app in development and fails the build, naming both; one below the root of `app/`, or in a page package, is a route warning and is ignored. An app that linked its icons by hand can move them into `app/` and drop the `<link>` tags and `metadata.icons`; one that does nothing keeps working ([Icons and the manifest](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest), [ADR 0072](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0072-metadata-files-are-served-and-linked-by-the-server.md)).
+- `export const viewport` in layouts and pages (`Viewport` from `netjes`), merged down to the page: `width`, `initialScale`, `maximumScale`, `userScalable`, `viewportFit`, `interactiveWidget` and the rest in the one viewport tag, `themeColor` (one color or one per `media`) as `theme-color` tags, winning over `metadata.themeColor`, and `colorScheme`. Every document has exactly one viewport tag, `width=device-width, initial-scale=1` by default ([The viewport](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-viewport), [ADR 0073](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0073-siteurl-is-the-metadata-base-and-every-document-has-one-viewport-tag.md)).
+- `NetjesOptions.SiteUrl` (`Netjes:SiteUrl`), the site's public URL, and `metadata.metadataBase`: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against them, under the base path, so an app writes them relative. `metadataBase: null` turns that off. `SiteUrl` is validated at startup (an absolute `http` or `https` URL without a query, a fragment or credentials) and is never taken from the request. Without one, URLs stay as given and development warns once about a relative image ([The metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)).
+- `app.MapSitemap()` and `app.MapRobotsTxt()` without a URL use `SiteUrl`, and stop the app at startup when it is not set. `netjes export` warns when `SiteUrl` is a loopback address ([Sitemap and robots](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#sitemap-and-robots)).
+- `renderDocument` from `netjes/testing` takes `head`, the links to the app's metadata files the server would send, and `siteUrl`, so a document test can check the icon links and absolute metadata URLs. A test without them is unchanged ([`renderDocument`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#netjestesting)).
+- `metadata.manifest` writes `<link rel="manifest">` (a manifest file in `app/` wins), and `metadata.appleWebApp` (`capable`, `title`, `statusBarStyle`, `startupImage`) writes the tags iOS reads for a page added to the home screen ([Fields](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#fields)).
+- `NetjesLocalizationOptions.PrefixDefaultLocale = false` puts the default locale's pages at the URL without the locale: `/about` renders `app/[lang]/about/page.tsx` in the default culture, through the page's own `MapPageLoader` loader, `MapPageAction` action, their authorization and every other convention, and `useLocale()`, `params.lang` and `<html lang>` say the default; other cultures keep their prefix (`/nl/about`). `/en/about`, in any case, answers a permanent redirect to `/about` (a client navigation gets a redirect payload). The locale parameter then takes only supported cultures, so `/pricing` beside `app/[lang]/[slug]/page.tsx` is the slug page in the default culture. The prefix stays where the URL without it would be another locale, a path below `/_netjes/` or another endpoint (`/en/nl`, a slug page). A page outside `[lang]` at a localized page's URL without the locale (`app/about/page.tsx` beside `app/[lang]/about/page.tsx`, or a mounted package's page) stops startup with a `RouteConflictException` that names both files. A page package mounted below `/[lang]` is at its URL without the locale for the default locale, its pages and the endpoints mapped through its mount alike. The generated file lists each localized page's URL without the locale as well (`route('/about')`, `isHref('/about')`): run `npx netjes generate`. With `MapLocaleRedirect`, a visitor whose locale is another culture gets a 307 to that culture's URL where routing gives it to the same page, and the default's page where that URL is another page's or an endpoint of the app's; the others get the default's page, all varying on `Accept-Language`; `MapLocaleRedirect` maps nothing at `/` in this mode. Prefix-only stays the default, so nothing changes until an app sets it; an app that sets it writes its default-locale links without the locale, since a link with it costs a redirect, except to a page whose URL without the locale starts with another locale or with `_netjes`, or is another endpoint's (`/en/nl`), which keeps it ([The default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix), [ADR 0074](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0074-paths-without-a-locale-redirect-to-the-visitors-locale-and-the-default-locale-can-go-without-a-prefix.md)).
+- `NetjesLocalizationOptions.LocaleCookie` names a cookie holding the visitor's chosen culture, which `MapLocaleRedirect` follows ahead of `Accept-Language`, and its answers then vary on `Cookie` too. It is followed only when it holds a supported culture's name. Netjes only reads it: set it from a language switcher. It is off by default ([A language switcher](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#a-language-switcher)).
+- `netjes/service-worker` is an entry point: `offlinePages({ fallback, networkTimeout, basePath })` gives an app's own service worker offline pages in a few lines, `install`, `activate`, `fetch` and `message` handed to it. It takes only same-origin `GET`s below the base path that are page loads, the client router's payload requests or files under `/assets/` named as Vite names its built files (it goes by the name alone); pages go network first, built assets come from its cache first and are fetched without cookies. When the network fails, or is slower than `networkTimeout` (3000 ms), it serves the stored copy, then the fallback page for a page load, then a network error, so the router keeps the page on screen. It stores only the responses the server marked with `X-Netjes-Offline: 1`, without `X-Netjes-Now`, in one cache per visitor, `netjes-offline:<registration scope>:pages:<scope>:<random id>`, and the built assets a stored document lists, fetched without cookies. It stores and serves pages only where the browser has Web Locks, as every current browser does in a worker. Stored pages belong to the visitor in `X-Netjes-Offline-Scope`: a page for another visitor deletes them all, and an answer is stored only in the cache that existed, alone, when its request began, so nothing begun before a change of visitor is stored after it, and nothing begun before `clearOffline()` was called is stored after it resolves. A marked page whose visitor had no cache as its request began, and has one once its answer arrives (the first opted-in page after a sign-in, a clear or a first visit, and any still on its way when another page opened that cache), gets one more request in the background, but only when the original answer is otherwise storable (a marked 200, not reached through a redirect) and its body was received in full (a body that failed, or a redirect, gets none). That second request is an ordinary one: its answer is stored only when it is a marked 200 with a complete body and its visitor's cache existed, alone, as it began and was not deleted on its way (after a sign-out it is the next visitor's, anonymous say, and usually only opens that visitor's cache), and it is never fetched a third time. A visitor whose cache existed as the original request began gets no second request, even when a clear deleted that cache on the way. The worker's steps on its page caches run one at a time under a Web Lock, so a storage failure never lands in the middle of a read or a write. After storage fails, the worker shows no stored page until it could delete them all. `keep(urls)`, also as the message `netjes:keep`, stores pages ahead and answers on the message's port once done; `clear()` deletes every stored page. The fallback page is fetched without cookies and must show nothing personal. The module has no dependencies and the main entry never imports it, so an app that writes no worker has nothing to do. On a shared device, sign out, then `await clearOffline()`, which deletes the page caches by name. The guide lists what the worker promises and what it leaves to the app: a sign-out no page follows, a CDN that keeps a page with its scope header, a scope that is a hash and not a secret, visitors the server does not see as users ([Offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md), [React API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#netjesservice-worker)).
+- `netjes({ serviceWorker: 'sw.ts' })` builds the app's worker as a classic script at `dist/client/sw.js`, with `__NETJES_BUILD__` set to the client build ID. Set the option and call `registerServiceWorker()` in the browser to install the worker under the app's base path. Use `await keepOffline(href)` to request a stored copy. On a shared device, sign the visitor out, then `await clearOffline()`, which deletes the app's stored pages by their cache names in the page, without the worker. A stored copy keeps its query timestamps on client navigation and hard reload. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#service-worker), [React API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#offline-pages).
+- `netjes new` detects pnpm from its launcher or a workspace manifest or lockfile above the app. Use `--package-manager npm|pnpm` to choose explicitly. Run `pnpm dev` on the host for a new pnpm app. Commit its lockfile and build with `docker build .` for a standalone app, or include the app in the workspace `packages` globs and build with `docker build -f <app>/Dockerfile .` from the workspace root. See [CLI](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md#netjes-new) and [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images).
+- Pass `--compose` to `netjes new` for a standalone pnpm app to get the Compose files and a pnpm `dev` stage. Develop with `docker compose up` or `pnpm dev`. The default pnpm scaffold still provides a production Dockerfile and uses host development. See [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images).
 
 ### Changed
 
 - The dev sidecar resolves Vite from the app, including when `netjes` is linked into a workspace. The Vite plugin resolves `@tailwindcss/vite` from the app with support for import-only exports. An app that already declares compatible versions can keep its config. In a pnpm workspace, declare both tools in the app's devDependencies if they were only available through hoisting. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#the-dev-server)
+- The viewport tag moved from the document into the route tree, which writes it for every route, with or without metadata. A layout or page that rendered its own `<meta name="viewport">` now makes a second one: move its values to `export const viewport` ([The viewport](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-viewport)).
+- The template's icon is `app/icon.svg` instead of `public/favicon.svg`, and its root layout no longer sets `icons`. Existing apps need do nothing.
+- Under `MapLocaleRedirect`, a `GET` or `HEAD` without a locale that a localized page answers once the locale is in front, such as `/about` beside `app/[lang]/about/page.tsx`, answers a 307 to the visitor's locale (`/nl/about`, query string and base path kept; a client navigation gets a redirect payload) where it answered 404. The redirect at `/` keeps the query string too, and a client navigation to `/` now gets a redirect payload instead of a 307. A browser whose `Accept-Language` names a supported regional culture (`nl-BE`) gets that culture ahead of its language (`nl`), wherever the language is listed. The app's own endpoints, pages outside `[lang]`, posts, paths with a file extension, anything below `/_netjes/` and URLs no localized page answers are left as they were. The answer varies on `Accept-Language`. To find where such a URL goes, Netjes asks routing about the path with the locale in front, so an app's own matcher policy runs for that path too: an error it throws there now reaches the app's error handler for the URL without the locale as well, as it does for the URL with it. An app that wants those URLs to stay 404s drops `MapLocaleRedirect` and maps its own redirect at `/`; any other app has nothing to change. Without `MapLocaleRedirect` nothing changes ([The locale redirect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect)).
+- Missing JavaScript dependencies and builds now report both the npm and pnpm commands in startup errors. Run the command for the app's package manager. Existing apps need no code changes.
+
+### Fixed
+
+- Docker scaffolds for pnpm workspace apps now install transitive workspace dependencies, preserve the workspace root's `.dockerignore` rules at scaffold time and keep sibling packages' `bin`, `obj` and `dist` inputs available. For an existing workspace scaffold, update the filter to `--filter "{./${APP_DIR}}..."`, scope those three generated exclusions to the app folder and append your root ignore rules to `Dockerfile.dockerignore`. See [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#pnpm-images).
 
 ## [0.0.5] - 2026-11-23
 
