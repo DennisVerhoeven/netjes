@@ -1033,8 +1033,10 @@ describe('vite build with metadata files', () => {
         try {
           await symlink(path.join(root, 'shared/icon.svg'), path.join(root, 'app/icon.svg'));
           await symlink(path.join(root, 'shared/manifest.json'), path.join(root, 'app/manifest.json'));
-        } catch {
-          return false; // Windows without the right to make links
+        } catch (error) {
+          // Windows without the right to make links; anywhere else a failure is the test's.
+          if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') return false;
+          throw error;
         }
         return true;
       },

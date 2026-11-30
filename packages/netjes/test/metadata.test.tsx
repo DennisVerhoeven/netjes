@@ -454,11 +454,11 @@ describe('viewport', () => {
     try {
       const html = await htmlFor(
         { metadata: { other: { viewport: 'width=500', 'x-kept': 'yes' } } satisfies Metadata },
-        {},
+        { metadata: { other: { ' viewport ': 'width=550' } } satisfies Metadata },
         { metadata: { other: { VIEWPORT: 'width=600' } } },
       );
 
-      expect(html.match(/<meta name="viewport"[^>]*>/gi)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
+      expect(html.match(/<meta name="\s*viewport\s*"[^>]*>/gi)).toEqual(['<meta name="viewport" content="width=device-width, initial-scale=1"/>']);
       expect(html).toContain('<meta name="x-kept" content="yes"/>');
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('metadata.other sets a viewport'));
     } finally {
@@ -631,6 +631,8 @@ describe('metadataBase', () => {
     try {
       fresh.resolveMetadata([], { openGraph: { images: 'https://acme.test/abs.png' } });
       fresh.resolveMetadata([], { openGraph: { images: '/og-a.png' } }, undefined, { siteUrl: 'https://acme.test' });
+      // A network-path image names its own host: a preview can load it without a base.
+      fresh.resolveMetadata([], { openGraph: { images: '//cdn.example/card.png' }, twitter: { images: '//cdn.example/tw.png' } });
       expect(warn).not.toHaveBeenCalled();
       fresh.resolveMetadata([], { openGraph: { images: '/og-a.png' } });
       fresh.resolveMetadata([], { twitter: { images: '/tw-a.png' } });
