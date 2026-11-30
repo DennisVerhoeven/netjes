@@ -35,7 +35,13 @@ const register = vi.fn(async () => registration);
 function storage(entry: unknown = initialState) {
   const names = new Set([documentsName, payloadsName, assetsName, shellName, 'app-data']);
   const entries = new Map<string, Map<string, Response>>();
-  const changes: { operation: 'put' | 'delete'; name: string; lock: string | undefined; dropping?: boolean }[] = [];
+  const changes: {
+    operation: 'match' | 'put' | 'delete';
+    name: string;
+    lock: string | undefined;
+    key?: string;
+    dropping?: boolean;
+  }[] = [];
   let heldLock: string | undefined;
   const request = vi.fn(async (name: string, callback: () => Promise<void>) => {
     heldLock = name;
@@ -58,7 +64,10 @@ function storage(entry: unknown = initialState) {
       const state = entries.get(name) ?? new Map<string, Response>();
       entries.set(name, state);
       return {
-        match: async (key: string) => state.get(key)?.clone(),
+        match: async (key: string) => {
+          changes.push({ operation: 'match', name, lock: heldLock, key });
+          return state.get(key)?.clone();
+        },
         put: async (key: string, response: Response) => {
           const { dropping }: { dropping?: boolean } = await response.clone().json();
           changes.push({ operation: 'put', name, lock: heldLock, dropping });
@@ -256,7 +265,7 @@ describe('offline client helpers', () => {
     await expect(state(stateName, otherKey)?.json()).resolves.toEqual(otherState);
   });
 
-  it('writes the dropping state, deletes the published caches, and settles under the state cache lock', async () => {
+  it('reads and updates the state and deletes the published caches under the state cache lock', async () => {
     const publishedPages = ['kept-pages:documents', 'kept-pages:payloads'];
     const { changes, names, withLocks } = storage({ ...initialState, caches: publishedPages });
     for (const name of publishedPages) names.add(name);
@@ -266,6 +275,7 @@ describe('offline client helpers', () => {
 
     expect.soft(request.mock.calls.map(([name]) => name)).toEqual([stateName]);
     expect(changes).toEqual([
+      { operation: 'match', name: stateName, lock: stateName, key: stateKey },
       { operation: 'put', name: stateName, lock: stateName, dropping: true },
       ...publishedPages.map((name) => ({ operation: 'delete', name, lock: stateName })),
       { operation: 'put', name: stateName, lock: stateName, dropping: false },
@@ -303,7 +313,7 @@ describe('offline client helpers', () => {
 
     await expect(fallbackClear()).rejects.toThrow('netjes: the offline cache state is invalid');
     expect(cacheStorage.delete).not.toHaveBeenCalled();
-    expect(changes).toEqual([]);
+    expect(changes.filter(({ operation }) => operation !== 'match')).toEqual([]);
   });
 
   it('redraws zero and the current generation to invalidate a pending worker write', async () => {
