@@ -146,6 +146,13 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   // Set when this instance could not list, create or delete a page cache: until it has deleted every page cache it
   // stores and serves nothing, since it cannot know whose pages are there. Every listing sets it when it fails.
   let broken = false;
+  // How many times storage failed: a read or a write that awaited across a failure sees it changed, even once a later
+  // request recovered, and neither serves nor keeps what it found or wrote.
+  let failures = 0;
+  const failed = () => {
+    broken = true;
+    failures += 1;
+  };
 
   // A page cache by its whole name: the prefix, then a scope and an id and nothing else. A prefix alone would take the
   // caches of a nested app whose path goes on with `:pages:` (`/docs/:pages:x/` under `/docs/`).
@@ -154,7 +161,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     try {
       return (await caches.keys()).filter(isPageCache);
     } catch (error) {
-      broken = true;
+      failed();
       throw error;
     }
   };
@@ -179,7 +186,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
       }
       return await pageCaches();
     } catch {
-      broken = true;
+      failed();
       return undefined;
     }
   }
@@ -230,9 +237,21 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
           if (!again && !(await cache.keys()).some(isPageKey)) return { outcome: 'opened' };
           // Storage failed since the request began, here or in another request: nothing is stored until it recovered.
           if (broken) return { outcome: 'none' };
+          const epoch = failures;
+          const key = keyOf(kind, url);
           try {
-            await cache.put(keyOf(kind, url), stored(response, body));
+            await cache.put(key, stored(response, body));
           } catch {
+            return { outcome: 'none' };
+          }
+          // Storage failed while the page was being written: it is taken out again, and when that fails too, the
+          // failure keeps every stored page from being served until all are deleted.
+          if (failures !== epoch) {
+            try {
+              await cache.delete(key);
+            } catch {
+              failed();
+            }
             return { outcome: 'none' };
           }
           return { outcome: 'stored', cache: only, complete: true };
@@ -246,7 +265,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         return { outcome: storable ? 'opened' : 'none' };
       });
     } catch {
-      broken = true;
+      failed();
       return { outcome: 'none' };
     }
     if (settled.outcome === 'stored' && kind === 'document' && body !== undefined) {
@@ -313,7 +332,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
         return [];
       }
     } catch (error) {
-      broken = true;
+      failed();
       throw error;
     }
     const documents: { url: string; entry: Response }[] = [];
@@ -343,17 +362,19 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
   /** The stored copy of a page: only with Web Locks, while storage works, and from the one page cache there is. */
   async function storedCopy(kind: PageKind, url: string): Promise<Response | undefined> {
     if (!locks() || broken) return undefined;
+    // A failure while it listed or read, even one a later request recovered from: what it found may be anyone's.
+    const epoch = failures;
     let found: string[];
     try {
       found = await pageCaches();
     } catch {
-      broken = true;
+      failed();
       return undefined;
     }
     const [only, ...more] = found;
     if (only === undefined || more.length > 0) return undefined;
     const entry = await caches.match(keyOf(kind, url), { cacheName: only, ignoreVary: true });
-    if (!entry) return undefined;
+    if (!entry || failures !== epoch) return undefined;
     return kind === 'document' ? markStored(entry) : entry;
   }
 
@@ -448,7 +469,7 @@ export function offlinePages(options: OfflinePagesOptions = {}): OfflinePages {
     try {
       await deleteAll();
     } catch (error) {
-      broken = true;
+      failed();
       throw error;
     }
   }

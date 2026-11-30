@@ -481,6 +481,7 @@ describe('one visitor at a time', () => {
     expect(storage.holding(payloadKey('/m'))).toEqual([name]);
   });
 
+
   it('asks again once, and not again when that answer opens a cache too', async () => {
     network.route('/p', () => {
       const answer = (answers.get('/p') ?? 0) + 1;
@@ -1026,6 +1027,45 @@ describe('storage that fails', () => {
     network.state = 'down';
     expect((await open(worker, '/a')).text).toContain('<h1>You are offline</h1>');
     expect((await data(worker, '/b')).response.type).toBe('error');
+  });
+
+  it('serves no stored page from a listing that answered before another listing failed', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    network.state = 'down';
+    // The offline read's listing (the second, after the request's own) answers, and its answer is held back.
+    const listing = storage.keys.bind(storage);
+    const reached = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let calls = 0;
+    vi.spyOn(storage, 'keys').mockImplementation(async () => {
+      const names = await listing();
+      if (++calls === 2) {
+        reached.resolve();
+        await resume.promise;
+      }
+      return names;
+    });
+    const read = data(worker, '/a');
+    await reached.promise;
+    storage.failNext('keys');
+    await expect(worker.clear()).rejects.toThrow('keys failed');
+    resume.resolve();
+
+    expect((await read).response.type).toBe('error');
+  });
+
+  it('leaves no page reachable whose put was on its way when a listing failed', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    servePage('/b');
+    storage.before = async (call, _name, key) => {
+      if (call !== 'put' || key !== payloadKey('/b')) return;
+      storage.failNext('keys');
+      await expect(worker.clear()).rejects.toThrow('keys failed');
+    };
+    await data(worker, '/b');
+    expect(storage.holding(payloadKey('/b'))).toEqual([]);
   });
 
   it('stores nothing, and keeps the pages it has, when storing one page fails', async () => {
