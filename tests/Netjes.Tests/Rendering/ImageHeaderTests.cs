@@ -79,6 +79,8 @@ public class ImageHeaderTests
         // The width and the height are there, but the IHDR chunk is cut short.
         { ".png", Png(32, 32)[..24] },
         { ".png", WithIhdrLength(Png(32, 32), 12) },
+        // It ends before the IHDR chunk's CRC.
+        { ".png", Png(32, 16)[..30] },
         { ".ico", [0, 0, 1, 0] },
         { ".ico", Ico((32, 32))[..10] },
         { ".ico", [0, 0, 1, 0, 0, 0] },
@@ -89,6 +91,9 @@ public class ImageHeaderTests
         // A frame whose length says it ends before its dimensions, and one cut short before its stated end.
         { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x05, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0xFF, 0xD9] },
         { ".jpg", Jpeg(0xC0, 32, 16)[..30] },
+        // A frame of three components whose length leaves no room for their descriptors.
+        { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x08, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0xFF, 0xD9] },
+        { ".jpg", [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x08, 0x08, 0x00, 0x10, 0x00, 0x20, 0x00, 0xFF, 0xD9] },
         { ".jpeg", "garbage that is long enough"u8.ToArray() },
         { ".gif", Png(32, 32) },
     };
