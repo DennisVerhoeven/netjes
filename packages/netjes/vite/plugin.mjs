@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import { findPackage } from '../cli/packages.mjs';
 import {
   CONVENTION_EXTENSIONS,
   CONVENTION_FILES,
+  checkPackageTsconfig,
   commonJsDependencies,
   fileId,
   filePath,
@@ -82,10 +83,17 @@ function backendDirs(dir) {
  */
 const literalGlob = (file) => file.replace(/[()[\]{}*?|]|[!+@](?=\()/g, '\\$&');
 
-/** Loads @tailwindcss/vite only when Tailwind is on, so apps that turn it off need not install it. */
-async function tailwind() {
+/** @param {string} root */
+async function loadTailwind(root) {
   try {
-    const { default: plugin } = await import('@tailwindcss/vite');
+    let entry;
+    try {
+      entry = createRequire(path.join(root, 'package.json')).resolve('@tailwindcss/vite');
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
+    }
+    /** @type {typeof import('@tailwindcss/vite')} */
+    const { default: plugin } = entry ? await import(pathToFileURL(entry).href) : await import('@tailwindcss/vite');
     return plugin();
   } catch (error) {
     throw new Error(
@@ -94,6 +102,42 @@ async function tailwind() {
       { cause: error },
     );
   }
+}
+
+/** Loads Tailwind once Vite has the app's root and shares its state across the app's environments. @returns {import('vite').Plugin} */
+function tailwindForApp() {
+  /** @type {WeakMap<import('vite').ResolvedConfig, { plugins: import('vite').Plugin[], serverHooks: import('vite').ServerHook[] }>} */
+  const tailwind = new WeakMap();
+  return {
+    name: 'netjes:tailwind',
+    enforce: 'pre',
+    async configResolved(config) {
+      /** @type {import('vite').Plugin[]} */
+      const plugins = [];
+      /** @type {import('vite').ServerHook[]} */
+      const serverHooks = [];
+      // Tailwind's Vite-wide hooks run here and in configureServer. Vite runs the remaining hooks per environment.
+      for (const { apply, configResolved, configureServer, ...plugin } of await loadTailwind(config.root)) {
+        if (typeof apply === 'string' && apply !== config.command) continue;
+        const resolved = typeof configResolved === 'function' ? configResolved : configResolved?.handler;
+        await resolved?.call(this, config);
+        const server = typeof configureServer === 'function' ? configureServer : configureServer?.handler;
+        if (server) serverHooks.push(server);
+        plugins.push(plugin);
+      }
+      tailwind.set(config, { plugins, serverHooks });
+    },
+    async configureServer(server) {
+      /** @type {Array<() => void>} */
+      const postHooks = [];
+      for (const hook of tailwind.get(server.config)?.serverHooks ?? []) {
+        const post = await hook.call(this, server);
+        if (post) postHooks.push(post);
+      }
+      return () => postHooks.forEach((hook) => hook());
+    },
+    applyToEnvironment: (environment) => tailwind.get(environment.getTopLevelConfig())?.plugins ?? [],
+  };
 }
 
 /**
@@ -357,6 +401,9 @@ export default function netjes(options = {}) {
     // The app's route table stops it on a route handler in development, and in every command that starts it. A build
     // takes only the convention files, so it would leave one out without a word: it stops on it too, saying the same.
     async buildStart() {
+      for (const pkg of packages) {
+        if (pkg.linked) checkPackageTsconfig(pkg);
+      }
       if (!isBuild) return;
       let handler = await findRouteHandler(rootDir, appDir);
       // A package's, by its file id, as the route table names it.
@@ -477,5 +524,5 @@ export default function netjes(options = {}) {
     },
   };
 
-  return [react(options.react), plugin, packageNames.length > 0 ? packageStyles : null, options.tailwind === false ? null : tailwind()];
+  return [react(options.react), plugin, packageNames.length > 0 ? packageStyles : null, options.tailwind === false ? null : tailwindForApp()];
 }
