@@ -31,26 +31,27 @@ internal sealed class NetjesOptionsValidation : IValidateOptions<NetjesOptions>
             return null;
         }
 
+        // Each message names the setting and the reason, never the value: it may hold a password, and it goes into the
+        // startup log.
         const string Form = "Set it to the site's public URL, such as https://example.com or https://example.com/shop/.";
-        // First, and without the value: the message would otherwise put the password in the startup log.
-        if (url.IsAbsoluteUri && url.UserInfo.Length > 0)
+        if (!url.IsAbsoluteUri)
+        {
+            return $"Netjes:SiteUrl is not an absolute URL. {Form}";
+        }
+
+        if (url.UserInfo.Length > 0)
         {
             return $"Netjes:SiteUrl has credentials (a name and a password before an @), which would be written into every page's head. {Form}";
         }
 
-        if (!url.IsAbsoluteUri)
-        {
-            return $"Netjes:SiteUrl is '{url.OriginalString}', which is not an absolute URL. {Form}";
-        }
-
         if (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps)
         {
-            return $"Netjes:SiteUrl is '{url.OriginalString}', which is not an http or https URL. {Form}";
+            return $"Netjes:SiteUrl is not an http or https URL. {Form}";
         }
 
         if (url.Query.Length > 0 || url.Fragment.Length > 0)
         {
-            return $"Netjes:SiteUrl is '{url.OriginalString}', which has a query or a fragment. {Form}";
+            return $"Netjes:SiteUrl has a query or a fragment. {Form}";
         }
 
         return null;

@@ -90,6 +90,7 @@ public class NetjesOptionsValidationTests
 
         Assert.Contains("Netjes:SiteUrl", ex.Message);
         Assert.Contains("https://example.com", ex.Message); // the form that works
+        Assert.DoesNotContain(url, ex.Message); // the value itself is never repeated: it may hold what should not be logged
     }
 
     [Theory]
@@ -106,13 +107,17 @@ public class NetjesOptionsValidationTests
         Assert.DoesNotContain("user", ex.Message);
     }
 
-    [Fact]
-    public void ARelativeSiteUrl_IsRefused()
+    [Theory]
+    [InlineData("/store")]
+    [InlineData("//user:secret@example.com/")]
+    public void ARelativeSiteUrl_IsRefused_WithoutRepeatingIt(string url)
     {
-        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri("/shop", UriKind.Relative)));
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(o => o.SiteUrl = new Uri(url, UriKind.Relative)));
 
         Assert.Contains("Netjes:SiteUrl", ex.Message);
-        Assert.Contains("'/shop'", ex.Message);
+        Assert.Contains("not an absolute URL", ex.Message);
+        Assert.DoesNotContain(url, ex.Message);
+        Assert.DoesNotContain("secret", ex.Message);
     }
 
     [Fact]
