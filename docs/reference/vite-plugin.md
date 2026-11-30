@@ -20,6 +20,7 @@ The plugin returns a list of plugins: `@vitejs/plugin-react`, the Netjes plugin 
 netjes({
   appDir: 'app',
   basePath: '/docs',
+  serviceWorker: 'sw.ts',
   tailwind: true,
   query: { defaultOptions: { queries: { staleTime: 5 * 60_000 } } },
   test: true,
@@ -31,6 +32,7 @@ netjes({
 |---|---|---|---|
 | `appDir` | `string` | `'app'` | The folder of page files, relative to the Vite root. It must match `Netjes:AppDirectory` in the .NET app. |
 | `basePath` | `string` | none | The path the app is mounted under with `app.UsePathBase(...)`, such as `'/docs'`. Built asset URLs get it (Vite's `base`); links, forms, redirects and router calls get it from the server at runtime. It must match the base path in `Program.cs`. |
+| `serviceWorker` | `string` | none | The entry for the app's [service worker](#service-worker), relative to the Vite root. |
 | `tailwind` | `boolean` | `true` | Adds `@tailwindcss/vite`. Import Tailwind with `@import "tailwindcss";` in a stylesheet that a layout imports. With `false`, `tailwindcss` and `@tailwindcss/vite` need not be installed. |
 | `query` | `boolean \| { defaultOptions?: DefaultOptions }` | `true` | The built-in TanStack Query client, which loaders seed with `.WithQuery(key, data)`. `false` removes it, and TanStack Query with it, from the bundle. An object configures the client; its `defaultOptions` are merged over the Netjes defaults (`staleTime` of one minute, so seeded data is not fetched again at once). Under Vitest, unless `test` is `false`, the plugin hands the same `defaultOptions` to `createTestApp()`, which keeps all of them but `retryDelay` and the queries' `gcTime` ([Vitest defaults](#vitest-defaults)). |
 | `test` | `boolean` | `true` | Vitest defaults, below. `false` adds none. |
@@ -121,6 +123,12 @@ In development, when the .NET app renders a page of an installed page package th
 Both builds stop on a route handler in `appDir` or in a page package's folder of pages: a file named `route` plus one extension (`route.ts`, `route.js`; a test such as `route.test.ts` is not one), outside private folders (`_lib/`) and slots (`@modal/`). The error names the first in ordinal order, with the message the app stops with in development: route handlers are C# in Netjes, and an API is a minimal API endpoint (`app.MapGet`, `app.MapPost`; [What is not there](../guides/routing.md#what-is-not-there)).
 
 `netjes build` runs both, after regenerating `generated/netjes.ts`, and `dotnet publish` runs `npm run build`, which the template defines as `vite build && vite build --ssr`.
+
+### Service worker
+
+Set `netjes({ serviceWorker: 'sw.ts' })` to compile the app's worker after the client build. Vite bundles the entry and its imports into one classic script at `dist/client/sw.js`. The fixed filename lets browsers check the same URL for updates across deploys. The worker can use `__NETJES_BUILD__`, a string with the first 12 hexadecimal digits of the client manifest's SHA-256 hash. To use it in TypeScript, add `declare const __NETJES_BUILD__: string;` to the worker source.
+
+Register the worker from browser code with [`registerServiceWorker()`](react-api.md#registerserviceworker). For an app under `/docs`, the script URL is `/docs/sw.js` and its scope is `/docs/`. The dev server skips the worker build.
 
 ### Resolution and dependencies
 

@@ -238,6 +238,32 @@ function useLocale(): string | null;
 
 The request culture the page was rendered in with `AddNetjesLocalization`, such as `'nl'`; `null` without localization. See [Locales](../guides/routing.md#locales).
 
+### Offline pages
+
+#### `registerServiceWorker`
+
+```ts
+function registerServiceWorker(url?: string): Promise<ServiceWorkerRegistration | undefined>;
+```
+
+Call from browser code to register the worker from the [Vite build](vite-plugin.md#service-worker). It defaults to `basePath + '/sw.js'` and uses `basePath + '/'` as the scope. Pass a URL to use a script elsewhere. In development and in browsers without service worker support, it resolves to `undefined`.
+
+#### `keepOffline`
+
+```ts
+function keepOffline(href: Href | readonly Href[]): Promise<void>;
+```
+
+Ask the app's active worker to fetch and store one or more pages. Pass URLs as you would to `Link`, for example `await keepOffline(['/news', '/saved'])`. The promise resolves once the worker acknowledges the request, or immediately when the app has no registration. It rejects if the worker fails or its acknowledgement times out.
+
+#### `clearOffline`
+
+```ts
+function clearOffline(): Promise<void>;
+```
+
+Call `await clearOffline()` before signing out to clear the app's stored pages. The promise resolves once the worker acknowledges the clear, or immediately when the app has no registration. If the worker fails or times out, the page advances the stored generation and clears the registration's default offline caches itself. Use the default cache name when relying on this fallback. A browser storage error rejects the promise.
+
 ### Forms and server actions
 
 #### `Form`
