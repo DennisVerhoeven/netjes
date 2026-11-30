@@ -56,8 +56,8 @@ public static class NetjesHeaders
     /// <c>ClaimTypes.NameIdentifier</c>, else its <c>sub</c>), the same on every request and every instance, and never the
     /// identifier itself; <c>unknown</c> for a signed-in visitor without such an identifier, or whose identities
     /// disagree on it. A worker drops every page it stored when the scope changes. Set as the response starts, from the
-    /// request's final user, so a page from the output cache carries the current visitor's. A response that starts
-    /// before authentication ran (a redirect to the URL's own spelling) carries none: the visitor is not known there.
+    /// request's final user, so a page from the output cache carries the current visitor's; a response that starts
+    /// before authentication ran (a redirect to the URL's own spelling) carries the user authentication would find.
     /// </summary>
     public const string OfflineScope = "X-Netjes-Offline-Scope";
 }
