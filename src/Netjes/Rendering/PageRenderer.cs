@@ -133,6 +133,7 @@ internal sealed class PageRenderer(
                         return new LoadedSegments(loaded, result, i);
                     }
 
+                    result.AddCacheTags(http);
                     // Of a layout loader's metadata only the lang is used: the head's tags are the page's.
                     payload = payload with { Props = result.ResultProps ?? NoProps, Key = key, Lang = result.ResultMetadata?.Lang };
                 }
@@ -888,6 +889,7 @@ internal sealed class PageRenderer(
         HttpContext http, DeferredCollector collector, CancellationToken cancellation, Func<string, string?, string?, Task> deliver)
     {
         var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
+        scopes = PageCacheTags.For(http)?.LinkScopes(scopes) ?? scopes;
         var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Netjes.Deferred");
         var pending = collector.Values.ToDictionary(v => v.Start(scopes), v => v.Id);
         try

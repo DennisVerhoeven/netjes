@@ -29,11 +29,12 @@ namespace Netjes.Rendering;
 /// out <c>no-store</c> instead of being stored.
 /// </para>
 /// </summary>
-internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy> logger) : IOutputCachePolicy
+internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy> logger, IPageCache pageCache) : IOutputCachePolicy
 {
     private const string AppliedKey = "Netjes.PageCacheRules";
     private const string BeforeRoutingKey = "Netjes.PageCacheBeforeRouting";
     private const string DevelopmentKey = "Netjes.PageCacheDevelopment";
+    private static readonly object RenderVersionKey = new();
 
     private int _toldOfDevelopment;
 
@@ -52,6 +53,16 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        if (pageCache is PageCache cache)
+        {
+            http.Items[RenderVersionKey] = cache.BeginRender();
+        }
+
+        if (!development)
+        {
+            PageCacheTags.For(http)?.Begin(context);
+        }
+
         if (http.GetEndpoint() is not { } endpoint)
         {
             http.Items[BeforeRoutingKey] = true;
@@ -93,24 +104,33 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
-        if (!Applied(http))
+        if (Applied(http))
         {
-            return;
+            await Paths(http).ServeResponseAsync(context, cancellation);
+            await Segments(http).ServeResponseAsync(context, cancellation);
+            if (RendersEachTimeInDevelopment(http) && context.AllowCacheStorage)
+            {
+                context.AllowCacheStorage = false;
+                if (Interlocked.Exchange(ref _toldOfDevelopment, 1) == 0)
+                {
+                    logger.LogInformation(
+                        "Pages are not output-cached in the Development environment: {Page} and every other page " +
+                        "render on each request, nothing is stored, and they go out no-store. Outside Development, " +
+                        "CachePage and output caching store them as usual.",
+                        http.GetEndpoint()?.DisplayName ?? http.Request.Path.Value);
+                }
+            }
         }
 
-        await Paths(http).ServeResponseAsync(context, cancellation);
-        await Segments(http).ServeResponseAsync(context, cancellation);
-        if (RendersEachTimeInDevelopment(http) && context.AllowCacheStorage)
+        if (!development)
+        {
+            PageCacheTags.For(http)?.Merge(context);
+        }
+
+        if (context.AllowCacheStorage && pageCache is PageCache cache
+            && http.Items[RenderVersionKey] is long version && !cache.TryStore(version, context))
         {
             context.AllowCacheStorage = false;
-            if (Interlocked.Exchange(ref _toldOfDevelopment, 1) == 0)
-            {
-                logger.LogInformation(
-                    "Pages are not output-cached in the Development environment: {Page} and every other page " +
-                    "render on each request, nothing is stored, and they go out no-store. Outside Development, " +
-                    "CachePage and output caching store them as usual.",
-                    http.GetEndpoint()?.DisplayName ?? http.Request.Path.Value);
-            }
         }
     }
 
@@ -120,9 +140,9 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 }
 
 /// <summary>Adds <see cref="PageCachePolicy"/> to every output-cached request.</summary>
-internal sealed class PageCacheBasePolicySetup(IHostEnvironment environment, ILogger<PageCachePolicy> logger)
+internal sealed class PageCacheBasePolicySetup(IHostEnvironment environment, ILogger<PageCachePolicy> logger, IPageCache pageCache)
     : Microsoft.Extensions.Options.IConfigureOptions<OutputCacheOptions>
 {
     public void Configure(OutputCacheOptions options) =>
-        options.AddBasePolicy(new PageCachePolicy(environment.IsDevelopment(), logger));
+        options.AddBasePolicy(new PageCachePolicy(environment.IsDevelopment(), logger, pageCache));
 }
