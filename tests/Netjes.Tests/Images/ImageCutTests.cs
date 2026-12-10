@@ -35,6 +35,33 @@ public class ImageCutTests
         }
     }
 
+    public class CropEdgeClamp
+    {
+        [Fact]
+        public async Task ToleratedOvershoot_ThatWouldRoundPastTheLastPixel_IsClampedBeforeRounding()
+        {
+            const int width = 600_000;
+            using var bitmap = new SKBitmap(width, 1);
+            bitmap.SetPixel(width - 6, 0, SKColors.Blue);
+            bitmap.SetPixel(width - 1, 0, SKColors.Green);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            var source = new ImageSource(png.ToArray(), "image/png");
+            var transform = new ImageTransform(64, 75, null)
+            {
+                Aspect = 6,
+                // The right edge is within the tolerance but rounds to width + 1 without the clamp.
+                Cut = new ImageCut(new ImageCrop(1 - 6.0 / width, 0, 6.0 / width + 9e-7, 1), new ImageFocus(1, 0.5)),
+            };
+
+            var result = await new SkiaImageProcessor().ProcessAsync(source, transform, TestContext.Current.CancellationToken);
+
+            using var actual = SKBitmap.Decode(result.Content.Span);
+            Assert.Equal((6, 1), (actual.Width, actual.Height));
+            Assert.Equal(SKColors.Blue, actual.GetPixel(0, 0));
+            Assert.Equal(SKColors.Green, actual.GetPixel(5, 0));
+        }
+    }
+
     public class CropParity
     {
         [Theory]

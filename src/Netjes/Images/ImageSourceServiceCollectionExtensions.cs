@@ -13,7 +13,7 @@ public static class ImageSourceServiceCollectionExtensions
     /// <param name="services">The app's services.</param>
     /// <param name="prefix">The canonical URL prefix owned by the source.</param>
     /// <param name="cacheNamespace">A stable identifier for this store in a shared cache. Change it when replacing the store.</param>
-    /// <param name="factory">Creates or resolves the source in the request scope.</param>
+    /// <param name="factory">Creates or resolves the source in a separate service scope for this lookup and its stream.</param>
     public static IServiceCollection AddNetjesImageSource(
         this IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, IImageSource> factory)
     {

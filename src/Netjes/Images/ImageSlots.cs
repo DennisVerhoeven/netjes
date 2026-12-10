@@ -16,10 +16,10 @@ internal sealed class ImageSlots(NetjesContext context) : IDisposable
     /// </summary>
     public ConcurrencyLimiter Fetching { get; } = Create(context.Options.Images.MaxRemoteFetches, context.Options.Images);
 
-    /// <summary>Resolving registered-source metadata, including on an output-cache hit.</summary>
+    /// <summary>Resolving registered-source metadata, held until a stream slot takes over or the source scope closes.</summary>
     public ConcurrencyLimiter SourceMetadata { get; } = Create(context.Options.Images.MaxSourceFetches, context.Options.Images);
 
-    /// <summary>Opening and reading a registered-source stream, held until processing finishes to bound buffered images.</summary>
+    /// <summary>Reading a registered-source stream, held through processing and cleanup to bound buffered images and open scopes.</summary>
     public ConcurrencyLimiter SourceStreams { get; } = Create(context.Options.Images.MaxSourceFetches, context.Options.Images);
 
     private static ConcurrencyLimiter Create(int permits, NetjesImageOptions options) => new(new ConcurrencyLimiterOptions

@@ -51,7 +51,8 @@ public sealed class NetjesImageOptions
 
     /// <summary>
     /// How many registered-source metadata lookups and, separately, how many source streams run at once (default 16
-    /// per pool). Stream slots are kept until processing finishes or any timed-out I/O has stopped.
+    /// per pool). A metadata slot stays held until the stream takes over or the source scope closes.
+    /// Stream slots stay held through processing and source cleanup, even after timeout or disconnect.
     /// </summary>
     public int MaxSourceFetches { get; set; } = 16;
 

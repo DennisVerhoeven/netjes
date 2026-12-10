@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,7 @@ namespace Netjes.Tests.Images;
 
 public partial class ImageSourcesTests
 {
-    public class BoundedSourceIo
+    public partial class BoundedSourceIo
     {
         private static readonly TimeSpan SourceLimit = TimeSpan.FromMinutes(1);
 
@@ -28,7 +29,7 @@ public partial class ImageSourcesTests
 
                 return FromBytes(Png);
             });
-            await using var app = StartLimited(source, new DeadlineClock());
+            await using var app = StartLimited(source, new DeadlineClock(), maxQueue: 1);
             using var warm = await GetAsync(app, "/media/photo");
             Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
 
@@ -36,6 +37,7 @@ public partial class ImageSourcesTests
             try
             {
                 await pause.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                var waiting = QueueSlot(app.Services.GetRequiredService<ImageSlots>().SourceMetadata);
                 using var full = await GetAsync(app, "/media/photo");
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, full.StatusCode);
                 Assert.NotNull(full.Headers.RetryAfter);
@@ -45,6 +47,8 @@ public partial class ImageSourcesTests
                 pause.Dispose();
                 using var completed = await pending;
                 Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+                using var released = await waiting.WaitAsync(Ct);
+                Assert.True(released.IsAcquired);
             }
             finally
             {
@@ -60,12 +64,13 @@ public partial class ImageSourcesTests
         {
             using var pause = new Pause();
             var ordinary = new Source();
-            await using var app = StartLimited(StalledStream(pause, stallOpening, ordinary), new DeadlineClock());
+            await using var app = StartLimited(StalledStream(pause, stallOpening, ordinary), new DeadlineClock(), maxQueue: 1);
             var pending = GetAsync(app, "/media/slow");
             try
             {
                 await pause.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
                 await AssertLocalAndPrivateWorkAsync(app);
+                var waiting = QueueSlot(app.Services.GetRequiredService<ImageSlots>().SourceStreams);
                 using var overflow = await GetAsync(app, "/media/other");
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, overflow.StatusCode);
                 Assert.NotNull(overflow.Headers.RetryAfter);
@@ -74,6 +79,11 @@ public partial class ImageSourcesTests
                 pause.Dispose();
                 using var completed = await pending;
                 Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+                using (var released = await waiting.WaitAsync(Ct))
+                {
+                    Assert.True(released.IsAcquired);
+                }
+
                 using var recovered = await GetAsync(app, "/media/other");
                 Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
                 Assert.Equal(1, ordinary.Reads);
@@ -151,7 +161,7 @@ public partial class ImageSourcesTests
                 }
 
                 return next(http);
-            }));
+            }), maxQueue: 1);
             var pending = GetAsync(app, "/media/slow");
             try
             {
@@ -162,9 +172,11 @@ public partial class ImageSourcesTests
                 using var timedOut = await pending.WaitAsync(TimeSpan.FromSeconds(5), Ct);
                 Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
                 Assert.Contains("SourceTimeout", await timedOut.Content.ReadAsStringAsync(Ct));
+                await finished.Task.WaitAsync(Ct);
                 Assert.False(cleanup.Finished.IsCompleted);
                 Assert.True(openerToken.WaitHandle.WaitOne(0));
 
+                var waiting = QueueSlot(app.Services.GetRequiredService<ImageSlots>().SourceStreams);
                 using var full = await GetAsync(app, "/media/slow").WaitAsync(TimeSpan.FromSeconds(5), Ct);
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, full.StatusCode);
                 Assert.NotNull(full.Headers.RetryAfter);
@@ -172,7 +184,11 @@ public partial class ImageSourcesTests
                 await AssertLocalAndPrivateWorkAsync(app);
 
                 cleanup.Dispose();
-                await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                using (var released = await waiting.WaitAsync(Ct))
+                {
+                    Assert.True(released.IsAcquired);
+                }
+
                 using var recovered = await GetAsync(app, "/media/other");
                 Assert.Equal(lengthDelta == 0 ? HttpStatusCode.OK : HttpStatusCode.BadRequest, recovered.StatusCode);
                 Assert.Equal(2, Volatile.Read(ref opens));
@@ -182,6 +198,14 @@ public partial class ImageSourcesTests
                 cleanup.Dispose();
                 using var completed = await pending;
             }
+        }
+
+        // Fill the queue while the operation is gated, then use the queued lease to observe its release.
+        private static Task<RateLimitLease> QueueSlot(ConcurrencyLimiter limiter)
+        {
+            var waiting = limiter.AcquireAsync(1, Ct);
+            Assert.False(waiting.IsCompleted);
+            return waiting.AsTask();
         }
 
         private static DelegatingSource StalledStream(Pause pause, bool stallOpening, Source ordinary) =>
@@ -200,7 +224,7 @@ public partial class ImageSourcesTests
                 }, "1")));
 
         private static CacheTagTestApp StartLimited(
-            IImageSource source, DeadlineClock clock, Action<IApplicationBuilder>? beforeOutputCache = null)
+            IImageSource source, DeadlineClock clock, Action<IApplicationBuilder>? beforeOutputCache = null, int maxQueue = 0)
         {
             var app = new CacheTagTestApp(["public/picture.png"], endpoints => endpoints.MapGet("/file-preview", async (HttpContext http) =>
             {
@@ -214,7 +238,7 @@ public partial class ImageSourcesTests
             {
                 options.Images.MaxConcurrency = 1;
                 options.Images.MaxSourceFetches = 1;
-                options.Images.MaxQueue = 0;
+                options.Images.MaxQueue = maxQueue;
                 options.Images.SourceTimeout = SourceLimit;
             }), beforeOutputCache: beforeOutputCache);
             WritePublicFile(app);

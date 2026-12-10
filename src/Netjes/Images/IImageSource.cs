@@ -6,8 +6,8 @@ namespace Netjes.Images;
 public interface IImageSource
 {
     /// <summary>
-    /// Resolves the canonical path after the registered prefix, with one leading slash. Use the request scope for
-    /// services, not to decide who may see the image. Return not found for anything that is not public.
+    /// Resolves the canonical path after the registered prefix, with one leading slash. Use the supplied source scope
+    /// for services, not to decide who may see the image. Return not found for anything that is not public.
     /// Honor the cancellation token, which includes the source I/O deadline.
     /// </summary>
     ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken);
@@ -24,7 +24,8 @@ public abstract record ImageSourceResult
     /// Opens exactly the public revision resolved here. The callback receives <paramref name="Version"/> and must open
     /// an immutable object or use a conditional storage read, never reopen a mutable key unconditionally. Return null if
     /// the revision cannot be opened. The stream starts at byte zero, honors cancellation, and is disposed by the endpoint.
-    /// Disposal should finish promptly. It still holds a stream slot if it runs past the deadline.
+    /// Use the source scope, not request-scoped services, for work that can continue after the request ends.
+    /// Disposal should finish promptly. Background cleanup holds the stream slot until disposal finishes.
     /// </param>
     /// <param name="Version">Identifies the resolved public revision. Changes whenever the bytes, crop or focal point change.</param>
     /// <param name="Cut">An optional crop and focal point in the upright image.</param>

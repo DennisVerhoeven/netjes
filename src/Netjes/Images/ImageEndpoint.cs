@@ -189,17 +189,30 @@ internal static partial class ImageEndpoint
             return;
         }
 
-        var served = source is not null
-            ? await ProcessSourceAsync(http, source, sources, processor, slots, options, url, transform)
-            : remote is null
+        Served? served;
+        if (source is not null)
+        {
+            try
+            {
+                served = await ProcessSourceAsync(http, source, sources, processor, slots, options, url, transform);
+            }
+            finally
+            {
+                FinishSourceWork(http);
+            }
+        }
+        else
+        {
+            served = remote is null
                 ? await ProcessLocalAsync(http, context, processor, slots, localFiles, url, transform)
                 : await ProcessRemoteAsync(http, clients, processor, slots, options, remote, transform);
+        }
         if (served is null)
         {
             return;
         }
 
-        // The slot is free again by now: a slow reader must not hold it.
+        // A slow reader does not hold a slot. Any remaining source cleanup owns its slot independently.
         WriteCacheHeaders(http, options, served.ETag, revalidate: source is not null);
         http.Response.ContentType = served.Image.ContentType;
         http.Response.ContentLength = served.Image.Content.Length;
