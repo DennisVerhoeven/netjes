@@ -19,7 +19,8 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `public/` | `public/` |
 | `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, or without a URL under `Netjes:SiteUrl`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](guides/metadata.md) |
 | `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files at the root of `app/`: served at the site root and linked from every page: the `icon` and `apple-icon` files with a content hash, their type and the sizes read from the file, `favicon.ico` and the manifest at their plain URLs. Only at the root, not in nested folders ([Icons and the manifest](guides/metadata.md#icons-and-the-manifest)) |
-| `opengraph-image.tsx`, `twitter-image`, `manifest.ts` | Not yet: set Open Graph images through the Metadata API, and write `manifest.webmanifest` as a file |
+| `opengraph-image.png`, `twitter-image.jpg` and `.alt.txt` | [Social image files](guides/metadata.md#social-image-files) in app route folders. Explicit page metadata still wins. |
+| `opengraph-image.tsx`, `manifest.ts` | For now, set Open Graph images through the Metadata API or use static image files, and write `manifest.webmanifest` as a file |
 | `instrumentation.ts` | OpenTelemetry in `Program.cs`, with the `Netjes` ActivitySource and Meter. [Deployment](guides/deployment.md) |
 
 ### Data

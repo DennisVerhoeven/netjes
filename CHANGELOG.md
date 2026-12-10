@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- [Social image files](docs/guides/metadata.md#social-image-files): add `opengraph-image.png` or `twitter-image.jpg` and optional `.alt.txt` beside an app route to set its share image and inherit it in descendants. Explicit page or loader metadata still wins. The server serves these as public static files at route URLs, and static export writes those URLs too. Existing matching files in route folders can now add tags. Remove or rename any conflicting file in `public/`, and set `Netjes:SiteUrl` for absolute preview URLs.
+
 ## [0.0.6] - 2026-11-30
 
 ### Added

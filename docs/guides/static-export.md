@@ -16,9 +16,16 @@ npx netjes export --no-build
 - `out/404.html`, the not-found page,
 - `out/sitemap.xml` and `out/robots.txt` when the app maps `MapSitemap` and `MapRobotsTxt`, the sitemap listing only pages the export writes ([below](#sitemap-and-robotstxt)),
 - a file at its URL for each endpoint marked `.IncludeInExport()`, such as `out/llms.txt` ([below](#other-endpoints-as-files-includeinexport)),
-- a copy of the client build (`dist/client`, without Vite's `.vite/` folder), which holds the [icon and manifest files](metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
+- [social image files](#social-image-files) at the URLs the exported pages use,
+- a copy of the client build (`dist/client`, excluding Vite's `.vite/` folder and the source copies of social images), which holds the [icon and manifest files](metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
 As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
+
+## Social image files
+
+The export writes the [social images](metadata.md#social-image-files) that apply to its pages. For a dynamic page it uses the concrete URLs from `.StaticParams(...)`, so an image for `/blog/hello` goes under `out/blog/hello/` with the same filename the page links. Shared images are written once. The export includes the route folder files even when a page overrides one in its metadata. The request must return 200 with the expected image type, or the export fails.
+
+The image's hash query is not part of its filename. The export does not copy the alt text file or the source path with route groups and parameter names. Under a base path, it requests the images there, but writes them from the root of the output, just as it writes the HTML.
 
 ## Dynamic pages: StaticParams
 
