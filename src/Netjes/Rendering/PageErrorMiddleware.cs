@@ -12,7 +12,8 @@ namespace Netjes.Rendering;
 /// If rendering the error page fails too, falls back to a plain HTML document.
 /// </summary>
 internal sealed class PageErrorMiddleware(
-    RequestDelegate next, NetjesContext context, ILogger<PageErrorMiddleware> logger, NotFoundHandlers notFoundHandlers)
+    RequestDelegate next, NetjesContext context, ILogger<PageErrorMiddleware> logger, NotFoundHandlers notFoundHandlers,
+    CanonicalRedirects redirects)
 {
     // ApplicationBuilder's terminal delegate sets this marker. An identical empty 404 from middleware that
     // stopped the pipeline (for example authorization masking a denial) is not evidence of fallthrough.
@@ -21,7 +22,7 @@ internal sealed class PageErrorMiddleware(
     public async Task InvokeAsync(HttpContext http, PageRenderer renderer)
     {
         var previous = http.Features.Get<NotFoundHandlers.Pass>();
-        var pass = notFoundHandlers.BeginPass(http);
+        var pass = notFoundHandlers.BeginPass(http, redirects);
         http.Features.Set(pass);
         try
         {

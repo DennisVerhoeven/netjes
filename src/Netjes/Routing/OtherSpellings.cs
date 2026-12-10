@@ -37,64 +37,9 @@ internal sealed class OtherSpellings(NetjesContext context)
         (context.Options.RedirectLiteralCase || context.Options.TrailingSlash == TrailingSlash.Never)
         && context.Command is not { Name: "export" };
 
-    /// <summary>Whether the destination's spelling redirects lead back to the page that returned not-found.</summary>
-    public static bool RedirectsBack(HttpContext http, Uri source, string escapedPath)
-    {
-        if (http.GetEndpoint() is not RouteEndpoint endpoint
-            || endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is not { Pattern: not null }
-            || http.RequestServices.GetService<NetjesContext>() is not { } context || !AreRedirected(context))
-        {
-            return false;
-        }
-
-        var pathBase = http.Request.PathBase;
-        var spellings = new OtherSpellings(context);
-        var segments = SegmentsOfTheVisitorsPath(http, endpoint);
-        // Literal case is fixed in one hop, but a catch-all can keep matching as each hop drops one trailing slash.
-        while (true)
-        {
-            PathString path;
-            try
-            {
-                path = PathString.FromUriComponent(escapedPath);
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-
-            if ((pathBase.HasValue && !path.StartsWithSegments(pathBase, StringComparison.Ordinal, out path))
-                || path.Value is not { } belowBase || !spellings.Changes(belowBase, segments)
-                || spellings.LocationFor(belowBase, pathBase.Value ?? "", escapedPath, segments) is not { } canonical
-                || !Uri.TryCreate(source, canonical, out var resolved) || resolved.AbsolutePath == escapedPath)
-            {
-                return false;
-            }
-
-            escapedPath = resolved.AbsolutePath;
-            if (escapedPath == source.AbsolutePath)
-            {
-                return true;
-            }
-        }
-    }
-
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.GetEndpoint() is not RouteEndpoint endpoint
-            || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)))
-        {
-            return next(http);
-        }
-
-        var page = endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null };
-        if ((!page && endpoint.Metadata.GetMetadata<OneSpellingMetadata>() is null)
-            // A page run again for another URL (a failed form post, a status code page, an exception handler) answers
-            // the request that was sent, and must not turn into a redirect.
-            || ReExecute.IsReExecution(http)
-            || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
-            || http.Features.Get<IExceptionHandlerFeature>() is not null
-            || LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint)) is not { } location)
+        if (RedirectLocation(http, out var page) is not { } location)
         {
             return next(http);
         }
@@ -107,6 +52,26 @@ internal sealed class OtherSpellings(NetjesContext context)
         http.Response.StatusCode = StatusCodes.Status308PermanentRedirect;
         http.Response.Headers.Location = location;
         return Task.CompletedTask;
+    }
+
+    /// <summary>The spelling redirect for the matched endpoint, if any.</summary>
+    public string? RedirectLocation(HttpContext http, out bool page)
+    {
+        page = false;
+        if (http.GetEndpoint() is not RouteEndpoint endpoint
+            || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            // A page run again for another URL answers the request that was sent.
+            || ReExecute.IsReExecution(http)
+            || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
+            || http.Features.Get<IExceptionHandlerFeature>() is not null)
+        {
+            return null;
+        }
+
+        page = endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null };
+        return page || endpoint.Metadata.GetMetadata<OneSpellingMetadata>() is not null
+            ? LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint))
+            : null;
     }
 
     /// <summary>
@@ -136,11 +101,6 @@ internal sealed class OtherSpellings(NetjesContext context)
             return null;
         }
 
-        return LocationFor(path, http.Request.PathBase.Value ?? "", target, segments);
-    }
-
-    private string? LocationFor(string path, string pathBase, string target, IReadOnlyList<RoutePatternPathSegment> segments)
-    {
         var queryStart = target.IndexOf('?');
         var sent = queryStart < 0 ? target : target[..queryStart];
         string decoded;
@@ -154,6 +114,7 @@ internal sealed class OtherSpellings(NetjesContext context)
             return null;
         }
 
+        var pathBase = http.Request.PathBase.Value ?? "";
         var location = new StringBuilder(target.Length + 8);
         int below;
         if (decoded.Length == pathBase.Length + path.Length && decoded.StartsWith(pathBase, StringComparison.Ordinal)
@@ -175,7 +136,7 @@ internal sealed class OtherSpellings(NetjesContext context)
         {
             // A base path the client sees but the target leaves out, from a proxy that strips it (X-Forwarded-Prefix).
             below = 0;
-            location.Append(new PathString(pathBase).ToUriComponent());
+            location.Append(http.Request.PathBase.ToUriComponent());
         }
         else
         {
@@ -216,20 +177,7 @@ internal sealed class OtherSpellings(NetjesContext context)
             }
 
             var end = SegmentEnd(path, position);
-            if (_literalCase && LiteralOf(segments[i]) is { } literal)
-            {
-                var part = path.AsSpan(position + 1, end - position - 1);
-                if (!part.SequenceEqual(literal))
-                {
-                    // The caller can be inspecting a destination that routing has not matched to this page.
-                    if (!part.Equals(literal, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return false;
-                    }
-
-                    changes = true;
-                }
-            }
+            changes |= _literalCase && LiteralOf(segments[i]) is { } literal && !path.AsSpan(position + 1, end - position - 1).SequenceEqual(literal);
             position = end;
         }
 

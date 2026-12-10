@@ -31,18 +31,19 @@ internal sealed class NotFoundHandlers
 
     public void Add(Func<HttpContext, ValueTask<NotFoundResponse?>> handler) => _handlers.Add(handler);
 
-    public sealed class Pass(NotFoundHandlers handlers)
+    public sealed class Pass(NotFoundHandlers handlers, CanonicalRedirects redirects)
     {
         public NotFoundHandlers Handlers { get; } = handlers;
+        public CanonicalRedirects Redirects { get; } = redirects;
         public bool HasAnswered { get; set; }
     }
 
-    public Pass? BeginPass(HttpContext http) =>
+    public Pass? BeginPass(HttpContext http, CanonicalRedirects redirects) =>
         _handlers.Count > 0
         && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
         && !IsReExecution(http)
         && !IsReservedPath(http.Request.Path)
-            ? new Pass(this)
+            ? new Pass(this, redirects)
             : null;
 
     private static bool IsReExecution(HttpContext http) =>
@@ -141,7 +142,7 @@ internal sealed class NotFoundHandlers
     {
         try
         {
-            pass.HasAnswered = await TryAnswerAsync(http);
+            pass.HasAnswered = await TryAnswerAsync(http, pass.Redirects);
         }
         catch (OperationCanceledException ex) when (http.RequestAborted.IsCancellationRequested)
         {
@@ -152,7 +153,7 @@ internal sealed class NotFoundHandlers
         return pass.HasAnswered;
     }
 
-    private async ValueTask<bool> TryAnswerAsync(HttpContext http)
+    private async ValueTask<bool> TryAnswerAsync(HttpContext http, CanonicalRedirects redirects)
     {
         foreach (var handler in _handlers)
         {
@@ -163,7 +164,7 @@ internal sealed class NotFoundHandlers
 
             string? location = null;
             if (answer.Location is { } destination
-                && ((location = UnderBasePath(http.Request, destination)) is null || !await CanRedirectAsync(http, location)))
+                && ((location = UnderBasePath(http.Request, destination)) is null || !await CanRedirectAsync(http, location, redirects)))
             {
                 continue;
             }
@@ -252,7 +253,7 @@ internal sealed class NotFoundHandlers
         }
     }
 
-    private static async ValueTask<bool> CanRedirectAsync(HttpContext http, string location)
+    private static async ValueTask<bool> CanRedirectAsync(HttpContext http, string location, CanonicalRedirects redirects)
     {
         if (!IsRedirectLocation(location)
             || !Uri.TryCreate(OriginalUrl(http), UriKind.Absolute, out var source)
@@ -268,18 +269,7 @@ internal sealed class NotFoundHandlers
             return false;
         }
 
-        // Fragments do not reach the server. Compare resolved, escaped paths without folding case or turning an
-        // escaped separator into a path boundary. A different query can also have a different answer.
-        if (!sameOrigin
-            || source.GetComponents(UriComponents.Query, UriFormat.UriEscaped) != target.GetComponents(UriComponents.Query, UriFormat.UriEscaped))
-        {
-            return true;
-        }
-
-        return source.AbsolutePath != target.AbsolutePath
-            && !OtherSpellings.RedirectsBack(http, source, target.AbsolutePath)
-            && !(http.RequestServices.GetService<LocalizationMarker>()?.Routing is { } locales
-                && await locales.RedirectsBackToUnprefixedPathAsync(http, source, target.AbsolutePath));
+        return !sameOrigin || await redirects.CanFollowAsync(http, source, target);
     }
 
     private static string OriginalUrl(HttpContext http)

@@ -57,8 +57,6 @@ namespace Netjes
             set => _redirects = value;
         }
     }
-
-    internal sealed class LocaleRedirectMetadata;
 }
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -174,7 +172,8 @@ namespace Microsoft.AspNetCore.Builder
                 marker.Redirects = true;
             }
 
-            if (!endpoints.ServiceProvider.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.PrefixDefaultLocale)
+            var options = endpoints.ServiceProvider.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
+            if (!options.PrefixDefaultLocale)
             {
                 // "/" is the default culture's home, which an endpoint here would shadow.
                 return new NoEndpoints();
@@ -182,21 +181,18 @@ namespace Microsoft.AspNetCore.Builder
 
             // HEAD too: with GET alone, a HEAD for / would go to whatever else matches it, the not-found page in a
             // localized app.
-            return endpoints.MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext http, IOptions<NetjesLocalizationOptions> options) =>
+            var redirect = new LocaleRedirectMetadata(options);
+            return endpoints.MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext http) =>
             {
-                var preferred = LocaleNegotiation.Negotiate(http, options.Value);
-                LocaleNegotiation.Vary(http, options.Value);
-                // As every locale redirect: the query string kept, a client navigation answered with a redirect payload,
-                // and nothing sent that could lead off the site (a base path from a header, say).
-                var location = SafeLocation.Escape($"{http.Request.PathBase.Value}/{preferred}") + http.Request.QueryString.Value;
-                if (!SafeLocation.StaysOnTheSite(location))
+                LocaleNegotiation.Vary(http, options);
+                if (redirect.RedirectLocation(http) is not { } location)
                 {
                     http.Response.StatusCode = StatusCodes.Status404NotFound;
                     return Task.CompletedTask;
                 }
 
                 return http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, location, permanent: false);
-            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance, new LocaleRedirectMetadata());
+            }).WithDisplayName("Netjes locale redirect").WithMetadata(NetjesEndpointMetadata.Instance, redirect);
         }
 
         /// <summary>The conventions of an endpoint that is not mapped: there is none to apply them to.</summary>

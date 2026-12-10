@@ -78,8 +78,7 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
             });
             built = [.. endpoints.Endpoints
                 .OfType<RouteEndpoint>()
-                // ASP.NET Core's marker for them is internal.
-                .Where(e => e.Metadata.Any(m => m.GetType().FullName == "Microsoft.AspNetCore.Routing.ShortCircuit.ShortCircuitMetadata"))
+                .Where(IsShortCircuit)
                 .Select(e => (
                     new TemplateMatcher(new RouteTemplate(e.RoutePattern), new RouteValueDictionary(e.RoutePattern.Defaults)),
                     e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is { Count: > 0 } methods ? methods : null,
@@ -88,4 +87,8 @@ internal sealed class ShortCircuitRoutes(EndpointDataSource endpoints)
             return built;
         }
     }
+
+    // ASP.NET Core's marker for short-circuit endpoints is internal.
+    public static bool IsShortCircuit(Endpoint? endpoint) =>
+        endpoint?.Metadata.Any(m => m.GetType().FullName == "Microsoft.AspNetCore.Routing.ShortCircuit.ShortCircuitMetadata") == true;
 }

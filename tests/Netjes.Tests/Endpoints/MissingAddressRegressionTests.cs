@@ -176,6 +176,140 @@ public partial class NotFoundHookTests
         }
     }
 
+    public class CanonicalRedirectEndpointTests
+    {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RedirectThatReturnsThroughASiblingCatchAll_IsTreatedAsAPass(bool anotherHostHasAShortCircuit)
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/posts/[slug]/page.tsx", "app/posts/[...rest]/page.tsx"],
+                map: a =>
+                {
+                    a.MapPageLoader("/posts/[slug]", () => Page.NotFound());
+                    if (anotherHostHasAShortCircuit)
+                    {
+                        a.MapGet("/posts/{**other}", () => Results.Ok()).RequireHost("other.example").ShortCircuit();
+                    }
+                },
+                configure: o => o.TrailingSlash = TrailingSlash.Never,
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/posts/old//")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var first = await RawRequests.SendAsync(app, "GET", "/posts/old//");
+            Assert.Equal(StatusCodes.Status308PermanentRedirect, first.Status);
+            Assert.Equal("/posts/old/", first.Location);
+
+            var second = await RawRequests.SendAsync(app, "GET", "/posts/old/");
+            Assert.Equal(StatusCodes.Status308PermanentRedirect, second.Status);
+            Assert.Equal("/posts/old", second.Location);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/posts/old");
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/new", response.Location);
+        }
+
+        [Theory]
+        [InlineData("en", "/new")]
+        [InlineData("nl", "/")]
+        public async Task RedirectToTheLocaleNegotiatingRoot_UsesTheMatchedEndpointsRedirect(string language, string expected)
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/[lang]/page.tsx"],
+                map: a =>
+                {
+                    a.MapPageLoader("/[lang]", (string lang) => lang == "en" ? Page.NotFound() : Page.Props());
+                    a.MapLocaleRedirect();
+                },
+                services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
+                configureApp: a => a.UseNetjesLocalization(),
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var root = await RawRequests.SendAsync(app, "GET", "/", $"Accept-Language: {language}");
+            Assert.Equal(StatusCodes.Status307TemporaryRedirect, root.Status);
+            Assert.Equal("/" + language, root.Location);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/en", $"Accept-Language: {language}");
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal(expected, response.Location);
+        }
+
+        [Fact]
+        public async Task RedirectThroughDefaultLocaleRemoval_PreservesAnEscapedRouteValue()
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/[lang]/posts/[slug]/page.tsx"],
+                map: a => a.MapPageLoader("/[lang]/posts/[slug]", (string slug) => slug == "old%41" ? Page.NotFound() : Page.Props()),
+                services: s => s.AddNetjesLocalization(o => o.PrefixDefaultLocale = false),
+                configureApp: a => a.UseNetjesLocalization(),
+                configure: o => o.TrailingSlash = TrailingSlash.Never,
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/en/Posts/old%2541/")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/posts/old%2541");
+
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/new", response.Location);
+        }
+
+        [Fact]
+        public async Task ProbingAShortCircuitDestination_DoesNotExecuteIt()
+        {
+            var calls = 0;
+            await using var app = await TestApp.StartAsync(
+                ["app/old/page.tsx"],
+                map: a =>
+                {
+                    a.MapPageLoader("/old", () => Page.NotFound());
+                    a.MapGet("/new", () =>
+                    {
+                        calls++;
+                        return Results.Ok();
+                    }).ShortCircuit();
+                },
+                beforeNetjes: a => a.MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/old");
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/new", response.Location);
+            Assert.Equal(0, calls);
+
+            var destination = await RawRequests.SendAsync(app, "GET", "/new");
+            Assert.Equal(StatusCodes.Status200OK, destination.Status);
+            Assert.Equal(1, calls);
+        }
+
+        [Theory]
+        [InlineData(3, false)]
+        [InlineData(8, true)]
+        public async Task RedirectThatDoesNotReturnToTheSource_OnlyFollowsABoundedChain(int slashes, bool exceedsLimit)
+        {
+            var target = "/posts/another" + new string('/', slashes);
+            await using var app = await TestApp.StartAsync(
+                ["app/old/page.tsx", "app/posts/[...rest]/page.tsx"],
+                map: a => a.MapPageLoader("/old", () => Page.NotFound()),
+                configure: o => o.TrailingSlash = TrailingSlash.Never,
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect(target)))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/old");
+
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal(exceedsLimit ? "/new" : target, response.Location);
+        }
+    }
+
     public class MissingAddressRegressionTests
     {
         [Theory]
