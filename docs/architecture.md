@@ -164,7 +164,7 @@ The matcher also ignores one trailing slash, so each page has many URLs. `OtherS
 
 ### Missing addresses
 
-`MapNotFoundHandler` runs before a Netjes fallback renders, after genuine pipeline fallthrough, or when both the page loader and its filtered result are not-found. The two observations keep a filter's masked denial from becoming a redirect. The redirect guard compares the escaped request target with the destination and shares `OtherSpellings`' literal-case and slash rules. It also checks the redirect that removes the default locale, including when that leaves a path whose spelling Netjes redirects back to the source ([ADR 0082](decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)).
+`MapNotFoundHandler` runs before a Netjes fallback renders, after genuine pipeline fallthrough, or when both the page loader and its filtered result are not-found. The two observations keep a filter's masked denial from becoming a redirect. The redirect guard compares the escaped request target with the destination and follows `OtherSpellings`' literal-case and slash rules for the page that returned not-found until they reach the source or stop redirecting. That can take several steps for a catch-all under `TrailingSlash.Never`, since each redirect drops just one slash. The guard also checks the redirect that removes the default locale, including when that leaves a path whose spelling Netjes redirects back to the source ([ADR 0082](decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)).
 
 ### Page packages
 
