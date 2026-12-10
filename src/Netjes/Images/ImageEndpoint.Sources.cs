@@ -39,7 +39,7 @@ internal static partial class ImageEndpoint
             var services = http.RequestServices;
             var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ImageEndpoint));
             work = new(services.CreateAsyncScope(), metadata, logger);
-            http.Features.Set(work);
+            TrackSourceWork(http, work);
             var suffix = new PathString(path[registration.Prefix.Length..]);
             var result = await metadata.RunAsync(token =>
                 registration.Factory(work.Services).OpenAsync(suffix, work.Services, token).AsTask());
@@ -67,11 +67,11 @@ internal static partial class ImageEndpoint
         {
             if (failure == SourceLookupFailure.Busy)
             {
-                await SourceBusyAsync(http);
+                SourceBusy(http);
             }
             else
             {
-                await SourceTimedOutAsync(http);
+                SourceTimedOut(http);
             }
 
             return null;
@@ -79,7 +79,7 @@ internal static partial class ImageEndpoint
 
         if (resolved.Result is ImageSourceResult.Moved moved)
         {
-            await MoveAsync(http, sources, registration, options, path, moved.Url);
+            Move(http, sources, registration, options, path, moved.Url);
             return null;
         }
 
@@ -91,7 +91,7 @@ internal static partial class ImageEndpoint
 
         if (!ImageTransforms.AcceptableLength(found.Length, options))
         {
-            await BadRequestAsync(http, "The source image is empty or larger than Netjes:Images:MaxSourceBytes.");
+            BadRequest(http, "The source image is empty or larger than Netjes:Images:MaxSourceBytes.");
             return null;
         }
 
@@ -103,7 +103,7 @@ internal static partial class ImageEndpoint
         // The source work still holds the stream slot while its buffered bytes wait to be processed.
         if (read.LengthMismatch)
         {
-            await BadRequestAsync(http, "The source image does not match its declared length.");
+            BadRequest(http, "The source image does not match its declared length.");
             return null;
         }
 
@@ -116,13 +116,13 @@ internal static partial class ImageEndpoint
         using var slot = await slots.Processing.AcquireAsync(1, http.RequestAborted);
         if (!slot.IsAcquired)
         {
-            await BusyAsync(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
+            Busy(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
             return null;
         }
 
         if (ImageTransforms.Detect(bytes, options.AllowSvg) is not { } detected)
         {
-            await BadRequestAsync(http, $"The source is not an allowed {ImageFormats.Names} image.");
+            BadRequest(http, $"The source is not an allowed {ImageFormats.Names} image.");
             return null;
         }
 
@@ -148,7 +148,7 @@ internal static partial class ImageEndpoint
             stream.Lease = await slots.SourceStreams.AcquireAsync(1, stream.Token);
             if (!stream.Lease.IsAcquired)
             {
-                await SourceBusyAsync(http);
+                SourceBusy(http);
                 return null;
             }
 
@@ -158,7 +158,7 @@ internal static partial class ImageEndpoint
         }
         catch (OperationCanceledException) when (stream.Token.IsCancellationRequested && !http.RequestAborted.IsCancellationRequested)
         {
-            await SourceTimedOutAsync(http);
+            SourceTimedOut(http);
             return null;
         }
         finally
@@ -213,19 +213,19 @@ internal static partial class ImageEndpoint
         }
     }
 
-    private static Task SourceBusyAsync(HttpContext http) =>
-        BusyAsync(http, "Too many registered images are waiting for source I/O (Netjes:Images:MaxSourceFetches, MaxQueue).");
+    private static void SourceBusy(HttpContext http) =>
+        Busy(http, "Too many registered images are waiting for source I/O (Netjes:Images:MaxSourceFetches, MaxQueue).");
 
-    private static Task SourceTimedOutAsync(HttpContext http) =>
-        WriteErrorAsync(http, StatusCodes.Status504GatewayTimeout, "The image source took longer than Netjes:Images:SourceTimeout.");
+    private static void SourceTimedOut(HttpContext http) =>
+        SetError(http, StatusCodes.Status504GatewayTimeout, "The image source took longer than Netjes:Images:SourceTimeout.");
 
-    private static async Task MoveAsync(
+    private static void Move(
         HttpContext http, ImageSources sources, ImageSourceRegistration registration, NetjesImageOptions options, string path, string target)
     {
         if (path == target || target == registration.Prefix || !ImageSources.IsCanonicalPath(target)
             || !ReferenceEquals(sources.Match(target), registration))
         {
-            await BadRequestAsync(http, "The image source did not give a new canonical URL below its own prefix.");
+            BadRequest(http, "The image source did not give a new canonical URL below its own prefix.");
             return;
         }
 
@@ -241,7 +241,7 @@ internal static partial class ImageEndpoint
         var location = SafeLocation.Escape(http.Request.PathBase.Value + options.Path) + QueryString.Create(query).Value;
         if (!SafeLocation.StaysOnTheSite(location))
         {
-            await BadRequestAsync(http, "The image source did not give a local redirect.");
+            BadRequest(http, "The image source did not give a local redirect.");
             return;
         }
 

@@ -129,18 +129,44 @@ internal static partial class ImageEndpoint
         HttpContext http, NetjesContext context, IImageProcessor processor, IHttpClientFactory clients, ImageSlots slots,
         LocalImageFiles localFiles, ImageSources sources)
     {
+        ReadOnlyMemory<byte>? image;
+        try
+        {
+            image = await PrepareResponseAsync(http, context, processor, clients, slots, localFiles, sources);
+        }
+        finally
+        {
+            FinishSourceWork(http);
+        }
+
+        // Only background source cleanup can still own a slot. No body write keeps one.
+        if (image is { } bytes)
+        {
+            await http.Response.Body.WriteAsync(bytes, http.RequestAborted);
+        }
+        else if (http.Features.Get<ImageError>() is { } error)
+        {
+            http.Features.Set<ImageError>(null);
+            await http.Response.WriteAsync(error.Message, http.RequestAborted);
+        }
+    }
+
+    private static async Task<ReadOnlyMemory<byte>?> PrepareResponseAsync(
+        HttpContext http, NetjesContext context, IImageProcessor processor, IHttpClientFactory clients, ImageSlots slots,
+        LocalImageFiles localFiles, ImageSources sources)
+    {
         var options = context.Options.Images;
         if (!string.Equals(http.Request.Path.Value, options.Path, StringComparison.Ordinal))
         {
-            await BadRequestAsync(http, $"The image endpoint is {options.Path}, spelled exactly (each spelling would be another cache entry).");
-            return;
+            BadRequest(http, $"The image endpoint is {options.Path}, spelled exactly (each spelling would be another cache entry).");
+            return null;
         }
 
         var query = http.Request.Query;
         if (query["url"].Count != 1 || string.IsNullOrEmpty(query["url"][0]))
         {
-            await BadRequestAsync(http, "One url parameter is required.");
-            return;
+            BadRequest(http, "One url parameter is required.");
+            return null;
         }
 
         var url = query["url"].ToString();
@@ -148,78 +174,63 @@ internal static partial class ImageEndpoint
         var source = isLocal ? sources.Match(url) : null;
         if (isLocal && url.IndexOfAny(['?', '#']) >= 0)
         {
-            await BadRequestAsync(http, "A local url must be a plain path: no query or fragment (they would only defeat caching).");
-            return;
+            BadRequest(http, "A local url must be a plain path: no query or fragment (they would only defeat caching).");
+            return null;
         }
         if (isLocal && (!IsCanonicalPath(url) || (source is not null && !ImageSources.IsCanonicalPath(url))))
         {
-            await BadRequestAsync(http, "A local url must be canonical: no '.', '..' or empty segments and no backslashes (each spelling would be another cache entry).");
-            return;
+            BadRequest(http, "A local url must be canonical: no '.', '..' or empty segments and no backslashes (each spelling would be another cache entry).");
+            return null;
         }
         Uri? remote = null;
         if (!isLocal
             && (!Uri.TryCreate(url, UriKind.Absolute, out remote) || remote.Scheme is not ("http" or "https")))
         {
-            await BadRequestAsync(http, "The url parameter must be a path on this site (/img/a.png) or an http(s) URL.");
-            return;
+            BadRequest(http, "The url parameter must be a path on this site (/img/a.png) or an http(s) URL.");
+            return null;
         }
 
         var (transform, error) = ImageTransforms.FromQuery(http.Request, options, processor);
         if (transform is null)
         {
-            await BadRequestAsync(http, error!);
-            return;
+            BadRequest(http, error!);
+            return null;
         }
 
         if (remote is not null && !IsAllowedHost(remote.Host, options.RemoteHosts))
         {
-            await BadRequestAsync(http, $"Remote host '{remote.Host}' is not allowed. Add it to Netjes:Images:RemoteHosts.");
-            return;
+            BadRequest(http, $"Remote host '{remote.Host}' is not allowed. Add it to Netjes:Images:RemoteHosts.");
+            return null;
         }
 
         if (remote is not null && remote.Scheme == Uri.UriSchemeHttp && options.RemoteRequireHttps)
         {
-            await BadRequestAsync(http, "Remote images are fetched over https only (Netjes:Images:RemoteRequireHttps).");
-            return;
+            BadRequest(http, "Remote images are fetched over https only (Netjes:Images:RemoteRequireHttps).");
+            return null;
         }
 
         if (remote is not null && !remote.IsDefaultPort && !options.RemotePorts.Contains(remote.Port))
         {
-            await BadRequestAsync(http, $"Remote port {remote.Port} is not allowed. Add it to Netjes:Images:RemotePorts.");
-            return;
+            BadRequest(http, $"Remote port {remote.Port} is not allowed. Add it to Netjes:Images:RemotePorts.");
+            return null;
         }
-
-        Served? served;
-        if (source is not null)
-        {
-            try
-            {
-                served = await ProcessSourceAsync(http, source, sources, processor, slots, options, url, transform);
-            }
-            finally
-            {
-                FinishSourceWork(http);
-            }
-        }
-        else
-        {
-            served = remote is null
+        var served = source is not null
+            ? await ProcessSourceAsync(http, source, sources, processor, slots, options, url, transform)
+            : remote is null
                 ? await ProcessLocalAsync(http, context, processor, slots, localFiles, url, transform)
                 : await ProcessRemoteAsync(http, clients, processor, slots, options, remote, transform);
-        }
         if (served is null)
         {
-            return;
+            return null;
         }
 
-        // A slow reader does not hold a slot. Any remaining source cleanup owns its slot independently.
         WriteCacheHeaders(http, options, served.ETag, revalidate: source is not null);
         http.Response.ContentType = served.Image.ContentType;
         http.Response.ContentLength = served.Image.Content.Length;
-        await http.Response.Body.WriteAsync(served.Image.Content, http.RequestAborted);
+        return served.Image.Content;
     }
 
-    /// <summary>A processed image and its ETag; null from the methods below when they have answered already.</summary>
+    /// <summary>A processed image and its ETag; null if a response without image bytes is ready.</summary>
     private sealed record Served(ProcessedImage Image, string ETag);
 
     /// <summary>A path on this site: starts with one slash (<c>//host</c> and <c>/\host</c> are other hosts to a browser).</summary>
@@ -254,13 +265,13 @@ internal static partial class ImageEndpoint
         var options = context.Options.Images;
         if (!ContentTypes.TryGetContentType(path, out var contentType) || !contentType.StartsWith("image/", StringComparison.Ordinal))
         {
-            await BadRequestAsync(http, $"'{path}' is not an image.");
+            BadRequest(http, $"'{path}' is not an image.");
             return null;
         }
 
         if (contentType == "image/svg+xml" && !options.AllowSvg)
         {
-            await BadRequestAsync(http, "SVG images are not served unless Netjes:Images:AllowSvg is on (SVG can carry script).");
+            BadRequest(http, "SVG images are not served unless Netjes:Images:AllowSvg is on (SVG can carry script).");
             return null;
         }
 
@@ -275,7 +286,7 @@ internal static partial class ImageEndpoint
         var files = localFiles.Open(root);
         using var owned = files as IDisposable;
         // Known before the file is read or a slot taken, so a matching If-None-Match costs no work.
-        if (await FindAsync(http, localFiles, files, root, path, options) is not { } file
+        if (Find(http, localFiles, files, root, path, options) is not { } file
             || IsNotModified(http, options, ETagOf(path, file, transform)))
         {
             return null;
@@ -285,12 +296,12 @@ internal static partial class ImageEndpoint
         using var slot = await slots.Processing.AcquireAsync(1, http.RequestAborted);
         if (!slot.IsAcquired)
         {
-            await BusyAsync(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
+            Busy(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
             return null;
         }
 
         // Looked up again: the file may have changed while this request waited.
-        if (await FindAsync(http, localFiles, files, root, path, options) is not { } current)
+        if (Find(http, localFiles, files, root, path, options) is not { } current)
         {
             return null;
         }
@@ -305,7 +316,7 @@ internal static partial class ImageEndpoint
         var detected = contentType == "image/svg+xml" ? contentType : ImageFormats.Detect(content);
         if (detected is null)
         {
-            await BadRequestAsync(http, $"'{path}' is not a {ImageFormats.Names} image.");
+            BadRequest(http, $"'{path}' is not a {ImageFormats.Names} image.");
             return null;
         }
 
@@ -317,7 +328,7 @@ internal static partial class ImageEndpoint
     /// The file, or null when it is missing (404), spelled other than its directories store it (400) or larger than
     /// <c>MaxSourceBytes</c> (400).
     /// </summary>
-    private static async Task<IFileInfo?> FindAsync(
+    private static IFileInfo? Find(
         HttpContext http, LocalImageFiles localFiles, IFileProvider files, string root, string path, NetjesImageOptions options)
     {
         var file = files.GetFileInfo(path);
@@ -329,13 +340,13 @@ internal static partial class ImageEndpoint
 
         if (!localFiles.IsStoredSpelling(root, path))
         {
-            await BadRequestAsync(http, $"'{path}' is not spelled as its file is stored, case included (each spelling would be another cache entry).");
+            BadRequest(http, $"'{path}' is not spelled as its file is stored, case included (each spelling would be another cache entry).");
             return null;
         }
 
         if (file.Length > options.MaxSourceBytes)
         {
-            await WriteErrorAsync(http, StatusCodes.Status400BadRequest, $"'{path}' is larger than Netjes:Images:MaxSourceBytes.");
+            SetError(http, StatusCodes.Status400BadRequest, $"'{path}' is larger than Netjes:Images:MaxSourceBytes.");
             return null;
         }
 
@@ -354,7 +365,7 @@ internal static partial class ImageEndpoint
         using var fetching = await slots.Fetching.AcquireAsync(1, http.RequestAborted);
         if (!fetching.IsAcquired)
         {
-            await BusyAsync(http, "Too many remote images are waiting to be fetched (Netjes:Images:MaxRemoteFetches, MaxQueue).");
+            Busy(http, "Too many remote images are waiting to be fetched (Netjes:Images:MaxRemoteFetches, MaxQueue).");
             return null;
         }
 
@@ -372,7 +383,7 @@ internal static partial class ImageEndpoint
         using var processing = await slots.Processing.AcquireAsync(1, http.RequestAborted);
         if (!processing.IsAcquired)
         {
-            await BusyAsync(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
+            Busy(http, "Too many images are waiting to be processed (Netjes:Images:MaxConcurrency, MaxQueue).");
             return null;
         }
 
@@ -394,7 +405,7 @@ internal static partial class ImageEndpoint
         }
         catch (ImageRejectedException rejected)
         {
-            await WriteErrorAsync(http, rejectedStatus, rejected.Message);
+            SetError(http, rejectedStatus, rejected.Message);
             return null;
         }
     }
@@ -422,17 +433,17 @@ internal static partial class ImageEndpoint
         }
         catch (OperationCanceledException) when (!http.RequestAborted.IsCancellationRequested)
         {
-            await WriteErrorAsync(http, StatusCodes.Status504GatewayTimeout, "The remote image took longer than Netjes:Images:RemoteTimeout.");
+            SetError(http, StatusCodes.Status504GatewayTimeout, "The remote image took longer than Netjes:Images:RemoteTimeout.");
             return null;
         }
         catch (HttpRequestException ex) when (FindNonPublic(ex) is { } nonPublic)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, nonPublic.Message);
+            SetError(http, StatusCodes.Status502BadGateway, nonPublic.Message);
             return null;
         }
         catch (HttpRequestException)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, "The remote image could not be fetched.");
+            SetError(http, StatusCodes.Status502BadGateway, "The remote image could not be fetched.");
             return null;
         }
     }
@@ -457,13 +468,13 @@ internal static partial class ImageEndpoint
         using var response = await client.GetAsync(remote, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if ((int)response.StatusCode is >= 300 and < 400)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, "The remote image redirected; redirects are not followed.");
+            SetError(http, StatusCodes.Status502BadGateway, "The remote image redirected; redirects are not followed.");
             return null;
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, $"The remote image answered {(int)response.StatusCode}.");
+            SetError(http, StatusCodes.Status502BadGateway, $"The remote image answered {(int)response.StatusCode}.");
             return null;
         }
 
@@ -471,14 +482,14 @@ internal static partial class ImageEndpoint
         var contentType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
         if (!contentType.StartsWith("image/", StringComparison.Ordinal) || (contentType == "image/svg+xml" && !options.AllowSvg))
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, $"The remote response is not an allowed image ({contentType}).");
+            SetError(http, StatusCodes.Status502BadGateway, $"The remote response is not an allowed image ({contentType}).");
             return null;
         }
 
         var content = await ReadCappedAsync(response.Content, options.MaxSourceBytes, cancellationToken);
         if (content is null)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, "The remote image is larger than Netjes:Images:MaxSourceBytes.");
+            SetError(http, StatusCodes.Status502BadGateway, "The remote image is larger than Netjes:Images:MaxSourceBytes.");
             return null;
         }
 
@@ -486,7 +497,7 @@ internal static partial class ImageEndpoint
         var format = contentType == "image/svg+xml" ? contentType : ImageFormats.Detect(content);
         if (format is null)
         {
-            await WriteErrorAsync(http, StatusCodes.Status502BadGateway, $"The remote response is not a {ImageFormats.Names} image.");
+            SetError(http, StatusCodes.Status502BadGateway, $"The remote response is not a {ImageFormats.Names} image.");
             return null;
         }
 
@@ -658,19 +669,21 @@ internal static partial class ImageEndpoint
         headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox;";
     }
 
-    private static Task BadRequestAsync(HttpContext http, string message) => WriteErrorAsync(http, StatusCodes.Status400BadRequest, message);
+    private static void BadRequest(HttpContext http, string message) => SetError(http, StatusCodes.Status400BadRequest, message);
 
     /// <summary>503: a pool of slots and its queue are full; <paramref name="message"/> names the options that size them.</summary>
-    private static Task BusyAsync(HttpContext http, string message)
+    private static void Busy(HttpContext http, string message)
     {
         http.Response.Headers.RetryAfter = "1";
-        return WriteErrorAsync(http, StatusCodes.Status503ServiceUnavailable, message);
+        SetError(http, StatusCodes.Status503ServiceUnavailable, message);
     }
 
-    private static Task WriteErrorAsync(HttpContext http, int status, string message)
+    private sealed record ImageError(string Message);
+
+    private static void SetError(HttpContext http, int status, string message)
     {
         http.Response.StatusCode = status;
         http.Response.ContentType = "text/plain; charset=utf-8";
-        return http.Response.WriteAsync(message, http.RequestAborted);
+        http.Features.Set(new ImageError(message));
     }
 }

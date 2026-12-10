@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Netjes.Images;
 using Netjes.Tests.Endpoints;
@@ -11,6 +12,144 @@ public partial class ImageSourcesTests
 {
     public partial class BoundedSourceIo
     {
+        public class SourceResponseCleanup
+        {
+            [Fact(Timeout = 15_000)]
+            public async Task CachedBodyWrite_DoesNotHoldTheMetadataSlot()
+            {
+                var ct = TestContext.Current.CancellationToken;
+                using var write = new Pause();
+                var source = new Source();
+                await using var app = StartLimited(source, new DeadlineClock(), maxQueue: 1,
+                    beforeOutputCache: app => app.Use(async (http, next) =>
+                    {
+                        if (!http.Request.Headers.ContainsKey("X-Pause-Body"))
+                        {
+                            await next(http);
+                            return;
+                        }
+
+                        var body = http.Features.GetRequiredFeature<IHttpResponseBodyFeature>();
+                        using var gated = new GatedBody(body, write);
+                        http.Response.Body = gated;
+                        try
+                        {
+                            await next(http);
+                        }
+                        finally
+                        {
+                            http.Features.Set(body);
+                        }
+                    }));
+                using var warm = await GetAsync(app, "/media/photo");
+                Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+
+                using var request = new HttpRequestMessage(HttpMethod.Get, Url("/media/photo"));
+                request.Headers.Add("X-Pause-Body", "1");
+                var pending = app.Client.SendAsync(request, ct);
+                try
+                {
+                    await write.Entered.WaitAsync(ct);
+                    Assert.False(pending.IsCompleted);
+                    Assert.Equal(1, source.Reads);
+
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    limit.CancelAfter(TimeSpan.FromSeconds(5));
+                    using var other = await app.Client.GetAsync(Url("/media/other"), limit.Token);
+                    Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+                    Assert.Equal(Png, await other.Content.ReadAsByteArrayAsync(ct));
+                    Assert.Equal(2, source.Reads);
+                    Assert.False(write.Finished.IsCompleted);
+                }
+                finally
+                {
+                    write.Dispose();
+                    using var hit = await pending;
+                    Assert.Equal(HttpStatusCode.OK, hit.StatusCode);
+                    Assert.Equal(Png, await hit.Content.ReadAsByteArrayAsync(ct));
+                }
+            }
+
+            [Fact(Timeout = 10_000)]
+            public async Task SuccessfulResponse_LeavesTheStreamSlotWithStalledScopeDisposal()
+            {
+                var ct = TestContext.Current.CancellationToken;
+                using var disposal = new Pause();
+                var otherResolutions = 0;
+                var source = new DelegatingSource((path, services, _) =>
+                {
+                    if (path == "/slow")
+                    {
+                        services.GetRequiredService<SlowScopeDisposal>();
+                    }
+                    else if (path == "/other")
+                    {
+                        Interlocked.Increment(ref otherResolutions);
+                    }
+
+                    return ValueTask.FromResult<ImageSourceResult>(FromBytes(Png));
+                });
+                await using var app = Start(services => services
+                    .AddScoped(_ => new SlowScopeDisposal(disposal))
+                    .AddNetjesImageSource("/media", "library", _ => source)
+                    .Configure<NetjesOptions>(options =>
+                    {
+                        options.Images.MaxSourceFetches = 1;
+                        options.Images.MaxQueue = 0;
+                    }));
+                try
+                {
+                    using var success = await GetAsync(app, "/media/slow");
+                    Assert.Equal(HttpStatusCode.OK, success.StatusCode);
+                    Assert.Equal(Png, await success.Content.ReadAsByteArrayAsync(ct));
+                    await disposal.Entered.WaitAsync(ct);
+
+                    using var busy = await GetAsync(app, "/media/other");
+                    Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
+                    Assert.NotNull(busy.Headers.RetryAfter);
+                    Assert.Contains("MaxSourceFetches", await busy.Content.ReadAsStringAsync(ct));
+                    Assert.Equal(1, Volatile.Read(ref otherResolutions)); // Metadata succeeded; the stream slot is busy.
+                    Assert.False(disposal.Finished.IsCompleted);
+                }
+                finally
+                {
+                    disposal.Dispose();
+                }
+
+                await disposal.Finished.WaitAsync(ct);
+            }
+
+            private sealed class SlowScopeDisposal(Pause gate) : IAsyncDisposable
+            {
+                public ValueTask DisposeAsync() => new(gate.WaitAsync(CancellationToken.None));
+            }
+
+            private sealed class GatedBody(IHttpResponseBodyFeature body, Pause gate) : Stream
+            {
+                public override bool CanRead => false;
+                public override bool CanSeek => false;
+                public override bool CanWrite => true;
+                public override long Length => throw new NotSupportedException();
+                public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+                public override void Flush() => throw new NotSupportedException();
+                public override Task FlushAsync(CancellationToken cancellationToken) => body.Stream.FlushAsync(cancellationToken);
+                public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+                public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+                public override void SetLength(long value) => throw new NotSupportedException();
+                public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+                public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+                    WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+                public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+                {
+                    // Run OnStarting, then simulate a client that won't accept the body yet.
+                    await body.StartAsync(cancellationToken);
+                    await gate.WaitAsync(cancellationToken);
+                    await body.Stream.WriteAsync(buffer, cancellationToken);
+                }
+            }
+        }
+
         public class SourceCleanup
         {
             [Fact(Timeout = 10_000)] // Watchdog for a deadlocked request. The source deadline uses the test clock.

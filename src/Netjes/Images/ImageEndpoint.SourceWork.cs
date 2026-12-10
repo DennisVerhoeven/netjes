@@ -20,10 +20,22 @@ internal static partial class ImageEndpoint
         }
     }
 
+    private static void TrackSourceWork(HttpContext http, SourceWork work)
+    {
+        http.Features.Set(work);
+        // The output cache can write a body without calling the image handler.
+        http.Response.OnStarting(static state =>
+        {
+            FinishSourceWork((HttpContext)state);
+            return Task.CompletedTask;
+        }, http);
+    }
+
     private static void FinishSourceWork(HttpContext http)
     {
         if (http.Features.Get<SourceWork>() is { } work)
         {
+            http.Features.Set<ResolvedImageSource>(null);
             http.Features.Set<SourceWork>(null);
             work.FinishInBackground();
         }
