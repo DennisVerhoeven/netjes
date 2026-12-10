@@ -8,7 +8,7 @@ description: Use when making any change to Netjes itself (the C# library, the np
 ## 1. Branch
 
 - One branch per change, off `main`: `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `test/…`, `chore/…`.
-- For parallel work, use a worktree per branch: `git worktree add ../netjes-worktrees/<name> -b <branch> main`, then `npm ci && npm run build` in it. Contributors need Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (`netjes info` checks it) and the .NET SDK named in `global.json` (10.0.403 or newer). Worktrees share one machine, so only one of them runs an end-to-end suite at a time (see `netjes-verification`).
+- For parallel work, use a worktree per branch: `git worktree add ../netjes-worktrees/<name> -b <branch> main`, then `npm ci && npm run build` in it. Contributors need Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (`netjes info` checks it) and the .NET SDK named in `global.json` (10.0.405 or newer). Worktrees share one machine, so only one of them runs an end-to-end suite at a time (see `netjes-verification`).
 - New scope found along the way gets its own branch. Note it and finish the current one first.
 
 ## 2. Find the shape before the code

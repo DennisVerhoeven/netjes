@@ -13,7 +13,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Se
 
 ## Build and test
 
-[AGENTS.md](AGENTS.md) has the requirements, the commands for every suite, and the rules for end-to-end tests and generated files. You need the .NET SDK 10.0.403 or newer and Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. In short: `npm ci && npm run build`, then run the suites that your change can affect. CI runs all of them on your pull request on Linux, and the .NET and JavaScript tests on macOS and Windows too, apart from the ones that need Docker.
+[AGENTS.md](AGENTS.md) has the requirements, the commands for every suite, and the rules for end-to-end tests and generated files. You need the .NET SDK 10.0.405 or newer and Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. In short: `npm ci && npm run build`, then run the suites that your change can affect. CI runs all of them on your pull request on Linux, and the .NET and JavaScript tests on macOS and Windows too, apart from the ones that need Docker.
 
 ## How a change is made
 

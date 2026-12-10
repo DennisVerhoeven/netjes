@@ -35,7 +35,7 @@ dotnet publish -c Release -o bin/publish -p:NetjesBuildCommand="pnpm run build"
 
 ## What the server needs
 
-- The ASP.NET Core runtime, 10.0.14 or newer.
+- The ASP.NET Core runtime, 10.0.16 or newer.
 - Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer), as `node` on the path (or `NetjesOptions.NodeExecutable`). Netjes starts the Node processes itself; you do not run them.
 - The published folder, with `dist/`. In Production the app reads `dist/client/.vite/manifest.json` at startup and stops when it is missing. An app that mounts a page package reads `dist/client/.vite/netjes.json` too, and stops when the package is not in it, or when its halves or its Netjes range do not fit ([Page packages](page-packages.md#mounting-a-package)).
 

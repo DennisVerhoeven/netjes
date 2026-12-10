@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Changed
+
+- New apps and the examples target the .NET 10.0.16 runtime and SDK 10.0.405, which address CVE-2026-136581 and CVE-2026-128145. Existing apps should update their .NET runtime and SDK.
+
 ### Added
 
 - Cached page and layout loaders can use `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags` to tag a response with the records it read. Use the service directly for cacheable redirects, deferred loaders and other output-cached endpoints, including those still cached in Development. Existing policy tags take priority over added tags. Evict with `Revalidate` or `IPageCache.RevalidateTagAsync` after a change commits. If an eviction matches a final tag before the response's store write begins, the response is neither stored nor shared with waiting requests. The app's direct store writes keep their own tags. See [Tags from loaders](docs/guides/caching.md#tags-from-loaders).
