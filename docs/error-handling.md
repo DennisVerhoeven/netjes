@@ -5,10 +5,10 @@ Netjes renders the nearest [error or not-found boundary](guides/routing.md#error
 ## What counts as a missing address
 
 - A `GET` or `HEAD` can reach the Netjes fallback endpoint or fall through the ASP.NET Core pipeline without an endpoint. This includes a retired URL ending in a file extension. A file that still exists is served as usual.
-- A page loader can return `Page.NotFound()`. The handler then runs if the result is still not-found after endpoint filters, before Netjes chooses a not-found boundary. A loader that returns props or a redirect does not run the handler.
+- A page loader can return `Page.NotFound()`. The handler then runs if the result is still not-found after endpoint filters, before Netjes chooses a not-found boundary. A filter that returns not-found instead of calling the loader or in place of its props or redirect does not run the handler.
 - An API's 404, a refusal from authorization (even when it looks like a 404), a layout loader stopping a page, a form post and an address under `/_netjes` do not run the handler. Neither do status-code, exception or form re-executions. A [page package's not-found conventions](reference/csharp-api.md#pagepackagebuilder) still apply to its fallback before the handler runs.
 
-If every handler passes, the response is unchanged. For example, a missing page below a page package can still render the package's not-found boundary. A redirect to the same address counts as a pass, as does a default-locale URL that Netjes redirects straight back to the original address. A later handler can still answer.
+If every handler passes, the response is unchanged. For example, a missing page below a page package can still render the package's not-found boundary. A redirect back to the same address counts as a pass, including when Netjes's default-locale, literal-case or trailing-slash redirects would send the visitor back. A later handler can still answer. The comparison keeps case and escapes in route values, so `/posts/%2541` can redirect to `/posts/A`.
 
 ## Redirect and Gone responses
 

@@ -137,7 +137,7 @@ app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Requ
 }));
 ```
 
-Handlers run in registration order. Return `null` to let the next one try or let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor. Netjes ignores a destination that points back to the same address, including one that its default-locale redirect would send straight back.
+Handlers run in registration order. Return `null` to let the next one try or let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor. Netjes ignores a destination that leads back to the same address, including through its default-locale, literal-case or trailing-slash redirects. It still allows a different slug, such as `/posts/Old` when `/posts/old` is missing.
 
 See [Error handling](../error-handling.md) for what runs before the handler, how client navigations follow its redirect and when a cache can keep its answer.
 
