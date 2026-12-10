@@ -161,16 +161,36 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         return http => ServeAsync(http, next);
     }
 
-    // Vite does not know where the app mounts packages. At startup, with the final routes available, check only the
-    // staged files those mounts actually contribute. Vite has already copied public/ without risking an overwrite.
+    // Vite does not know where the app mounts packages. Check only the staged files and recorded failures those
+    // mounts actually contribute. Vite has already copied public/ without risking an overwrite.
     private void CheckMountedBuild()
     {
-        if (context.ScansPageFiles || _mountedBuild.Value.Count == 0)
+        if (context.ScansPageFiles)
         {
             return;
         }
 
-        var files = RouteFolders().SelectMany(folder => _mountedBuild.Value[folder.Relative].Select(source => (folder, source))).ToArray();
+        var unreadable = MetadataFiles.BuildNames(context, "unreadableMountedSocialImages");
+        var oversized = MetadataFiles.BuildNames(context, "oversizedMountedSocialImages");
+        if (unreadable.Count == 0 && oversized.Count == 0 && _mountedBuild.Value.Count == 0)
+        {
+            return;
+        }
+
+        var folders = RouteFolders();
+        var contributing = folders.Select(folder => folder.Relative).ToHashSet(StringComparer.Ordinal);
+        bool Contributes(string source) => IsBuildName(source) && contributing.Contains(FolderOf(source));
+        if (unreadable.Find(Contributes) is { } unreadableSource)
+        {
+            throw new NetjesStartupException($"{context.AppDirectory}/{unreadableSource} could not be read during the client build. Make it readable and rebuild.");
+        }
+
+        if (oversized.Find(source => Contributes(source) && IsImageName(Path.GetFileName(source))) is { } oversizedSource)
+        {
+            throw OversizedImage(oversizedSource);
+        }
+
+        var files = folders.SelectMany(folder => _mountedBuild.Value[folder.Relative].Select(source => (folder, source))).ToArray();
         if (files.Length == 0)
         {
             return;
@@ -184,11 +204,10 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         {
             var name = Path.GetFileName(source);
             var label = $"{context.AppDirectory}/{source}";
-            var limit = LimitMiB(name);
             if (IsImageName(name) && MetadataFiles.FileBehind(Path.Combine(MountedBuildRoot, source)) is { } info
-                && info.Length > limit * 1024 * 1024)
+                && info.Length > LimitMiB(name) * 1024 * 1024)
             {
-                throw new NetjesStartupException($"{label} exceeds the {limit} MiB limit for social images.");
+                throw OversizedImage(source);
             }
 
             var portableSource = PortablePath(source);
@@ -208,6 +227,9 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
             }
         }
     }
+
+    private NetjesStartupException OversizedImage(string source) =>
+        new($"{context.AppDirectory}/{source} exceeds the {LimitMiB(Path.GetFileName(source))} MiB limit for social images.");
 
     private string MountedBuildRoot => Path.Combine(context.ClientDist, ".vite", "social-images");
 

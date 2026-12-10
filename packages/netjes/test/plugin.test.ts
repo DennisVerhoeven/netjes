@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1002,10 +1002,13 @@ describe('vite build with page packages', () => {
       await buildWith([INSTALLED]);
       expect(await readJson('dist/client/.vite/metadata-files.json')).toEqual({
         files: [],
-        mountedSocialImages: ['components/twitter-image.jpg', 'help/opengraph-image.png'],
+        mountedSocialImages: ['help/opengraph-image.png'],
+        oversizedMountedSocialImages: ['components/twitter-image.jpg'],
       });
       expect(await readFile(path.join(app.root, 'dist/client/.vite/social-images/help/opengraph-image.png'), 'utf8'))
         .toBe('mount image');
+      await expect(readFile(path.join(app.root, 'dist/client/.vite/social-images/components/twitter-image.jpg')))
+        .rejects.toMatchObject({ code: 'ENOENT' });
       expect(await readFile(path.join(app.root, 'dist/client/components/twitter-image.jpg'), 'utf8'))
         .toBe('public image');
     } finally {
@@ -1014,6 +1017,30 @@ describe('vite build with page packages', () => {
       }
     }
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'defers an unreadable social image outside the mounted tree',
+    async () => {
+      const file = 'components/twitter-image.jpg';
+      const source = path.join(app.root, 'app', file);
+      await app.write(`app/${file}`, 'unreadable image');
+      try {
+        await chmod(source, 0o000);
+        await expect(readFile(source)).rejects.toMatchObject({ code: 'EACCES' });
+
+        await buildWith([INSTALLED]);
+
+        expect(await readJson('dist/client/.vite/metadata-files.json')).toEqual({
+          files: [],
+          unreadableMountedSocialImages: [file],
+        });
+        await expect(readFile(path.join(app.root, 'dist/client/.vite/social-images', file)))
+          .rejects.toMatchObject({ code: 'ENOENT' });
+      } finally {
+        await rm(path.dirname(source), { recursive: true, force: true });
+      }
+    },
+  );
 
   it('rejects a public file at the private backing path of a possible mount image', async () => {
     const staged = '.vite/social-images/help/opengraph-image.png';

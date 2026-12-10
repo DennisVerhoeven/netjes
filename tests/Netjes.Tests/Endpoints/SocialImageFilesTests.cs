@@ -355,6 +355,34 @@ public class SocialImageFilesTests
         }
     }
 
+    public class MountedBuildImageErrors
+    {
+        [Theory]
+        [InlineData("unreadableMountedSocialImages", "could not be read")]
+        [InlineData("oversizedMountedSocialImages", "5 MiB")]
+        public async Task Production_RejectsARecordedFailureOnlyInTheMountedRouteTree(string property, string reason)
+        {
+            const string file = "components/twitter-image.jpg";
+            void PrepareRoot(string root)
+            {
+                TestPagePackage.WriteBuild(root, ["app/page.tsx"], [new(TestPagePackage.Descriptor.Name, ["page.tsx"])]);
+                File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "metadata-files.json"),
+                    JsonSerializer.Serialize(new Dictionary<string, string[]> { ["files"] = [], [property] = [file] }));
+            }
+
+            await using var unaffected = await TestApp.StartAsync([], environment: "Production", prepareRoot: PrepareRoot,
+                map: app => app.MapPagePackage(TestPagePackage.Descriptor, "/help"));
+            using var response = await unaffected.GetDocumentAsync("/help");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var ex = await Assert.ThrowsAsync<NetjesStartupException>(() =>
+                TestApp.StartAsync([], environment: "Production", prepareRoot: PrepareRoot,
+                    map: app => app.MapPagePackage(TestPagePackage.Descriptor, "/components")));
+            Assert.Contains($"app/{file}", ex.Message);
+            Assert.Contains(reason, ex.Message);
+        }
+    }
+
     private static void WriteBuild(string root)
     {
         const string folder = "(news)/blog/[slug]";

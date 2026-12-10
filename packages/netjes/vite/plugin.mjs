@@ -1,7 +1,7 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -147,6 +147,33 @@ async function socialFiles(root, folders, hasPackages) {
   return { routed: routed.sort(), candidates: candidates.sort() };
 }
 
+/** @param {string} name */
+const socialLimitMiB = (name) => path.basename(name).startsWith('opengraph-image.') ? 8 : 5;
+
+/** Read at most one byte past the limit, even if the source grows after the size check.
+ * @param {string} source @param {number} limit
+ */
+async function readMountedSocialFile(source, limit) {
+  try {
+    const file = await open(source);
+    try {
+      if ((await file.stat()).size > limit) return 'oversized';
+      /** @type {Buffer[]} */
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of file.createReadStream({ end: limit, autoClose: false })) {
+        chunks.push(chunk);
+        size += chunk.length;
+      }
+      return size > limit ? 'oversized' : Buffer.concat(chunks, size);
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return 'unreadable';
+  }
+}
+
 /** A path spelling that could name the same file on Windows or macOS. @param {string} part */
 const portablePart = (part) => part.normalize('NFC').replace(/[ .]+$/, '').toLowerCase();
 
@@ -168,8 +195,10 @@ async function* publicEntries(dir, outDir, folder = '') {
 }
 
 /** @param {string} publicDir @param {string} outDir @param {string[]} sources @param {string[]} candidates */
-async function socialCollision(publicDir, outDir, sources, candidates) {
-  if ((sources.length === 0 && candidates.length === 0) || !existsSync(publicDir)) return null;
+async function socialCollisions(publicDir, outDir, sources, candidates) {
+  /** @type {Map<string, string>} */
+  const collisions = new Map();
+  if ((sources.length === 0 && candidates.length === 0) || !existsSync(publicDir)) return collisions;
   /** @type {Map<string, string[]>} */
   const byName = new Map();
   /** @type {Map<string, string>} */
@@ -184,7 +213,10 @@ async function socialCollision(publicDir, outDir, sources, candidates) {
   }
   for (const source of sources) {
     const raw = byPath.get(source.split('/').map(portablePart).join('/'));
-    if (raw) return { source, publicFile: raw };
+    if (raw) {
+      collisions.set(source, raw);
+      continue;
+    }
     if (source.endsWith('.alt.txt')) continue;
 
     const folders = source.split('/').slice(0, -1);
@@ -202,16 +234,17 @@ async function socialCollision(publicDir, outDir, sources, candidates) {
       if (catchAll ? parts.length < pattern.length - Number(optional) : parts.length !== pattern.length) continue;
       const fixed = catchAll ? pattern.slice(0, -1) : pattern;
       if (fixed.every((part, i) => part.startsWith('[') || portablePart(part) === parts[i])) {
-        return { source, publicFile: candidate };
+        collisions.set(source, candidate);
+        break;
       }
     }
   }
   for (const source of candidates) {
     // Not a public URL, but still a build destination that must not overwrite Vite's copy.
     const staged = byPath.get(`${MOUNTED_SOCIAL_DIR}/${source}`.split('/').map(portablePart).join('/'));
-    if (staged) return { source, publicFile: staged, privatePath: true };
+    if (staged) collisions.set(source, staged);
   }
-  return null;
+  return collisions;
 }
 
 /** The URL the .NET dev asset resolver points browsers at. */
@@ -689,32 +722,55 @@ export default function netjes(options = {}) {
       const { routed, candidates } = await socialFiles(appRoot, folders, packages.length > 0);
       for (const name of routed) {
         if (name.endsWith('.alt.txt')) continue;
-        const limit = path.basename(name).startsWith('opengraph-image.') ? 8 : 5;
+        const limit = socialLimitMiB(name);
         if ((await stat(path.join(appRoot, name))).size > limit * 1024 * 1024) {
           this.error(`netjes: ${name} exceeds the ${limit} MB limit for social images.`);
         }
       }
-      if (publicDir && resolvedConfig.build.copyPublicDir) {
-        const collision = await socialCollision(publicDir, outDir, routed, candidates);
-        if (collision) {
-          const publicFile = normalizePath(path.relative(rootDir, path.join(publicDir, collision.publicFile)));
-          const reason = collision.privatePath ? 'would write the same private build file' : `are both served at /${collision.publicFile}`;
-          this.error(`netjes: ${publicFile} and ${appDir}/${collision.source} ${reason}. Keep one.`);
+      const collisions = publicDir && resolvedConfig.build.copyPublicDir ? await socialCollisions(publicDir, outDir, routed, candidates) : null;
+      /** @param {string} source @param {boolean} privatePath */
+      const checkCollision = (source, privatePath) => {
+        const conflict = collisions?.get(source);
+        if (!conflict || !publicDir) return;
+        const publicFile = normalizePath(path.relative(rootDir, path.join(publicDir, conflict)));
+        const reason = privatePath ? 'would write the same private build file' : `are both served at /${conflict}`;
+        this.error(`netjes: ${publicFile} and ${appDir}/${source} ${reason}. Keep one.`);
+      };
+      for (const name of routed) checkCollision(name, false);
+
+      const mountedSocialImages = [];
+      const unreadableMountedSocialImages = [];
+      const oversizedMountedSocialImages = [];
+      for (const name of candidates) {
+        const alt = name.endsWith('.alt.txt');
+        const bytes = await readMountedSocialFile(path.join(appRoot, name), alt ? 64 * 1024 : socialLimitMiB(name) * 1024 * 1024);
+        if (bytes === 'unreadable') {
+          unreadableMountedSocialImages.push(name);
+        } else if (bytes === 'oversized') {
+          // As on the server, overlong optional alt text is ignored.
+          if (!alt) oversizedMountedSocialImages.push(name);
+        } else {
+          checkCollision(name, true);
+          const target = path.join(outDir, MOUNTED_SOCIAL_DIR, name);
+          await mkdir(path.dirname(target), { recursive: true });
+          await writeFile(target, bytes);
+          mountedSocialImages.push(name);
         }
       }
       const metadata = [...await metadataFiles(appRoot), ...routed];
-      if (metadata.length > 0 || candidates.length > 0) {
-        /** @param {string} name @param {string} target */
-        async function copyMetadata(name, target) {
+      if (metadata.length || mountedSocialImages.length || unreadableMountedSocialImages.length || oversizedMountedSocialImages.length) {
+        await Promise.all(metadata.map(async (name) => {
+          const target = path.join(outDir, name);
           await mkdir(path.dirname(target), { recursive: true });
           await copyFile(path.join(appRoot, name), target);
-        }
-        await Promise.all([
-          ...metadata.map((name) => copyMetadata(name, path.join(outDir, name))),
-          ...candidates.map((name) => copyMetadata(name, path.join(outDir, MOUNTED_SOCIAL_DIR, name))),
-        ]);
+        }));
         await mkdir(path.join(outDir, '.vite'), { recursive: true });
-        const inventory = { files: metadata, ...(candidates.length > 0 ? { mountedSocialImages: candidates } : {}) };
+        const inventory = {
+          files: metadata,
+          ...(mountedSocialImages.length ? { mountedSocialImages } : {}),
+          ...(unreadableMountedSocialImages.length ? { unreadableMountedSocialImages } : {}),
+          ...(oversizedMountedSocialImages.length ? { oversizedMountedSocialImages } : {}),
+        };
         await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify(inventory, null, 2)}\n`);
       }
       // netjes export requests each page under it, so app.UsePathBase sees the base path the assets were built for.
