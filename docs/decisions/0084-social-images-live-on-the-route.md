@@ -8,10 +8,10 @@ An app can share one image site-wide or use a different image for a section such
 
 ## Decision
 
-- An app route folder can hold `opengraph-image` and `twitter-image` in PNG, JPEG or GIF, with alt text in a sibling `.alt.txt`. The client build copies them and records their source paths in the metadata inventory. It checks the 8 MiB and 5 MiB limits and refuses a conflicting `public/` file. Icons and manifests stay root-only.
-- Only the app's route folders contribute social images. Private folders, slots and page packages do not. The server matches an exact route URL for each image, without treating any part of the request as a path on disk. A group contributes no segment and grouped or dynamic folders add a stable folder hash to the filename. The link carries a hash query for the image bytes. These are public assets, independent of page authorization.
+- An app route folder can hold `opengraph-image` and `twitter-image` in PNG, JPEG or GIF, with alt text in a sibling `.alt.txt`. The client build records their source paths in the metadata inventory and checks app page folders and ancestors for the 8 MiB and 5 MiB limits and conflicts with files copied from `public/`, including through linked directories. With page packages, the build keeps other candidates separate under `.vite/`. Production checks only the candidates that contribute to the merged route tree, once the app has mounted its packages. Icons and manifests stay root-only.
+- Only the app's page folders and their ancestors contribute social images. Private folders, slots and the files inside page packages do not. The server matches an exact route URL for each image, without treating any part of the request as a path on disk. A group contributes no segment and grouped or dynamic folders add a stable folder hash to the filename. The link carries a hash query for the image bytes. These are public assets, independent of page authorization.
 - The server sends one `fileMetadata` entry per contributing folder on document and navigation payloads. Files replace their folder layout's image lists per kind, including in folders without a layout. Deeper metadata can replace them, and explicit metadata from the page or its loader wins.
-- Static export requests the images for the concrete exported routes and writes them at those URLs. It neither publishes the backing paths and alt files nor accepts a failed image response.
+- Static export requests the images for the concrete exported routes and writes them at those URLs. It neither publishes the backing paths and alt files nor accepts a failed image response. Before writing, it rejects any included endpoint at a URL the live server serves as a social image, even for a page the export leaves out.
 
 ## Alternatives considered
 

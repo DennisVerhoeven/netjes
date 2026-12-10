@@ -27,6 +27,8 @@ The export writes the [social images](metadata.md#social-image-files) that apply
 
 The image's hash query is not part of its filename. The export does not copy the alt text file or the source path with route groups and parameter names. Under a base path, it requests the images there, but writes them from the root of the output, just as it writes the HTML.
 
+The export stops before writing if an endpoint marked `.IncludeInExport()` uses a URL the server serves as a social image. Excluding a page or leaving a route value out of `.StaticParams(...)` does not free its image URL for an endpoint. Give the endpoint another URL or leave it out of the export.
+
 ## Dynamic pages: StaticParams
 
 A page with route parameters is exported once for each set of values its loader lists with `.StaticParams(...)`, like `generateStaticParams`:
