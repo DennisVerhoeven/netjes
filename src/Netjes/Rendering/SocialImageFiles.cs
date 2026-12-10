@@ -136,7 +136,7 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         }
     }
 
-    private static IEnumerable<string> FoldersFor(PageRoute page)
+    internal static IEnumerable<string> FoldersFor(PageRoute page)
     {
         yield return "";
         var folder = "";

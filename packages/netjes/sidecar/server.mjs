@@ -63,6 +63,9 @@ const plainText = (text) => text.replace(TERMINAL_ESCAPES, '');
 let render;
 /** @type {((data: string, options: RenderOptions) => Promise<import('node:stream').Readable>) | undefined} */
 let renderToStream;
+/** @type {typeof import('../src/server-entry.tsx').renderMetadataImage} */
+let renderMetadataImage;
+let imageRendering = false;
 /** @type {import('vite').ViteDevServer | undefined} */
 let vite;
 /**
@@ -203,6 +206,10 @@ if (mode === 'development') {
       }
     }
   };
+  renderMetadataImage = async (kind, input) => {
+    const entry = await dev.ssrLoadModule('netjes/server-entry');
+    return entry.renderMetadataImage ? entry.renderMetadataImage(kind, input) : { status: 404 };
+  };
   render = async (data, options) => {
     const styled = await withDevStyles(dev, data, netjes);
     return withServerEntry((entry) => entry.render(styled, options));
@@ -214,7 +221,7 @@ if (mode === 'development') {
 } else {
   const entry = process.env.NETJES_SERVER_ENTRY;
   if (!entry) throw new Error('NETJES_SERVER_ENTRY is not set');
-  ({ render, renderToStream } = await import(pathToFileURL(entry).href));
+  ({ render, renderToStream, renderMetadataImage } = await import(pathToFileURL(entry).href));
 }
 
 /**
@@ -407,6 +414,36 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(204).end();
     } catch (error) {
       res.writeHead(400, { 'content-type': 'text/plain' }).end(error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
+  if (req.method === 'POST' && (req.url === '/image' || req.url === '/image-info')) {
+    if (!renderMetadataImage) {
+      res.writeHead(404).end();
+      return;
+    }
+    const kind = req.url === '/image' ? 'image' : 'image-info';
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    // A caller can time out before a generator is done. Keep its process slot until the work itself has stopped.
+    if (kind === 'image' && imageRendering) {
+      res.writeHead(503, { 'retry-after': '1' }).end();
+      return;
+    }
+    if (kind === 'image') imageRendering = true;
+    try {
+      const result = await renderMetadataImage(kind, body);
+      res.writeHead(result.status, result.type ? { 'content-type': result.type } : {}).end(result.body);
+    } catch (error) {
+      console.error('netjes: generated social image failed', error);
+      res.writeHead(500).end();
+    } finally {
+      if (kind === 'image') imageRendering = false;
     }
     return;
   }

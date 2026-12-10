@@ -10,6 +10,7 @@ public static class Microsoft.AspNetCore.Builder.NetjesEndpointRouteBuilderExten
   public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params string[] keys) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapAction(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string name, Delegate action)
   public static Netjes.Routing.LayoutLoaderBuilder MapLayoutLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string segment, Delegate loader)
+  public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapMetadataImageLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapPageAction(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate action)
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapPageLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
   public static Netjes.Routing.PagePackageBuilder MapPagePackage(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, Netjes.PagePackage package, string prefix)

@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       'virtual:netjes/pages': fileURLToPath(new URL('./test/stub-pages.ts', import.meta.url)),
       'virtual:netjes/query': fileURLToPath(new URL('./test/stub-query.ts', import.meta.url)),
+      'virtual:netjes/metadata-images': fileURLToPath(new URL('./test/stub-metadata-images.ts', import.meta.url)),
     },
   },
   test: {

@@ -37,6 +37,7 @@ internal sealed class PageRenderer(
     RouteSources sources,
     OfflinePages offline,
     MetadataFiles metadataFiles,
+    GeneratedSocialImages generatedImages,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -636,7 +637,8 @@ internal sealed class PageRenderer(
             ActionState: actionState,
             Metadata: metadata,
             FileMetadata: pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
-                ? metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent())
+                ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
+                    metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()))
                 : null,
             Lang: metadata?.Lang,
             // Only client navigations can be intercepted; a document always shows the real page.

@@ -33,6 +33,7 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 {
     private const string AppliedKey = "Netjes.PageCacheRules";
     private const string BeforeRoutingKey = "Netjes.PageCacheBeforeRouting";
+    private const string PrivateSocialImage = "netjes-social-image-private";
     private const string DevelopmentKey = "Netjes.PageCacheDevelopment";
 
     private int _toldOfDevelopment;
@@ -61,6 +62,12 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
             return;
         }
 
+        if (endpoint.Metadata.GetMetadata<GeneratedSocialImages.Generator>() is not null
+            && GeneratedSocialImages.IsPrivate(http))
+        {
+            CacheBypass.Apply(context, PrivateSocialImage);
+        }
+
         if (endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is null && endpoint.Metadata.GetMetadata<CachedPageMetadata>() is null)
         {
             return;
@@ -68,6 +75,11 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 
         http.Items[AppliedKey] = true;
         context.CacheVaryByRules.VaryByValues["netjes-build"] = http.RequestServices.GetRequiredService<IAssetResolver>().Version;
+        if (http.RequestServices.GetRequiredService<GeneratedSocialImages>().BuildVersion is { } images)
+        {
+            context.CacheVaryByRules.VaryByValues["netjes-image-build"] = images;
+        }
+
         if (http.Features.Get<UnprefixedLocaleFeature>() is not null
             && http.RequestServices.GetService<LocalizationMarker>() is { Redirects: true })
         {
@@ -96,6 +108,13 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        if (http.GetEndpoint()?.Metadata.GetMetadata<GeneratedSocialImages.Generator>() is not null
+            && (!Applied(http) || GeneratedSocialImages.IsPrivate(http)
+                || CacheBypass.Applied(context, PrivateSocialImage)))
+        {
+            context.AllowCacheStorage = false;
+        }
+
         if (Applied(http))
         {
             await Paths(http).ServeResponseAsync(context, cancellation);

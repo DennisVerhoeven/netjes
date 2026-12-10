@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,7 @@ namespace Netjes.Sidecar;
 /// process that stops answering stops counting as ready too, from the moment its sidecar takes it out to kill it (see
 /// <see cref="SidecarWatchdog"/>).
 /// </summary>
-internal sealed class SidecarPool : ISsrRenderer, IAsyncDisposable
+internal sealed class SidecarPool : ISsrRenderer, IMetadataImageRenderer, IAsyncDisposable
 {
     private readonly Member[] _members;
     private readonly ConcurrentDictionary<string, Member> _streaming = new(StringComparer.Ordinal);
@@ -87,6 +88,13 @@ internal sealed class SidecarPool : ISsrRenderer, IAsyncDisposable
             // Not ready when tried, or did not take it: the next pick is a ready process if there is one, or else waits.
             ?? await StreamOnAsync(Pick(), options, sidecar => sidecar.RenderStreamAsync(payloadJson, options, cancellationToken));
     }
+
+    public Task<MetadataImageInfo?> ImageInfoAsync(string file, CancellationToken cancellationToken) =>
+        RenderOnAsync(Pick(), sidecar => sidecar.ImageInfoAsync(file, cancellationToken));
+
+    public Task<MetadataImageResponse> RenderImageAsync(
+        MetadataImageRequest request, int limit, JsonSerializerOptions json, CancellationToken cancellationToken) =>
+        RenderOnAsync(Pick(), sidecar => sidecar.RenderImageAsync(request, limit, json, cancellationToken));
 
     public Task ResolveAsync(string renderId, string id, string? valueJson, string? error, CancellationToken cancellationToken) =>
         // A render that is no longer streaming has nobody waiting for the value.

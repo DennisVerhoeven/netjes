@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build, normalizePath, searchForWorkspaceRoot } from 'vite';
 import { findPackage } from '../cli/packages.mjs';
+import { generatedImageFiles, imageModule, imageSource, requireImagePeers } from './generated-images.mjs';
 import {
   CONVENTION_EXTENSIONS,
   CONVENTION_FILES,
@@ -30,6 +31,7 @@ const VERSION = /** @type {{ version: string }} */ (JSON.parse(readFileSync(new 
 // gets one copy of each module: the same files the app's own imports of netjes resolve to. Vite names a file by its path
 // with forward slashes, on Windows too, so these are named that way.
 const CLIENT_ENTRY = normalizePath(fileURLToPath(new URL('../dist/client-entry.js', import.meta.url)));
+const IMAGE_HANDLER = normalizePath(fileURLToPath(new URL('../dist/sidecar/metadata-images.js', import.meta.url)));
 const SERVER_ENTRY = normalizePath(fileURLToPath(new URL('../dist/server-entry.js', import.meta.url)));
 const SIDECAR = fileURLToPath(new URL('../sidecar/server.mjs', import.meta.url));
 const QUERY_MODULE = normalizePath(fileURLToPath(new URL('../dist/query.js', import.meta.url)));
@@ -220,7 +222,7 @@ async function* publicEntries(dir, outDir, folder = '') {
 }
 
 /** @param {string} publicDir @param {string} outDir @param {string[]} sources @param {string[]} candidates */
-async function socialCollisions(publicDir, outDir, sources, candidates) {
+async function socialCollisions(publicDir, outDir, sources, candidates, generated = false) {
   /** @type {Map<string, string>} */
   const collisions = new Map();
   if ((sources.length === 0 && candidates.length === 0) || !existsSync(publicDir)) return collisions;
@@ -238,7 +240,7 @@ async function socialCollisions(publicDir, outDir, sources, candidates) {
   }
   for (const source of sources) {
     const raw = byPath.get(source.split('/').map(portablePart).join('/'));
-    if (raw) {
+    if (!generated && raw) {
       collisions.set(source, raw);
       continue;
     }
@@ -248,7 +250,7 @@ async function socialCollisions(publicDir, outDir, sources, candidates) {
     const pattern = folders.filter((part) => !(part.length > 2 && part.startsWith('(') && part.endsWith(')')));
     const { name, ext } = path.posix.parse(source);
     // The same folder key and suffix used by the server's social image routes.
-    const suffix = pattern.length !== folders.length || pattern.some((part) => part.startsWith('['))
+    const suffix = pattern.length !== folders.length || !generated && pattern.some((part) => part.startsWith('['))
       ? '-' + createHash('sha256').update(folders.join('/')).digest('hex').slice(0, 12)
       : '';
     for (const candidate of byName.get(name + suffix + ext) ?? []) {
@@ -487,6 +489,10 @@ export default function netjes(options = {}) {
   const query = options.query === false ? null : options.query === true || options.query === undefined ? {} : options.query;
   // Fail when the config loads, not in the browser.
   const queryLiteral = query ? literal(query, 'query') : '';
+  /** @type {string[]} */
+  let generators = [];
+  /** @type {string | undefined} */
+  let resvgWasm;
   let isSsrBuild = false;
   let isBuild = false;
   /** @type {string} */
@@ -551,6 +557,10 @@ export default function netjes(options = {}) {
       const userTest = /** @type {{ test?: Record<string, unknown> }} */ (/** @type {unknown} */ (config)).test;
       const root = path.resolve(config.root ?? process.cwd());
       const workspaceRoot = searchForWorkspaceRoot(root);
+      if (isSsrBuild || env.command === 'serve') {
+        generators = generatedImageFiles(root, appDir);
+        resvgWasm = requireImagePeers(root, generators, appDir);
+      }
       packages = resolvePagePackages(root, packageNames, appDir);
       // A build stops here, and the development sidecar reports it as Vite failing to start.
       for (const pkg of packages) {
@@ -588,7 +598,7 @@ export default function netjes(options = {}) {
         server: {
           fs: {
             allow: [...(config.server?.fs?.allow ? [] : [workspaceRoot]), PACKAGE_ROOT, ...packages.map((pkg) => pkg.root)],
-            deny: [...VITE_DENY, ...backendDeny(workspaceRoot), ...packages.flatMap((pkg) => backendDirs(pkg.root))],
+            deny: [...VITE_DENY, '**/{opengraph-image,twitter-image}.{tsx,jsx}', ...backendDeny(workspaceRoot), ...packages.flatMap((pkg) => backendDirs(pkg.root))],
           },
         },
         optimizeDeps: {
@@ -645,6 +655,12 @@ export default function netjes(options = {}) {
     async buildStart() {
       for (const pkg of packages) {
         if (pkg.linked) checkPackageTsconfig(pkg);
+      }
+      if (generators.length && publicDir) {
+        const collisions = await socialCollisions(publicDir, outDir, generators.map(file => file.slice(0, -4) + '.png'), [], true);
+        for (const [image, file] of collisions) {
+          this.error(`netjes: generated social image ${appDir}/${image} conflicts with ${normalizePath(path.relative(rootDir, path.join(publicDir, file)))}. Remove or rename one.`);
+        }
       }
       if (!isBuild) return;
       let handler = await findRouteHandler(rootDir, appDir);
@@ -705,13 +721,25 @@ export default function netjes(options = {}) {
       packages: () => packages,
       rescanPages,
     },
-    resolveId(id) {
+    resolveId(id, _importer, options) {
+      if (id === imageModule && (isSsrBuild || options.ssr)) return '\0' + imageModule;
+      if (id === 'netjes/og' && !options.ssr && !isSsrBuild) {
+        this.error('netjes/og is only available to server-side image generators.');
+      }
       if (id === PAGES_ID) return RESOLVED_PAGES_ID;
       if (id === QUERY_ID) return RESOLVED_QUERY_ID;
       if (id === DEV_CLIENT_ENTRY_URL) return CLIENT_ENTRY;
       return undefined;
     },
     async load(id) {
+      if (id === '\0' + imageModule) {
+        if (!generators.length) return 'export const renderMetadataImage = undefined;\n';
+        const imports = generators.map(file => {
+          const key = `${appDir}/${file}`;
+          return `${JSON.stringify(key)}: () => import(${JSON.stringify('/' + key)})`;
+        });
+        return `import { metadataImages } from ${JSON.stringify(IMAGE_HANDLER)};\nexport const renderMetadataImage = metadataImages({${imports.join(',')}});\n`;
+      }
       if (id === RESOLVED_QUERY_ID) {
         if (!query) return 'export const QueryShell = undefined;\n';
         return `import { createQueryShell } from ${JSON.stringify(QUERY_MODULE)};\nexport const QueryShell = createQueryShell(${queryLiteral});\n`;
@@ -738,6 +766,25 @@ export default function netjes(options = {}) {
       if (isSsrBuild) {
         await mkdir(outDir, { recursive: true });
         await copyFile(SIDECAR, path.join(outDir, 'netjes-sidecar.mjs'));
+        if (resvgWasm) {
+          const target = path.join(outDir, 'netjes-og');
+          await mkdir(target, { recursive: true });
+          const font = new URL('../src/og/Geist-Regular.ttf', import.meta.url);
+          const license = new URL('../src/og/Geist-LICENSE.txt', import.meta.url);
+          await Promise.all([
+            copyFile(font, path.join(target, 'Geist-Regular.ttf')),
+            copyFile(license, path.join(target, 'Geist-LICENSE.txt')),
+            copyFile(resvgWasm, path.join(target, 'resvg.wasm')),
+          ]);
+          const hash = createHash('sha256');
+          for (const name of Object.keys(bundle).sort()) {
+            const item = bundle[name];
+            if (item) hash.update(name).update(item.type === 'chunk' ? item.code : item.source);
+          }
+          hash.update(await readFile(font)).update(await readFile(resvgWasm));
+          await writeFile(path.join(outDir, 'metadata-images.json'),
+            JSON.stringify({ version: hash.digest('hex'), files: generators }) + '\n');
+        }
         return;
       }
       // The metadata files at the root of the app directory, served at the site root from the client build, and the
