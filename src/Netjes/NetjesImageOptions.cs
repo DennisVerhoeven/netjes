@@ -27,7 +27,7 @@ public sealed class NetjesImageOptions
     /// <summary>How long fetching a remote image may take, headers and body together.</summary>
     public TimeSpan RemoteTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>The largest source image read, local or remote.</summary>
+    /// <summary>The largest source image the endpoint or transformer accepts.</summary>
     public long MaxSourceBytes { get; set; } = 20 * 1024 * 1024;
 
     /// <summary>
@@ -51,7 +51,7 @@ public sealed class NetjesImageOptions
     /// </summary>
     public int MaxQueue { get; set; } = 1000;
 
-    /// <summary>How long browsers (and the output cache) keep an optimized image.</summary>
+    /// <summary>How long the output cache keeps an optimized image. Clients must revalidate registered-source images.</summary>
     public TimeSpan CacheDuration { get; set; } = TimeSpan.FromDays(7);
 
     /// <summary>The quality used when a request names none (1–100).</summary>
@@ -62,6 +62,8 @@ public sealed class NetjesImageOptions
     /// the component rounds to the nearest. Default <c>[75]</c>; configured ones replace it.
     /// </summary>
     public int[] Qualities { get; set; } = [];
+    /// <summary>The aspect cuts the endpoint accepts, e.g. <c>16:9</c>. Empty by default.</summary>
+    public string[] Aspects { get; set; } = [];
 
     /// <summary>Serve SVG files (unprocessed, sandboxed). Off by default because SVG can carry script.</summary>
     public bool AllowSvg { get; set; }

@@ -17,7 +17,7 @@ public sealed class SkiaImageOptions
 
 /// <summary>
 /// Resizes to the requested width (never larger than the source) and encodes WebP when the browser accepts it,
-/// otherwise the source's own format. Applies the EXIF orientation, decodes large JPEGs at a reduced size, and
+/// otherwise the source's own format. Applies the EXIF orientation and any aspect cut, decodes large uncropped JPEGs at a reduced size, and
 /// refuses images with more than <see cref="SkiaImageOptions.MaxPixels"/>. Decodes PNG, JPEG and WebP only, and only
 /// bytes that start like the declared format, so no other codec sees them; refuses one it cannot decode. GIFs (possibly
 /// animated) and AVIFs pass through unchanged, other formats are refused.
@@ -45,6 +45,9 @@ public sealed class SkiaImageProcessor(SkiaImageOptions options) : IImageProcess
 
     /// <inheritdoc />
     public IReadOnlyList<string> OutputFormats { get; } = ["image/webp"];
+
+    /// <inheritdoc />
+    public bool Cuts => true;
 
     /// <inheritdoc />
     public async ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken)
@@ -103,15 +106,30 @@ public sealed class SkiaImageProcessor(SkiaImageOptions options) : IImageProcess
         var swapsAxes = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var shownWidth = swapsAxes ? info.Height : info.Width;
         var shownHeight = swapsAxes ? info.Width : info.Height;
-        var width = Math.Min(transform.Width, shownWidth);
-        var height = Math.Max(1, (int)Math.Round(shownHeight * (width / (double)shownWidth)));
+        var cut = transform.Aspect is { } aspect && double.IsFinite(aspect) && aspect > 0
+            ? ImageCuts.Rectangle(shownWidth, shownHeight, aspect, transform.Cut)
+            : SKRectI.Create(shownWidth, shownHeight);
+        var width = Math.Min(transform.Width, cut.Width);
+        var height = Math.Max(1, (int)Math.Round(cut.Height * (width / (double)cut.Width)));
+        var wholeImage = cut.Width == shownWidth && cut.Height == shownHeight;
 
-        using var decoded = Decode(codec, width / (double)shownWidth)
+        // A cut needs upright source pixels at their original coordinates, not rounded coordinates in a scaled decode.
+        using var decoded = Decode(codec, wholeImage ? width / (double)shownWidth : 1)
             ?? throw new ImageRejectedException($"The image could not be decoded as {source.ContentType}.");
 
         using var oriented = Orient(decoded, origin);
         var upright = oriented ?? decoded;
-        using var resized = upright.Width == width && upright.Height == height ? null : upright.Resize(new SKImageInfo(width, height), Sampling);
+        using var cropped = wholeImage ? null : new SKBitmap();
+        if (cropped is not null && !upright.ExtractSubset(cropped, cut))
+        {
+            throw new ImageRejectedException("The selected image rectangle could not be cut.");
+        }
+
+        var frame = cropped ?? upright;
+        using var resized = frame.Width == width && frame.Height == height
+            ? null
+            : frame.Resize(new SKImageInfo(width, height), Sampling)
+                ?? throw new ImageRejectedException("The image could not be resized.");
 
         var (format, contentType) = transform.Format == "image/webp"
             ? (SKEncodedImageFormat.Webp, "image/webp")
@@ -121,7 +139,7 @@ public sealed class SkiaImageProcessor(SkiaImageOptions options) : IImageProcess
                 "image/webp" => (SKEncodedImageFormat.Webp, "image/webp"),
                 _ => (SKEncodedImageFormat.Png, "image/png"),
             };
-        using var image = SKImage.FromBitmap(resized ?? upright);
+        using var image = SKImage.FromBitmap(resized ?? frame);
         using var encoded = image.Encode(format, transform.Quality);
         return new ProcessedImage(encoded.ToArray(), contentType);
     }

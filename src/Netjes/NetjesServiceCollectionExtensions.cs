@@ -89,6 +89,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.OutputCaching.OutputCacheOptions>, StreamedResponseCacheBasePolicySetup>());
         services.TryAddSingleton<IImageProcessor, PassThroughImageProcessor>();
+        services.TryAddSingleton<ImageSources>();
+        services.TryAddScoped<IImageTransformer, ImageTransformer>();
         services.TryAddSingleton<ImageSlots>();
         services.TryAddSingleton<LocalImageFiles>();
         services.TryAddSingleton<BuiltInEndpoints>();

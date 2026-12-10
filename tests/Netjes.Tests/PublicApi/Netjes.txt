@@ -27,6 +27,8 @@ public static class Microsoft.AspNetCore.Http.NetjesHttpContextExtensions
   public static string GetCspNonce(this Microsoft.AspNetCore.Http.HttpContext http)
 
 namespace Microsoft.Extensions.DependencyInjection
+public static class Microsoft.Extensions.DependencyInjection.ImageSourceServiceCollectionExtensions
+  public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesImageSource(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string prefix, Func<IServiceProvider, Netjes.Images.IImageSource> factory)
 public static class Microsoft.Extensions.DependencyInjection.NetjesLocalizationServiceCollectionExtensions
   public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesLocalization(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Action<Netjes.NetjesLocalizationOptions>? configure = null)
 public static class Microsoft.Extensions.DependencyInjection.NetjesServiceCollectionExtensions
@@ -77,6 +79,7 @@ public static class Netjes.NetjesHeaders
 public sealed class Netjes.NetjesImageOptions
   public NetjesImageOptions()
   public bool AllowSvg { get; set; }
+  public string[] Aspects { get; set; }
   public TimeSpan CacheDuration { get; set; }
   public int DefaultQuality { get; set; }
   public int MaxConcurrency { get; set; }
@@ -273,19 +276,68 @@ public sealed class Netjes.TypeScriptNameAttribute : Attribute
 
 namespace Netjes.Images
 public interface Netjes.Images.IImageProcessor
+  bool Cuts { get; }
   System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }
   System.Threading.Tasks.ValueTask<Netjes.Images.ProcessedImage> ProcessAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageTransform transform, System.Threading.CancellationToken cancellationToken)
+public interface Netjes.Images.IImageSource
+  System.Threading.Tasks.ValueTask<Netjes.Images.ImageSourceResult> OpenAsync(Microsoft.AspNetCore.Http.PathString path, IServiceProvider services, System.Threading.CancellationToken cancellationToken)
+public interface Netjes.Images.IImageTransformer
+  System.Threading.Tasks.ValueTask<Netjes.Images.ImageTransformResult> TransformAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageRequest request, Microsoft.AspNetCore.Http.HttpContext http, System.Threading.CancellationToken cancellationToken = default)
+public sealed record Netjes.Images.ImageCrop : IEquatable<Netjes.Images.ImageCrop>
+  public ImageCrop(double X, double Y, double Width, double Height)
+  public double Height { get; init; }
+  public double Width { get; init; }
+  public double X { get; init; }
+  public double Y { get; init; }
+public sealed record Netjes.Images.ImageCut : IEquatable<Netjes.Images.ImageCut>
+  public ImageCut(Netjes.Images.ImageCrop? Crop = null, Netjes.Images.ImageFocus? Focus = null)
+  public Netjes.Images.ImageCrop? Crop { get; init; }
+  public Netjes.Images.ImageFocus? Focus { get; init; }
+public sealed record Netjes.Images.ImageFocus : IEquatable<Netjes.Images.ImageFocus>
+  public ImageFocus(double X, double Y)
+  public double X { get; init; }
+  public double Y { get; init; }
 public sealed class Netjes.Images.ImageRejectedException : Exception
   public ImageRejectedException(string message)
+public sealed record Netjes.Images.ImageRequest : IEquatable<Netjes.Images.ImageRequest>
+  public ImageRequest(int Width, int? Quality = null, string? Aspect = null, Netjes.Images.ImageCut? Cut = null)
+  public string? Aspect { get; init; }
+  public Netjes.Images.ImageCut? Cut { get; init; }
+  public int? Quality { get; init; }
+  public int Width { get; init; }
 public sealed record Netjes.Images.ImageSource : IEquatable<Netjes.Images.ImageSource>
   public ImageSource(ReadOnlyMemory<byte> Content, string ContentType)
   public ReadOnlyMemory<byte> Content { get; init; }
   public string ContentType { get; init; }
+public abstract record Netjes.Images.ImageSourceResult : IEquatable<Netjes.Images.ImageSourceResult>
+  public sealed record Netjes.Images.ImageSourceResult.Found : IEquatable<Netjes.Images.ImageSourceResult.Found>, Netjes.Images.ImageSourceResult
+    public Found(long Length, Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync, string Version, Netjes.Images.ImageCut? Cut = null, System.Collections.Generic.IReadOnlyList<string>? CacheTags = null)
+    public System.Collections.Generic.IReadOnlyList<string>? CacheTags { get; init; }
+    public Netjes.Images.ImageCut? Cut { get; init; }
+    public long Length { get; init; }
+    public Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync { get; init; }
+    public string Version { get; init; }
+  public sealed record Netjes.Images.ImageSourceResult.Moved : IEquatable<Netjes.Images.ImageSourceResult.Moved>, Netjes.Images.ImageSourceResult
+    public Moved(string Url)
+    public string Url { get; init; }
+  public sealed record Netjes.Images.ImageSourceResult.NotFound : IEquatable<Netjes.Images.ImageSourceResult.NotFound>, Netjes.Images.ImageSourceResult
+    public NotFound()
 public sealed record Netjes.Images.ImageTransform : IEquatable<Netjes.Images.ImageTransform>
   public ImageTransform(int Width, int Quality, string? Format)
+  public double? Aspect { get; init; }
+  public Netjes.Images.ImageCut? Cut { get; init; }
   public string? Format { get; init; }
   public int Quality { get; init; }
   public int Width { get; init; }
+public abstract record Netjes.Images.ImageTransformResult : IEquatable<Netjes.Images.ImageTransformResult>
+  public sealed record Netjes.Images.ImageTransformResult.Busy : IEquatable<Netjes.Images.ImageTransformResult.Busy>, Netjes.Images.ImageTransformResult
+    public Busy()
+  public sealed record Netjes.Images.ImageTransformResult.Rejected : IEquatable<Netjes.Images.ImageTransformResult.Rejected>, Netjes.Images.ImageTransformResult
+    public Rejected(string Message)
+    public string Message { get; init; }
+  public sealed record Netjes.Images.ImageTransformResult.Success : IEquatable<Netjes.Images.ImageTransformResult.Success>, Netjes.Images.ImageTransformResult
+    public Success(Netjes.Images.ProcessedImage Image)
+    public Netjes.Images.ProcessedImage Image { get; init; }
 public sealed class Netjes.Images.PassThroughImageProcessor : Netjes.Images.IImageProcessor
   public PassThroughImageProcessor()
   public System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }

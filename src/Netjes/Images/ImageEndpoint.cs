@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -19,9 +18,9 @@ namespace Netjes.Images;
 /// <summary>
 /// <c>GET</c> and <c>HEAD /_netjes/image?url=&amp;w=&amp;q=</c>: the <c>&lt;Image&gt;</c> component's optimizer, like
 /// Next.js's <c>/_next/image</c>. Serves files from <c>public/</c> (the client build in production) or allow-listed
-/// remote hosts, at configured widths only, through the registered <see cref="IImageProcessor"/>.
+/// remote hosts or registered public sources, at configured widths only, through the registered <see cref="IImageProcessor"/>.
 /// </summary>
-internal static class ImageEndpoint
+internal static partial class ImageEndpoint
 {
     public const string HttpClientName = "Netjes.Images";
 
@@ -45,7 +44,7 @@ internal static class ImageEndpoint
                     .AddPolicy<PublicImageCachePolicy>()
                     .Expire(options.CacheDuration)
                     .SetVaryByHost(false)
-                    .SetVaryByQuery("w", "q")
+                    .SetVaryByQuery("w", "q", "ar")
                     .VaryByValue(http => new KeyValuePair<string, string>("url", CacheKeyOf(http.Request.Query["url"].ToString())))
                     .VaryByValue(http => new KeyValuePair<string, string>(
                         "format", NegotiateFormat(http.Request, http.RequestServices.GetRequiredService<IImageProcessor>().OutputFormats) ?? "source")),
@@ -67,14 +66,43 @@ internal static class ImageEndpoint
     /// </summary>
     private sealed class PublicImageCachePolicy : IOutputCachePolicy
     {
-        public ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
+        public async ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
         {
-            var method = context.HttpContext.Request.Method;
+            var http = context.HttpContext;
+            var request = http.Request;
+            var options = http.RequestServices.GetRequiredService<NetjesContext>().Options.Images;
+            var urls = request.Query["url"];
             context.EnableOutputCaching = true;
-            context.AllowCacheLookup = context.AllowCacheStorage = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+            context.AllowCacheLookup = context.AllowCacheStorage = context.AllowLocking = false;
+            if (!(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+                || !string.Equals(request.Path.Value, options.Path, StringComparison.Ordinal)
+                || urls.Count != 1 || string.IsNullOrEmpty(urls[0]))
+            {
+                return;
+            }
+
+            var url = urls[0]!;
+            if (IsLocalUrl(url) && http.RequestServices.GetRequiredService<ImageSources>().Match(url) is { } source)
+            {
+                if (!ImageSources.IsCanonicalPath(url)
+                    || ImageTransforms.FromQuery(request, options, http.RequestServices.GetRequiredService<IImageProcessor>()).Transform is not { } transform)
+                {
+                    return;
+                }
+
+                // Recheck the public address and version before looking up bytes. The stream stays unopened on a hit.
+                var resolved = await source.ResolveAsync(http, url);
+                http.Features.Set(resolved);
+                if (resolved.Result is not ImageSourceResult.Found found || !ImageTransforms.AcceptableLength(found.Length, options))
+                {
+                    return;
+                }
+
+                context.CacheVaryByRules.VaryByValues["netjes-image-version"] = SourceETag(url, found, transform);
+            }
+
             // Concurrent requests for one entry wait for the first instead of each decoding the image.
-            context.AllowLocking = true;
-            return ValueTask.CompletedTask;
+            context.AllowCacheLookup = context.AllowCacheStorage = context.AllowLocking = true;
         }
 
         public ValueTask ServeFromCacheAsync(OutputCacheContext context, CancellationToken cancellation) => ValueTask.CompletedTask;
@@ -93,7 +121,7 @@ internal static class ImageEndpoint
 
     private static async Task HandleAsync(
         HttpContext http, NetjesContext context, IImageProcessor processor, IHttpClientFactory clients, ImageSlots slots,
-        LocalImageFiles localFiles)
+        LocalImageFiles localFiles, ImageSources sources)
     {
         var options = context.Options.Images;
         if (!string.Equals(http.Request.Path.Value, options.Path, StringComparison.Ordinal))
@@ -103,20 +131,21 @@ internal static class ImageEndpoint
         }
 
         var query = http.Request.Query;
-        if (string.IsNullOrEmpty(query["url"]))
+        if (query["url"].Count != 1 || string.IsNullOrEmpty(query["url"][0]))
         {
-            await BadRequestAsync(http, "The url parameter is required.");
+            await BadRequestAsync(http, "One url parameter is required.");
             return;
         }
 
         var url = query["url"].ToString();
         var isLocal = IsLocalUrl(url);
+        var source = isLocal ? sources.Match(url) : null;
         if (isLocal && url.IndexOfAny(['?', '#']) >= 0)
         {
             await BadRequestAsync(http, "A local url must be a plain path: no query or fragment (they would only defeat caching).");
             return;
         }
-        if (isLocal && !IsCanonicalPath(url))
+        if (isLocal && (!IsCanonicalPath(url) || (source is not null && !ImageSources.IsCanonicalPath(url))))
         {
             await BadRequestAsync(http, "A local url must be canonical: no '.', '..' or empty segments and no backslashes (each spelling would be another cache entry).");
             return;
@@ -129,31 +158,10 @@ internal static class ImageEndpoint
             return;
         }
 
-        if (!int.TryParse(query["w"], NumberStyles.None, CultureInfo.InvariantCulture, out var width)
-            || query["w"].ToString() != width.ToString(CultureInfo.InvariantCulture))
+        var (transform, error) = ImageTransforms.FromQuery(http.Request, options, processor);
+        if (transform is null)
         {
-            await BadRequestAsync(http, "The w parameter (width) is required, written plainly (640, not 0640).");
-            return;
-        }
-
-        if (!options.Widths.Contains(width))
-        {
-            await BadRequestAsync(http, $"w={width} is not a configured width. Allowed: {string.Join(", ", options.Widths)} (Netjes:Images:Widths).");
-            return;
-        }
-
-        var quality = options.DefaultQuality;
-        if (!StringValuesEmpty(query["q"])
-            && (!int.TryParse(query["q"], NumberStyles.None, CultureInfo.InvariantCulture, out quality) || quality is < 1 or > 100
-                || query["q"].ToString() != quality.ToString(CultureInfo.InvariantCulture)))
-        {
-            await BadRequestAsync(http, "The q parameter (quality) must be between 1 and 100, written plainly (75, not 075).");
-            return;
-        }
-
-        if (!StringValuesEmpty(query["q"]) && !QualitiesOf(options).Contains(quality))
-        {
-            await BadRequestAsync(http, $"q={quality} is not a configured quality. Allowed: {string.Join(", ", QualitiesOf(options))} (Netjes:Images:Qualities).");
+            await BadRequestAsync(http, error!);
             return;
         }
 
@@ -175,17 +183,18 @@ internal static class ImageEndpoint
             return;
         }
 
-        var transform = new ImageTransform(width, quality, NegotiateFormat(http.Request, processor.OutputFormats));
-        var served = remote is null
-            ? await ProcessLocalAsync(http, context, processor, slots, localFiles, url, transform)
-            : await ProcessRemoteAsync(http, clients, processor, slots, options, remote, transform);
+        var served = source is not null
+            ? await ProcessSourceAsync(http, source, sources, processor, slots, options, url, transform)
+            : remote is null
+                ? await ProcessLocalAsync(http, context, processor, slots, localFiles, url, transform)
+                : await ProcessRemoteAsync(http, clients, processor, slots, options, remote, transform);
         if (served is null)
         {
             return;
         }
 
         // The slot is free again by now: a slow reader must not hold it.
-        WriteCacheHeaders(http, options, served.ETag);
+        WriteCacheHeaders(http, options, served.ETag, revalidate: source is not null);
         http.Response.ContentType = served.Image.ContentType;
         http.Response.ContentLength = served.Image.Content.Length;
         await http.Response.Body.WriteAsync(served.Image.Content, http.RequestAborted);
@@ -208,8 +217,6 @@ internal static class ImageEndpoint
         !IsLocalUrl(url) && Uri.TryCreate(url, UriKind.Absolute, out var remote) && remote.Scheme is "http" or "https"
             ? remote.GetComponents(UriComponents.HttpRequestUrl, UriFormat.UriEscaped)
             : url;
-
-    private static bool StringValuesEmpty(StringValues value) => string.IsNullOrEmpty(value);
 
     /// <summary>
     /// A path the file system would not read differently: the one spelling of its file, so it is the one cache key.
@@ -363,9 +370,7 @@ internal static class ImageEndpoint
     {
         try
         {
-            var image = source.ContentType == "image/svg+xml"
-                ? new ProcessedImage(source.Content, source.ContentType)
-                : await processor.ProcessAsync(source, transform, http.RequestAborted);
+            var image = await ImageTransforms.ProcessAsync(processor, source, transform, http.RequestAborted);
             return new Served(image, etag);
         }
         catch (ImageRejectedException rejected)
@@ -375,14 +380,14 @@ internal static class ImageEndpoint
         }
     }
 
-    private static bool IsNotModified(HttpContext http, NetjesImageOptions options, string etag)
+    private static bool IsNotModified(HttpContext http, NetjesImageOptions options, string etag, bool revalidate = false)
     {
         if (!http.Request.Headers.IfNoneMatch.ToString().Contains(etag, StringComparison.Ordinal))
         {
             return false;
         }
 
-        WriteCacheHeaders(http, options, etag);
+        WriteCacheHeaders(http, options, etag, revalidate);
         http.Response.StatusCode = StatusCodes.Status304NotModified;
         return true;
     }
@@ -609,14 +614,24 @@ internal static class ImageEndpoint
 
     private static string Hash(ReadOnlySpan<byte> content, ImageTransform transform)
     {
-        var hash = SHA256.HashData([.. content, .. Encoding.UTF8.GetBytes($"|{transform.Width}|{transform.Quality}|{transform.Format}")]);
+        var variant = FormattableString.Invariant($"|{transform.Width}|{transform.Quality}|{transform.Format}");
+        if (transform.Aspect is { } aspect)
+        {
+            variant += FormattableString.Invariant($"|{aspect:R}");
+        }
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(content);
+        sha.AppendData(Encoding.UTF8.GetBytes(variant));
+        var hash = sha.GetHashAndReset();
         return $"\"{Convert.ToBase64String(hash, 0, 16)}\"";
     }
 
-    private static void WriteCacheHeaders(HttpContext http, NetjesImageOptions options, string etag)
+    private static void WriteCacheHeaders(HttpContext http, NetjesImageOptions options, string etag, bool revalidate)
     {
         var headers = http.Response.Headers;
-        headers.CacheControl = $"public, max-age={(long)options.CacheDuration.TotalSeconds}";
+        // A store may withdraw an image. Clients must come back so we can check it is still public.
+        headers.CacheControl = revalidate ? "public, max-age=0, must-revalidate" : $"public, max-age={(long)options.CacheDuration.TotalSeconds}";
         headers.Vary = HeaderNames.Accept;
         headers.ETag = etag;
         headers.XContentTypeOptions = "nosniff";
