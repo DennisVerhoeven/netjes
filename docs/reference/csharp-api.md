@@ -53,9 +53,9 @@ public sealed class NotFoundResponse
 }
 ```
 
-Register on the same builder as `UseNetjes()`. For an unmatched `GET` or `HEAD`, or when a page loader returns `Page.NotFound()`, the handlers run in registration order. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
+Register on the same builder as `UseNetjes()`. For a `GET` or `HEAD`, the handlers run in registration order at a Netjes not-found endpoint, at the end of the pipeline if no endpoint matched, or after a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
 
-`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. A root-relative path is relative to the app's base path, unless it already includes that base path. The status must be 301, 302 or 308. A redirect to the same address is treated as a pass. `Gone` sends an empty 410. Neither is stored by default. `allowCaching: true` only permits the app's existing cache rules to apply. See [Error handling](../error-handling.md).
+`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. Netjes prepends the escaped base path to a root-relative path unless the destination already includes it. The status must be 301, 302 or 308. A redirect back to the same address, directly or through the default-locale redirect, is treated as a pass. `Gone` sends an empty 410 that status-code pages do not rewrite. Neither is stored by default. `allowCaching: true` only permits the app's existing cache rules to apply. See [Error handling](../error-handling.md).
 
 ### MapPages
 

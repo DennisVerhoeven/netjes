@@ -9,9 +9,10 @@ When a page moves, an app wants to redirect its old URL only if nothing serves i
 ## Decision
 
 - Register `MapNotFoundHandler` on the same builder as `UseNetjes`. It composes across app features without requiring a single options callback. Handlers receive the current `HttpContext`, including the requested path and query, and return a `NotFoundResponse` or `null`. The first valid answer wins.
-- Run handlers for a `GET` or `HEAD` at the fallback, after its endpoint conventions, or after a page loader returns `Page.NotFound()`, before it renders. A request routing leaves without an endpoint also qualifies if it reaches an empty 404. The hook does not reinterpret an app endpoint's 404 or a layout loader's refusal. Static files and `/_netjes` bypass it.
-- Return 301, 302 or 308 to a document and the existing redirect payload to a client navigation, or return an empty 410. Root-relative paths follow the base-path rules. An absolute HTTP(S) destination must be explicitly supplied by the app. A redirect back to the same address is refused and the next handler may answer.
+- Run handlers for a `GET` or `HEAD` in the fallback endpoint after its conventions allow the request through. If no endpoint matched, require ASP.NET Core's terminal fallthrough signal before considering its empty 404. A matched page qualifies only if the loader itself returned `Page.NotFound()` and the result is still not-found after endpoint filters. The hook does not reinterpret authorization denials, an app endpoint's 404 or a layout loader's refusal. Static files, `/_netjes` and pipeline re-executions bypass it.
+- Return 301, 302 or 308 to a document and the existing redirect payload to a client navigation, or return an empty 410 that status-code pages do not rewrite. Root-relative paths use an escaped base path and are not prefixed twice. An absolute HTTP(S) destination must be explicitly supplied by the app. A redirect to the same address, or one the default-locale redirect sends straight back, is refused and the next handler may answer. Path comparison preserves case and escaped separators.
 - A hook answer is not stored unless the handler permits caching and the app's cache policy stores it. The default `no-store, private` covers browser and proxy caches as well as preventing ASP.NET Core output storage.
+- If a handler stops on `RequestAborted`, end that request without storing its response or failing other requests waiting on the same cache key.
 
 ## Alternatives considered
 
