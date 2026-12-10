@@ -17,6 +17,7 @@ The extension methods belong to these static classes, which app code never names
 | `NetjesHostExtensions` | `Microsoft.Extensions.Hosting` | `GetNetjesCommand` |
 | `NetjesHttpContextExtensions` | `Microsoft.AspNetCore.Http` | `GetCspNonce` |
 | `SitemapEndpointRouteBuilderExtensions` | `Netjes` | `MapSitemap`, `MapRobotsTxt`, `ExcludeFromSitemap` |
+| `ImageSourceServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesImageSource` |
 | `SkiaImagesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` (package `Netjes.Images.SkiaSharp`) | `AddNetjesSkiaImages` |
 
 ## Setting up
@@ -681,6 +682,58 @@ The headers between the client router and the server, for tests and proxies.
 
 ## Images
 
+### AddNetjesImageSource and IImageSource
+
+```csharp
+public static IServiceCollection AddNetjesImageSource(
+    this IServiceCollection services, string prefix, Func<IServiceProvider, IImageSource> factory);
+
+namespace Netjes.Images;
+
+public interface IImageSource
+{
+    ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken);
+}
+
+public abstract record ImageSourceResult
+{
+    public sealed record Found(
+        long Length, Func<CancellationToken, ValueTask<Stream>> OpenReadAsync,
+        string Version, ImageCut? Cut = null, IReadOnlyList<string>? CacheTags = null) : ImageSourceResult;
+    public sealed record NotFound : ImageSourceResult;
+    public sealed record Moved(string Url) : ImageSourceResult;
+}
+
+public sealed record ImageCut(ImageCrop? Crop = null, ImageFocus? Focus = null);
+public sealed record ImageCrop(double X, double Y, double Width, double Height);
+public sealed record ImageFocus(double X, double Y);
+```
+
+Registers a public image source at a canonical, app-relative path prefix. The factory uses the request service scope. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. The endpoint takes ownership of a stream opened through `Found`. Change `Version` when the bytes or framing change. A `Moved` URL stays under the same prefix and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
+
+### IImageTransformer and its types
+
+```csharp
+namespace Netjes.Images;
+
+public interface IImageTransformer
+{
+    ValueTask<ImageTransformResult> TransformAsync(
+        ImageSource source, ImageRequest request, HttpContext http, CancellationToken cancellationToken = default);
+}
+
+public sealed record ImageRequest(int Width, int? Quality = null, string? Aspect = null, ImageCut? Cut = null);
+
+public abstract record ImageTransformResult
+{
+    public sealed record Success(ProcessedImage Image) : ImageTransformResult;
+    public sealed record Rejected(string Message) : ImageTransformResult;
+    public sealed record Busy : ImageTransformResult;
+}
+```
+
+Registered by `AddNetjes`. Call it after access to a file is authorized, from an app endpoint outside output caching. It validates the request against `Netjes:Images`, negotiates the format with `Accept` and uses the same limits and processor as the optimizer. It does not set response headers. A `Rejected` result is a bad input or an image the processor refused. `Busy` means the queue is full. See [private images](../guides/images.md#private-images).
+
 ### IImageProcessor and its types
 
 ```csharp
@@ -689,23 +742,29 @@ namespace Netjes.Images;
 public interface IImageProcessor
 {
     IReadOnlyList<string> OutputFormats { get; }
+    bool Cuts => false;
     ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken);
 }
 
 public sealed record ImageSource(ReadOnlyMemory<byte> Content, string ContentType);
-public sealed record ImageTransform(int Width, int Quality, string? Format);
+public sealed record ImageTransform(int Width, int Quality, string? Format)
+{
+    public double? Aspect { get; init; }
+    public ImageCut? Cut { get; init; }
+}
 public sealed record ProcessedImage(ReadOnlyMemory<byte> Content, string ContentType);
 public sealed class ImageRejectedException(string message) : Exception(message);
 public sealed class PassThroughImageProcessor : IImageProcessor;
 ```
 
-The image endpoint hands each image to the registered `IImageProcessor` (a singleton). Register your own to resize and encode in another way.
+The image endpoint and transformer use the registered `IImageProcessor` (by default a singleton). Register your own to resize and encode in another way.
 
 - `OutputFormats`: the formats it can encode, preferred first (`image/webp`); the endpoint picks one the browser accepts.
-- `ImageSource`: the original bytes, from `public/` or an allowed remote host, and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.
+- `ImageSource`: the original bytes and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.
 - `ImageTransform`: one of the configured widths (do not upscale past the source), the quality (1 to 100), and an output format from `OutputFormats`, or `null` to keep the source's.
+- `Cuts`: advertise support for `ImageTransform.Aspect` (width divided by height) and `Cut` (fractions of the upright image). The default processor does not cut.
 - `ProcessedImage`: the bytes to send and their media type.
-- `ImageRejectedException`: throw it to refuse an image (too many pixels, say); the endpoint answers with its message, 400 for a local image and 502 for a remote one.
+- `ImageRejectedException`: throw it to refuse an image (too many pixels, say); the endpoint answers with its message, 400 for a local or registered image and 502 for a remote one.
 - `PassThroughImageProcessor`: the default, which serves images unchanged (but cached).
 
 ### AddNetjesSkiaImages (Netjes.Images.SkiaSharp)
@@ -718,10 +777,11 @@ public sealed class SkiaImageProcessor : IImageProcessor
 {
     public SkiaImageProcessor(SkiaImageOptions options);
     public SkiaImageProcessor();
+    public bool Cuts { get; }
 }
 ```
 
-Replaces the image processor with `SkiaImageProcessor`, before or after `AddNetjes()`. It resizes to the requested width (never larger than the source), applies the EXIF orientation, decodes large JPEGs at a reduced size, and encodes WebP when the browser accepts it, else the source's format. It decodes PNG, JPEG and WebP only, and only bytes that start like the declared format; it refuses images whose header declares more than `MaxPixels` and images it cannot decode, and passes GIF (which may be animated) and AVIF through unchanged. See [images](../guides/images.md).
+Replaces the image processor with `SkiaImageProcessor`, before or after `AddNetjes()`. It resizes to the requested width (never larger than the source), applies the EXIF orientation and any aspect cut, decodes large JPEGs at a reduced size when there is no crop, and encodes WebP when the browser accepts it, else the source's format. It decodes PNG, JPEG and WebP only, and only bytes that start like the declared format; it refuses images whose header declares more than `MaxPixels` and images it cannot decode, and passes GIF (which may be animated) and AVIF through unchanged. See [images](../guides/images.md).
 
 ## Rendering seams
 
