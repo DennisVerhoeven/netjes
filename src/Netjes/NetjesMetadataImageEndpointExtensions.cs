@@ -1,3 +1,5 @@
+using System.IO.Pipelines;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
@@ -13,7 +15,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
 {
     /// <summary>
     /// Maps the loader for a generated social image, named by its app folder and file stem, for example
-    /// <c>/blog/[slug]/opengraph-image</c>. Binds route values and services like a minimal API. Return
+    /// <c>/blog/[slug]/opengraph-image</c>. Binds the generator folder's route values, services, and cancellation. Return
     /// <see cref="Page.Props{TProps}"/> to supply data or <see cref="Page.NotFound"/> for a plain 404.
     /// </summary>
     public static RouteHandlerBuilder MapMetadataImageLoader(this IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
@@ -34,20 +36,30 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             throw new InvalidOperationException($"{name} must return Page.Props() or Page.NotFound().");
         }
 
-        LoaderBinding.RequireBindable(name, loader.Method, endpoints.ServiceProvider, image.Parameters, routed: true);
-        var probe = new RouteEndpointBuilder(null, RoutePatternFactory.Parse(image.Template), 0);
-        var binding = RequestDelegateFactory.InferMetadata(loader.Method, LoaderBinding.Options(endpoints.ServiceProvider, image.Parameters, probe));
+        var services = endpoints.ServiceProvider;
+        LoaderBinding.RequireBindable(name, loader.Method, services, image.Parameters, routed: true);
+        var probe = new RouteEndpointBuilder(null, RoutePatternFactory.Parse("/"), 0);
+        var binding = RequestDelegateFactory.InferMetadata(loader.Method, LoaderBinding.Options(services, image.Parameters, probe));
+        var container = services.GetService<IServiceProviderIsService>();
         if (binding.EndpointMetadata.OfType<IParameterBindingMetadata>().Any(parameter =>
-            LoaderBinding.QueryKeyOf(parameter, image.Parameters) is not null
-            || parameter.ParameterInfo.GetCustomAttributes(inherit: true).OfType<IFromHeaderMetadata>().Any()))
+            !BindsImageInput(parameter, image.Parameters, container)))
         {
-            throw new InvalidOperationException($"{name} binds a query or header parameter. Bind route values or services instead.");
+            throw new InvalidOperationException($"{name} binds a request-dependent parameter. Bind route values or services instead.");
         }
 
         images.Register(image);
-        var builder = endpoints.MapMethods(image.Template, [HttpMethods.Get, HttpMethods.Head], loader);
-        builder.Add(endpoint => images.AddConventions(image, endpoint, pages.PageConventions));
-        return builder
+        var builders = images.RoutesFor(image).Select(route =>
+        {
+            var builder = endpoints.MapMethods(route.Template, [HttpMethods.Get, HttpMethods.Head], loader)
+                .WithOrder(route.Order)
+                .WithDisplayName($"Generated social image {image.Pattern} for {route.Page.Pattern}")
+                .ExcludeFromDescription();
+            builder.Add(endpoint => images.AddConventions(route, endpoint, pages.PageConventions));
+            return (IEndpointConventionBuilder)builder;
+        }).ToArray();
+        var imageEndpoints = new RouteHandlerBuilder(builders);
+        imageEndpoints.Finally(GeneratedSocialImages.UsePageFallbackPolicy);
+        return new RouteHandlerBuilder([new ImageConventions(imageEndpoints)])
             .AddEndpointFilter(EndAborted)
             .AddEndpointFilter(async (invocation, next) =>
             {
@@ -60,8 +72,45 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                 };
                 await images.ExecuteAsync(invocation.HttpContext, image, result);
                 return Results.Empty;
-            })
-            .WithDisplayName($"Generated social image {image.Pattern}")
-            .ExcludeFromDescription();
+            });
+    }
+
+    private sealed class ImageConventions(RouteHandlerBuilder endpoints) : IEndpointConventionBuilder
+    {
+        public void Add(Action<EndpointBuilder> convention) => endpoints.Add(convention);
+
+        public void Finally(Action<EndpointBuilder> convention) => endpoints.Finally(builder =>
+        {
+            convention(builder);
+            GeneratedSocialImages.UsePageFallbackPolicy(builder);
+        });
+    }
+
+    private static bool BindsImageInput(
+        IParameterBindingMetadata parameter, string[] routeParameters, IServiceProviderIsService? container)
+    {
+        var info = parameter.ParameterInfo;
+        var type = info.ParameterType;
+        if (type == typeof(HttpContext) || type == typeof(HttpRequest) || type == typeof(HttpResponse)
+            || type == typeof(ClaimsPrincipal) || type == typeof(Stream) || type == typeof(PipeReader)
+            || type == typeof(IHttpContextAccessor))
+        {
+            return false;
+        }
+
+        if (LoaderBinding.SourceOf(parameter, routeParameters).Route is { } route)
+        {
+            return routeParameters.Contains(route, StringComparer.OrdinalIgnoreCase);
+        }
+
+        var attributes = Attribute.GetCustomAttributes(info);
+        if (attributes.Any(attribute => attribute is IFromQueryMetadata or IFromHeaderMetadata or IFromFormMetadata or IFromBodyMetadata))
+        {
+            return false;
+        }
+
+        return attributes.Any(attribute => attribute is IFromServiceMetadata or FromKeyedServicesAttribute)
+            || type == typeof(CancellationToken)
+            || !parameter.HasBindAsync && !parameter.HasTryParse && container?.IsService(type) == true;
     }
 }

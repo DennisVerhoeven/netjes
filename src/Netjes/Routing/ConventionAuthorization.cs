@@ -55,7 +55,7 @@ internal static class ConventionAuthorization
     /// (<see cref="IAuthorizationRequirementData"/>), unless it allows anonymous users, through the app's
     /// <see cref="IPolicyEvaluator"/>: against the user the policy's schemes authenticate, else the request's.
     /// </summary>
-    public static async Task<bool> AuthorizesAsync(HttpContext http, IEnumerable<object> metadata)
+    public static async Task<bool> AuthorizesAsync(HttpContext http, IEnumerable<object> metadata, bool restoreUser = true)
     {
         var items = metadata as IReadOnlyCollection<object> ?? [.. metadata];
         if (items.OfType<IAllowAnonymous>().Any())
@@ -70,7 +70,7 @@ internal static class ConventionAuthorization
 
         // Through the app's policy evaluator, as the middleware does: it authenticates the schemes the policy names, merged
         // as there, and puts the user they give on the request while the handlers run, which some read there. The
-        // request's own user is back once the policy is decided.
+        // request's own user is back once the policy is decided, unless the caller will run the authorized loader.
         var requestUser = http.User;
         try
         {
@@ -89,7 +89,10 @@ internal static class ConventionAuthorization
         }
         finally
         {
-            http.User = requestUser;
+            if (restoreUser)
+            {
+                http.User = requestUser;
+            }
         }
     }
 

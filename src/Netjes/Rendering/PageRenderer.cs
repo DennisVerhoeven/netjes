@@ -84,6 +84,9 @@ internal sealed class PageRenderer(
 
     private sealed record LoadedSegments(List<SegmentPayload> Segments, PageResult? Stop, int StoppedAt);
 
+    internal async Task<bool> ImagePageExistsAsync(HttpContext http, string pattern) =>
+        routes.Current.Find(pattern) is { } route && (await LoadSegmentsAsync(http, route.Segments, route)).Stop is null;
+
     /// <summary>
     /// Runs the layout loaders of <paramref name="segments"/>, outermost first, stopping at the first that does not
     /// return props. Segments the client already holds (their keys are in the segments header) are marked reused.
@@ -620,6 +623,20 @@ internal sealed class PageRenderer(
         IReadOnlyList<string> modules = [.. segments.SelectMany(s => s.Modules()), .. page is null ? Array.Empty<string>() : [page]];
         var documentAssets = isData ? null : UnderBasePath(http, assets.Resolve(modules));
         var errorPage = routes.Current.Error;
+        var (fileMetadata, descriptionsComplete) = pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
+            ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
+                metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()), cachedOnly: clientRender)
+            : (null, true);
+        if (!descriptionsComplete)
+        {
+            if (http.Features.Get<IOutputCacheFeature>() is { } cache)
+            {
+                cache.Context.AllowCacheStorage = false;
+            }
+
+            NoStore.Force(http, "no-store");
+        }
+
         var payload = new PagePayload(
             Route: route,
             Page: page,
@@ -636,10 +653,7 @@ internal sealed class PageRenderer(
             Queries: QueriesFor([.. LayoutQueries(http, segments), .. queries ?? []], renderedAt),
             ActionState: actionState,
             Metadata: metadata,
-            FileMetadata: pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
-                ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
-                    metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()))
-                : null,
+            FileMetadata: fileMetadata,
             Lang: metadata?.Lang,
             // Only client navigations can be intercepted; a document always shows the real page.
             Intercepts: isData && pageKind is null && route is not null && routes.Current.InterceptsFor(route) is { Count: > 0 } intercepts
@@ -671,7 +685,7 @@ internal sealed class PageRenderer(
 
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         OfflinePages.MarkPageResponse(http);
-        if (Storable(http, pageKind, status, draftMode, clientRender))
+        if (descriptionsComplete && Storable(http, pageKind, status, draftMode, clientRender))
         {
             // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
             http.Response.Headers[NetjesHeaders.Offline] = "1";

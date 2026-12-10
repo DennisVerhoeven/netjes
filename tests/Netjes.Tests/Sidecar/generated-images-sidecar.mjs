@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 
 const server = http.createServer(async (req, res) => {
   if (req.headers['x-netjes-token'] !== process.env.NETJES_TOKEN) {
@@ -14,9 +15,17 @@ const server = http.createServer(async (req, res) => {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   if (req.url === '/render') {
     res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><body>Post</body></html>');
-  } else if (input.file !== 'app/posts/[slug]/opengraph-image.tsx') {
+  } else if (![
+    'app/posts/[slug]/opengraph-image.tsx', 'app/posts/[slug]/twitter-image.tsx',
+    'app/[id]/opengraph-image.tsx', 'app/[slug]/opengraph-image.tsx',
+    'app/[lang]/posts/[slug]/opengraph-image.tsx',
+  ].includes(input.file)) {
     res.writeHead(404).end();
   } else if (req.url === '/image-info') {
+    if (existsSync('fail-image-info')) {
+      res.writeHead(500).end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       width: 320, height: 180, alt: 'A share card', contentType: 'image/png',
     }));
@@ -27,11 +36,17 @@ const server = http.createServer(async (req, res) => {
     png.write('IHDR', 12);
     png.writeUInt32BE(320, 16);
     png.writeUInt32BE(180, 20);
-    if (input.params?.slug !== 'welcome') {
+    const key = input.file.includes('[id]') ? 'id' : 'slug';
+    const parameters = input.file.includes('[lang]') ? 'lang,slug' : key;
+    const titleKey = existsSync('custom-image-props') ? 'custom_Title' : 'title';
+    if (Object.keys(input).sort().join(',') !== 'file,params,props'
+        || Object.keys(input.params).sort().join(',') !== parameters || input.params[key] !== 'welcome'
+        || (Object.keys(input.props).length !== 0 && Object.keys(input.props).join(',') !== titleKey)
+        || (titleKey === 'custom_Title' && typeof input.props[titleKey] !== 'string')) {
       res.writeHead(400).end();
       return;
     }
-    const title = input.props?.title ?? input.props?.Title;
+    const title = input.props[titleKey];
     res.writeHead(200, { 'content-type': 'image/png' }).end(typeof title === 'string'
       ? Buffer.concat([png, Buffer.from(title)])
       : png);

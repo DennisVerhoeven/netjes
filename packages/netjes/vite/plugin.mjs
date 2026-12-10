@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build, normalizePath, searchForWorkspaceRoot } from 'vite';
 import { findPackage } from '../cli/packages.mjs';
-import { generatedImageFiles, imageModule, imageSource, requireImagePeers } from './generated-images.mjs';
+import { generatedImageFiles, imageModule, imageSource, requireImagePeers, urlParts } from './generated-images.mjs';
 import {
   CONVENTION_EXTENSIONS,
   CONVENTION_FILES,
@@ -221,11 +221,12 @@ async function* publicEntries(dir, outDir, folder = '') {
   }
 }
 
-/** @param {string} publicDir @param {string} outDir @param {string[]} sources @param {string[]} candidates */
-async function socialCollisions(publicDir, outDir, sources, candidates, generated = false) {
+/** @param {string} publicDir @param {string} outDir @param {string[]} sources @param {string[]} candidates
+ * @param {ReturnType<typeof generatedImageFiles>['routes']} generated */
+async function socialCollisions(publicDir, outDir, sources, candidates, generated = []) {
   /** @type {Map<string, string>} */
   const collisions = new Map();
-  if ((sources.length === 0 && candidates.length === 0) || !existsSync(publicDir)) return collisions;
+  if ((sources.length === 0 && candidates.length === 0 && generated.length === 0) || !existsSync(publicDir)) return collisions;
   /** @type {Map<string, string[]>} */
   const byName = new Map();
   /** @type {Map<string, string>} */
@@ -238,22 +239,9 @@ async function socialCollisions(publicDir, outDir, sources, candidates, generate
     byName.set(name, matching);
     byPath.set(parts.join('/'), file);
   }
-  for (const source of sources) {
-    const raw = byPath.get(source.split('/').map(portablePart).join('/'));
-    if (!generated && raw) {
-      collisions.set(source, raw);
-      continue;
-    }
-    if (source.endsWith('.alt.txt')) continue;
-
-    const folders = source.split('/').slice(0, -1);
-    const pattern = folders.filter((part) => !(part.length > 2 && part.startsWith('(') && part.endsWith(')')));
-    const { name, ext } = path.posix.parse(source);
-    // The same folder key and suffix used by the server's social image routes.
-    const suffix = pattern.length !== folders.length || !generated && pattern.some((part) => part.startsWith('['))
-      ? '-' + createHash('sha256').update(folders.join('/')).digest('hex').slice(0, 12)
-      : '';
-    for (const candidate of byName.get(name + suffix + ext) ?? []) {
+  /** @param {{source: string, pattern: string[], name: string}} route */
+  const checkPublicRoute = ({ source, pattern, name }) => {
+    for (const candidate of byName.get(name) ?? []) {
       const parts = candidate.split('/').slice(0, -1).map(portablePart);
       const last = pattern.at(-1);
       const optional = last?.startsWith('[[...');
@@ -265,7 +253,25 @@ async function socialCollisions(publicDir, outDir, sources, candidates, generate
         break;
       }
     }
+  };
+  for (const source of sources) {
+    const raw = byPath.get(source.split('/').map(portablePart).join('/'));
+    if (raw) {
+      collisions.set(source, raw);
+      continue;
+    }
+    if (source.endsWith('.alt.txt')) continue;
+
+    const folders = source.split('/').slice(0, -1);
+    const pattern = urlParts(folders);
+    const { name, ext } = path.posix.parse(source);
+    // The same folder key and suffix used by the server's social image routes.
+    const suffix = pattern.length !== folders.length || pattern.some((part) => part.startsWith('['))
+      ? '-' + createHash('sha256').update(folders.join('/')).digest('hex').slice(0, 12)
+      : '';
+    checkPublicRoute({ source, pattern, name: name + suffix + ext });
   }
+  for (const route of generated) checkPublicRoute(route);
   for (const source of candidates) {
     // Not a public URL, but still a build destination that must not overwrite Vite's copy.
     const staged = byPath.get(`${MOUNTED_SOCIAL_DIR}/${source}`.split('/').map(portablePart).join('/'));
@@ -491,6 +497,8 @@ export default function netjes(options = {}) {
   const queryLiteral = query ? literal(query, 'query') : '';
   /** @type {string[]} */
   let generators = [];
+  /** @type {ReturnType<typeof generatedImageFiles>['routes']} */
+  let generatedRoutes = [];
   /** @type {string | undefined} */
   let resvgWasm;
   let isSsrBuild = false;
@@ -558,7 +566,7 @@ export default function netjes(options = {}) {
       const root = path.resolve(config.root ?? process.cwd());
       const workspaceRoot = searchForWorkspaceRoot(root);
       if (isSsrBuild || env.command === 'serve') {
-        generators = generatedImageFiles(root, appDir);
+        ({ files: generators, routes: generatedRoutes } = generatedImageFiles(root, appDir));
         resvgWasm = requireImagePeers(root, generators, appDir);
       }
       packages = resolvePagePackages(root, packageNames, appDir);
@@ -657,7 +665,7 @@ export default function netjes(options = {}) {
         if (pkg.linked) checkPackageTsconfig(pkg);
       }
       if (generators.length && publicDir) {
-        const collisions = await socialCollisions(publicDir, outDir, generators.map(file => file.slice(0, -4) + '.png'), [], true);
+        const collisions = await socialCollisions(publicDir, outDir, [], [], generatedRoutes);
         for (const [image, file] of collisions) {
           this.error(`netjes: generated social image ${appDir}/${image} conflicts with ${normalizePath(path.relative(rootDir, path.join(publicDir, file)))}. Remove or rename one.`);
         }

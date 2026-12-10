@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -18,15 +19,70 @@ export type ImageResponseOptions = ResponseInit & {
 
 const MAX_PIXELS = 4_194_304;
 const rasterData = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i;
+const inlineOnly = 'ImageResponse only accepts inline raster image data URLs.';
 
 let assets: Promise<Buffer> | undefined;
 
 // Vite can reload this module without reloading the external WASM binding. The binding only permits one init.
 const wasmKey = Symbol.for('netjes.og.wasm');
+const fetchGuardKey = Symbol.for('netjes.og.fetch-guard');
 const realm: typeof globalThis & {
   [wasmKey]?: WeakMap<typeof initWasm, Promise<void>>;
+  [fetchGuardKey]?: ReturnType<typeof createFetchGuard>;
 } = globalThis;
 const wasmInitializations = realm[wasmKey] ??= new WeakMap();
+const fetchGuard = realm[fetchGuardKey] ??= createFetchGuard();
+
+function createFetchGuard() {
+  const scope = new AsyncLocalStorage<{ blocked: boolean }>();
+  let pending = 0;
+  let restore: (() => void) | undefined;
+
+  return {
+    async render(draw: () => Promise<string>): Promise<string> {
+      if (pending === 0) {
+        // Satori probes fetch at its external image resolver, before DNS. A scoped getter
+        // blocks that probe after Satori has applied CSS without intercepting page SSR fetches.
+        const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+        let fetch = globalThis.fetch;
+        Object.defineProperty(globalThis, 'fetch', {
+          configurable: true,
+          enumerable: descriptor?.enumerable ?? true,
+          get() {
+            const render = scope.getStore();
+            if (render) {
+              render.blocked = true;
+              throw new Error(inlineOnly);
+            }
+            return descriptor?.get ? descriptor.get.call(globalThis) : fetch;
+          },
+          set(value: typeof fetch) {
+            if (descriptor?.set) descriptor.set.call(globalThis, value);
+            else fetch = value;
+          },
+        });
+        restore = () => {
+          if (descriptor && !('value' in descriptor)) Object.defineProperty(globalThis, 'fetch', descriptor);
+          else Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true,
+            enumerable: descriptor?.enumerable ?? true, ...descriptor, value: fetch });
+        };
+      }
+      pending++;
+      try {
+        const render = { blocked: false };
+        const svg = await scope.run(render, draw);
+        if (render.blocked) throw new Error(inlineOnly);
+        return svg;
+      } finally {
+        if (--pending === 0) {
+          restore?.();
+          restore = undefined;
+        }
+      }
+    },
+    appAsset: <T>(load: () => T): T => scope.exit(load),
+  };
+}
 
 function defaultFont(): Promise<Buffer> {
   return assets ??= (async () => {
@@ -53,7 +109,22 @@ function defaultFont(): Promise<Buffer> {
 
 function checkSource(source: unknown): void {
   if (typeof source !== 'string' || !rasterData.test(source)) {
-    throw new Error('ImageResponse only accepts inline raster image data URLs.');
+    throw new Error(inlineOnly);
+  }
+}
+
+function checkRasterizerImages(svg: string, allowJsxShapes = true): void {
+  // Satori serializes attributes with double quotes and escapes XML delimiters in their values.
+  const shapePrefix = 'data:image/svg+xml;utf8,';
+  for (const [image] of svg.matchAll(/<(?:[^:\s/>]+:)?(?:image|feImage)(?=[\s/>])[^>]*>/g)) {
+    for (const [, source] of image.matchAll(/\s(?:[^:\s=]+:)?href="([^"]*)"/g)) {
+      // Satori emits JSX <svg> in this encoding, but normalizes SVG image resources from CSS to base64.
+      if (allowJsxShapes && source?.startsWith(shapePrefix + '%3Csvg ')) {
+        checkRasterizerImages(decodeURIComponent(source.slice(shapePrefix.length)), false);
+      } else {
+        checkSource(source);
+      }
+    }
   }
 }
 
@@ -96,17 +167,19 @@ async function render(element: ReactElement, options: ImageResponseOptions, widt
   const tree = inlineImages(element);
   const font = await defaultFont();
   const load = options.loadAdditionalAsset;
-  const svg = await satori(tree, {
+  const svg = await fetchGuard.render(() => satori(tree, {
     width, height,
     fonts: options.fonts?.length ? [...options.fonts] : [{ name: 'Geist', data: font, weight: 400 }],
     ...(load ? { loadAdditionalAsset: async (code, segment) => {
-      const asset = await load(code, segment);
+      const asset = await fetchGuard.appAsset(() => load(code, segment));
       if (typeof asset === 'string') checkSource(asset);
       return asset;
     } } : {}),
-  });
+  }));
+  checkRasterizerImages(svg);
   const image = new Resvg(svg, { font: { loadSystemFonts: false } });
   try {
+    if (image.imagesToResolve().length) throw new Error(inlineOnly);
     const pixels = image.render();
     try {
       return pixels.asPng();

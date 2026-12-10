@@ -430,12 +430,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(400).end();
       return;
     }
-    // A caller can time out before a generator is done. Keep its process slot until the work itself has stopped.
+    // Keep the slot even when the caller disconnects, so work never overlaps. An arbitrary generator promise
+    // cannot be cancelled, so recycle the process if it does not stop by the render deadline.
     if (kind === 'image' && imageRendering) {
       res.writeHead(503, { 'retry-after': '1' }).end();
       return;
     }
-    if (kind === 'image') imageRendering = true;
+    let timer;
+    if (kind === 'image') {
+      imageRendering = true;
+      timer = setTimeout(() => {
+        process.stderr.write(`netjes: generated social image timed out after ${renderTimeoutMs}ms; exiting so the sidecar can restart\n`,
+          () => process.exit(1));
+      }, renderTimeoutMs);
+    }
     try {
       const result = await renderMetadataImage(kind, body);
       res.writeHead(result.status, result.type ? { 'content-type': result.type } : {}).end(result.body);
@@ -443,7 +451,10 @@ const server = http.createServer(async (req, res) => {
       console.error('netjes: generated social image failed', error);
       res.writeHead(500).end();
     } finally {
-      if (kind === 'image') imageRendering = false;
+      if (timer) {
+        clearTimeout(timer);
+        imageRendering = false;
+      }
     }
     return;
   }

@@ -196,6 +196,12 @@ public sealed class PageResult : IResult
         var renderer = httpContext.RequestServices.GetRequiredService<PageRenderer>();
         try
         {
+            if (httpContext.Features.Get<GeneratedSocialImages.PageCheck>() is { } check)
+            {
+                await check.RecordAsync(httpContext, this, _pattern);
+                return;
+            }
+
             if (_kind == Kind.Props)
             {
                 AddCacheTags(httpContext);

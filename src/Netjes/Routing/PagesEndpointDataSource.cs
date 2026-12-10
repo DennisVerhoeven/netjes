@@ -84,16 +84,18 @@ internal sealed class PagesEndpointDataSource(
             endpoints.Add(builder.Build());
         }
 
-        foreach (var image in generatedImages.Current.Where(image => !generatedImages.IsMapped(image)))
+        foreach (var route in generatedImages.Current.Where(image => !generatedImages.IsMapped(image)).SelectMany(generatedImages.RoutesFor))
         {
+            var image = route.Image;
             var builder = new RouteEndpointBuilder(
                 http => generatedImages.ExecuteAsync(http, image, Page.Props().Inner),
-                RoutePatternFactory.Parse(image.Template), order: 0)
+                RoutePatternFactory.Parse(route.Template), route.Order)
             {
-                DisplayName = $"Generated social image {image.Pattern}",
+                DisplayName = $"Generated social image {image.Pattern} for {route.Page.Pattern}",
             };
             builder.Metadata.Add(ReadMethods);
-            generatedImages.AddConventions(image, builder, PageConventions);
+            generatedImages.AddConventions(route, builder, PageConventions);
+            GeneratedSocialImages.UsePageFallbackPolicy(builder);
             endpoints.Add(builder.Build());
         }
 
