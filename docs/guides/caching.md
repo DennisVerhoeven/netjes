@@ -238,6 +238,8 @@ An endpoint that isn't a page, such as a file endpoint using `.CacheOutput()`, c
 
 Tags are case-sensitive. A render-time tag must be non-blank, have at most 256 characters and contain no control characters. The `netjes-` prefix is reserved in every casing. Netjes skips rejected tags with a warning and ignores duplicates. It adds tags until the entry has 64, counting the path tag and all policy tags, including those added after the response runs. Policy tags are kept even when the policy has already reached the limit. Render-time tags do not enable caching and are not sent to browsers or proxies.
 
+Custom output-cache stores do not need to implement `IOutputCacheBufferStore`. If middleware makes a buffered read through Netjes's adapter for a store that only implements `IOutputCacheStore`, the adapter flushes the cached bytes to the destination pipe before returning a hit.
+
 ## Revalidating
 
 A server action evicts cached pages with `.Revalidate(tags)` or `.RevalidatePath(paths)` on its result. The client then loads the page on screen again:
