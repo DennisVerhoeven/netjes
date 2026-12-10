@@ -121,7 +121,7 @@ export default function SocialCard({ props }: MetadataImageProps<{ title: string
 }
 ```
 
-If the card needs data, give it its own C# loader before `app.MapPages()`. The route pattern names the app folder and the filename without its extension. The image loader is separate from the page loader and never runs when someone requests just the page.
+If the card needs data, give it its own C# loader before `app.MapPages()`. The route pattern names the app folder and the filename without its extension. The image loader never runs when someone requests just the page.
 
 ```csharp
 app.MapMetadataImageLoader("/blog/[slug]/opengraph-image",
@@ -132,7 +132,9 @@ app.MapMetadataImageLoader("/blog/[slug]/opengraph-image",
     .CachePage(TimeSpan.FromMinutes(10));
 ```
 
-The generator receives `{ params, props }`, where `params` holds its own route values and `props` is the C# result serialized with the app's JSON settings. Without a loader, `props` is empty. Loaders bind route values and services, not query strings or headers. `Page.NotFound()` returns a plain 404. Generated URLs are next to the page, for example `/blog/hello/opengraph-image.png`. Route groups add a short filename suffix to avoid collisions. Use app page folders or their ancestors. Generators inside page packages, private folders, parallel slots and catch-all folders are not supported. Keep either a static image or a generator of each kind per folder. Restart development after adding or removing a generator.
+The generator receives `{ params, props }`, where `params` holds the generator folder's route values and `props` is the C# image result serialized with the app's JSON settings. Without an image loader, `props` is empty. Image loaders bind route values and services, not query strings, headers, the HTTP request or custom `BindAsync` parameters. `Page.NotFound()` returns a plain 404.
+
+The URL is under the concrete page's path, even when the generator is inherited. An image in a grouped or dynamic folder, or inherited from an ancestor, has a short hash of the generator folder in its filename. Follow the URL from the metadata instead of constructing it. Use app page folders or their ancestors. Generators inside page packages, private folders, parallel slots and catch-all folders are not supported. An ancestor outside a catch-all can still supply an image for a concrete address that the catch-all page answers. Keep either a static image or a generator of each kind per folder. Restart development after adding or removing a generator.
 
 The image merges into metadata just like a static file. Explicit page metadata still wins. Export `alt` for a short label and `size` to change the default 1200 × 630 dimensions. The PNG produced by `ImageResponse` must match that size. The limits are 4096 pixels per side, 4,194,304 pixels total, and 8 MiB for Open Graph or 5 MiB for Twitter.
 
@@ -142,12 +144,13 @@ The image merges into metadata just like a static file. Explicit page metadata s
 import brandFont from './Brand-Regular.ttf?inline';
 
 // In the generator, alongside width and height:
-const fonts = [{ name: 'Brand', data: Buffer.from(brandFont.slice(brandFont.indexOf(',') + 1), 'base64') }];
+const bytes = Uint8Array.from(atob(brandFont.slice(brandFont.indexOf(',') + 1)), char => char.charCodeAt(0));
+const fonts = [{ name: 'Brand', data: bytes.buffer }];
 ```
 
 Pass `fonts` to `new ImageResponse(card, { ...size, fonts })` and set `fontFamily: 'Brand'` on the card. Pictures must be inline raster data URLs. If a card needs a picture, read it from a trusted source in C# and pass its bytes as a data URL. `loadAdditionalAsset` lets an app provide embedded emoji and fallback fonts. There is no emoji CDN option.
 
-The generated endpoint follows the app's fallback policy, its layout-loader and `MapPages()` conventions, and authorization on a page in the generator's own folder. A registration can require its own policy too. Protected requests and requests with cookies or credentials are private and never use the shared cache. Only use `CachePage` when the loader returns public data independent of the visitor. Tags added by the loader work with [tag eviction](caching.md#tags-from-loaders), which clears the server cache, not copies already held by a browser, CDN or crawler. See [deployment and sizing](deployment.md#generated-social-images).
+Before checking the image cache, Netjes routes the concrete page URL and checks the matched page's authorization, including any fallback policy. It runs the page and layout loaders in that page's routing context to confirm the page exists, without rendering the page or passing its props to the generator. An image keeps its locale segment even when its default-locale page is unprefixed. In that case the check uses the unprefixed page's context. A different endpoint at the page URL, a missing page or a loader redirect does not produce a card. An image registration can require its own policy too. Protected requests and requests with cookies or credentials are private and never use the shared cache. Only use `CachePage` when the image loader returns public data independent of the visitor. Tags added by the image loader work with [tag eviction](caching.md#tags-from-loaders), which clears the server cache, not copies already held by a browser, CDN or crawler. See [deployment and sizing](deployment.md#generated-social-images).
 
 ### Special pages
 

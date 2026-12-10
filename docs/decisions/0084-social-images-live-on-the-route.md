@@ -15,9 +15,9 @@ An app can share one image site-wide or use a different image for a section such
 
 ## Generated images
 
-- An app may put `opengraph-image.tsx` or `twitter-image.tsx` (or `.jsx`) in an app page folder or its ancestor. The URL is a PNG next to the page. Its route values and optional `MapMetadataImageLoader` props reach the generator, not the page loader's props. Its size, type and alt text merge like static files.
+- An app may put `opengraph-image.tsx` or `twitter-image.tsx` (or `.jsx`) in an app page folder or its ancestor. The PNG URL uses the concrete page path, with a stable generator-folder hash for inherited, dynamic or grouped images. The generator receives its folder's route values and optional `MapMetadataImageLoader` props, never the page loader's props. The image loader binds route values, services and cancellation. Its size, type and alt text merge like static files.
 - The Vite plugin checks the optional Satori and resvg-wasm peers at development startup and SSR build. The built sidecar imports only listed modules, describes them independently of rendering, and includes the rasterizer and Geist font only for apps with generators. No renderer enters the client build. Satori and resvg-wasm use MPL-2.0. Geist uses the SIL Open Font License.
-- The generated endpoint honors authorization and uses bounded rendering. Opt-in output caching stores only public results without cookie or credentials and supports loader-added tags. The renderer draws with inline raster images and app-supplied font bytes, without fetching resources.
+- Before cache lookup, the generated endpoint verifies that routing selects the concrete page, then evaluates its authorization and runs its loaders in the page context without rendering the page. Opt-in output caching stores only public results without cookies or credentials and supports image-loader tags. The renderer only resolves inline raster pictures and app-supplied font bytes. A stuck render causes the sidecar to restart. Client-rendered shells use already known descriptions, and a failed description lookup keeps the degraded payload out of caches.
 
 ## Alternatives considered
 
