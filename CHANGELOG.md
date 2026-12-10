@@ -4,6 +4,11 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- Cached page and layout loaders can use `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags` to tag a response with the records it read. Use the service directly for cacheable redirects, deferred loaders and other output-cached endpoints, including those still cached in Development. Existing policy tags take priority over added tags. Evict with `Revalidate` or `IPageCache.RevalidateTagAsync` after a change commits. If an eviction matches a final tag before the response's store write begins, the response is neither stored nor shared with waiting requests. The app's direct store writes keep their own tags. See [Tags from loaders](docs/guides/caching.md#tags-from-loaders).
+- Middleware that makes buffered reads through the output-cache adapter gets the bytes flushed on a cache hit even if the app's custom store only implements `IOutputCacheStore`. The custom store needs no changes.
+
 ## [0.0.6] - 2026-11-30
 
 ### Added

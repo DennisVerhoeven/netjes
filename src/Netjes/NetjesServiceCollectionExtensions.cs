@@ -60,6 +60,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();
+        services.TryAddScoped<IPageCacheTags, PageCacheTags>();
+        services.TryAddSingleton<CacheTagOverlap>();
         // AddProblemDetails() only TryAdds its service, so this holds whichever is called first.
         services.Replace(ServiceDescriptor.Singleton<IProblemDetailsService, ActionValidationProblems>());
         services.TryAddSingleton<PageLoaderRegistry>();

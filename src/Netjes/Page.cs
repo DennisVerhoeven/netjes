@@ -116,6 +116,7 @@ public sealed class PageResult : IResult
     private readonly int? _statusCode;
     private readonly IReadOnlyList<PageQuery> _queries;
     private readonly PageMetadata? _metadata;
+    private readonly string[] _cacheTags;
 
     internal object? PropsValue => _kind == Kind.Props ? _props : null;
 
@@ -127,7 +128,8 @@ public sealed class PageResult : IResult
         bool permanent = false,
         int? statusCode = null,
         IReadOnlyList<PageQuery>? queries = null,
-        PageMetadata? metadata = null)
+        PageMetadata? metadata = null,
+        string[]? cacheTags = null)
     {
         _kind = kind;
         _props = props;
@@ -137,6 +139,7 @@ public sealed class PageResult : IResult
         _statusCode = statusCode;
         _queries = queries ?? [];
         _metadata = metadata;
+        _cacheTags = cacheTags ?? [];
     }
 
     internal Kind ResultKind => _kind;
@@ -147,11 +150,30 @@ public sealed class PageResult : IResult
     internal int? StatusCode => _statusCode;
 
     /// <summary>Render with another status code, e.g. 422 when an action re-renders a form with validation errors.</summary>
-    public PageResult WithStatus(int statusCode) => new(_kind, _props, _pattern, _location, _permanent, statusCode, _queries, _metadata);
+    public PageResult WithStatus(int statusCode) =>
+        new(_kind, _props, _pattern, _location, _permanent, statusCode, _queries, _metadata, _cacheTags);
 
     /// <summary>Title, description, Open Graph and other tags from C# (Next.js <c>generateMetadata</c>).</summary>
     public PageResult WithMetadata(PageMetadata metadata) =>
-        new(_kind, _props, _pattern, _location, _permanent, _statusCode, _queries, metadata);
+        new(_kind, _props, _pattern, _location, _permanent, _statusCode, _queries, metadata, _cacheTags);
+
+    /// <summary>
+    /// Adds render-time tags to a props result's output-cache entry. To tag a cacheable redirect, use
+    /// <see cref="IPageCacheTags"/> in the loader instead.
+    /// </summary>
+    public PageResult WithCacheTags(params string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        return new(_kind, _props, _pattern, _location, _permanent, _statusCode, _queries, _metadata, [.. _cacheTags, .. tags]);
+    }
+
+    internal void AddCacheTags(HttpContext http)
+    {
+        if (_cacheTags.Length != 0)
+        {
+            http.RequestServices.GetService<IPageCacheTags>()?.Add(_cacheTags);
+        }
+    }
 
     /// <summary>
     /// Seeds the page's TanStack Query cache: components calling <c>useQuery</c> with this key render with
@@ -165,7 +187,7 @@ public sealed class PageResult : IResult
             throw new ArgumentException("A query key needs at least one element.", nameof(queryKey));
         }
 
-        return new(_kind, _props, _pattern, _location, _permanent, _statusCode, [.. _queries, new PageQuery(queryKey, data)], _metadata);
+        return new(_kind, _props, _pattern, _location, _permanent, _statusCode, [.. _queries, new PageQuery(queryKey, data)], _metadata, _cacheTags);
     }
 
     /// <summary>Writes the result to the response: renders the page (or the not-found, forbidden or unauthorized page), redirects, or sets the status.</summary>
@@ -174,6 +196,11 @@ public sealed class PageResult : IResult
         var renderer = httpContext.RequestServices.GetRequiredService<PageRenderer>();
         try
         {
+            if (_kind == Kind.Props)
+            {
+                AddCacheTags(httpContext);
+            }
+
             await (_kind switch
             {
                 Kind.Props => renderer.RenderRouteAsync(
@@ -220,6 +247,9 @@ public sealed class PageResult<TProps> : IResult, ITypedPageResult
 
     /// <inheritdoc cref="PageResult.WithMetadata"/>
     public PageResult<TProps> WithMetadata(PageMetadata metadata) => new(Inner.WithMetadata(metadata));
+
+    /// <inheritdoc cref="PageResult.WithCacheTags"/>
+    public PageResult<TProps> WithCacheTags(params string[] tags) => new(Inner.WithCacheTags(tags));
 
     /// <inheritdoc cref="PageResult.ExecuteAsync"/>
     public Task ExecuteAsync(HttpContext httpContext) => Inner.ExecuteAsync(httpContext);

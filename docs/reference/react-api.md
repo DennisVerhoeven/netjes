@@ -18,6 +18,8 @@ This is the reference for the npm package `netjes`: every export of every entry 
 
 The package also has the `netjes` command ([the netjes command](cli.md)). The app's own `generated/netjes.ts` is described under [The generated module](#the-generated-module).
 
+Output-cache tags are server-only. Add them in a C# loader or service with [`WithCacheTags` or `IPageCacheTags`](csharp-api.md#ipagecachetags). They aren't part of the React payload or the TanStack Query cache.
+
 ## `netjes`
 
 ### Pages and layouts

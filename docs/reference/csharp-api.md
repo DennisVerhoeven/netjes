@@ -153,6 +153,7 @@ public sealed class PageResult : IResult
 {
     public PageResult WithStatus(int statusCode);
     public PageResult WithMetadata(PageMetadata metadata);
+    public PageResult WithCacheTags(params string[] tags);
     public PageResult WithQuery(IReadOnlyList<object?> queryKey, object? data);
     public Task ExecuteAsync(HttpContext httpContext);
 }
@@ -162,6 +163,7 @@ What the untyped `Page` methods return.
 
 - `WithStatus(statusCode)` renders with another status, such as 422 when a page action renders the form again with errors.
 - `WithMetadata(metadata)` sets the title, description, Open Graph and other head tags from C#, merged over the metadata the page and layout files export (layout title templates still apply), like `generateMetadata`. See [metadata](../guides/metadata.md).
+- `WithCacheTags(tags)` adds tags to the output-cache entry for a props result, such as `Page.Props(...)` in a page or layout loader or `Page.Render(...)` in an endpoint. Calls accumulate and compose with `WithMetadata`, `WithQuery` and `WithStatus`. Redirect and other non-props results ignore these tags. To tag a cacheable redirect, inject [`IPageCacheTags`](#ipagecachetags) in the loader and call `Add` before returning the redirect. A client-navigation redirect can be cached as a 200 payload.
 - `WithQuery(queryKey, data)` seeds the page's TanStack Query cache: `useQuery` with that key renders `data` on the server and on the first render in the browser, without fetching. It is fetched again once stale (`staleTime`, one minute by default), and data the browser fetched more recently is kept. It throws for an empty key; chain it for several queries.
 
 ### PageResult&lt;TProps&gt;
@@ -173,6 +175,7 @@ public sealed class PageResult<TProps> : IResult
     public PageResult<TProps> WithStatus(int statusCode);
     public PageResult<TProps> WithQuery(IReadOnlyList<object?> queryKey, object? data);
     public PageResult<TProps> WithMetadata(PageMetadata metadata);
+    public PageResult<TProps> WithCacheTags(params string[] tags);
     public Task ExecuteAsync(HttpContext httpContext);
     public static implicit operator PageResult<TProps>(PageResult result);
 }
@@ -516,6 +519,17 @@ Lets a service worker keep the page for offline use (`netjes/service-worker`). O
 - `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
 - The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](../guides/security.md#what-netjes-checks)).
 
+### IPageCacheTags
+
+```csharp
+public interface IPageCacheTags
+{
+    void Add(params string[] tags);
+}
+```
+
+A scoped service registered by `AddNetjes()` for loaders, endpoints and the app services they call. It adds render-time tags to the current response's output-cache entry alongside the final tags from the cache policies. Values loaded with `Page.Defer(sp => ...)` contribute to the same entry from their own scopes. `Add` does nothing without output caching or when the request bypasses storage, as pages do in Development. Netjes skips invalid tags and render-time additions beyond the limit with a warning. See [Tags from loaders](../guides/caching.md#tags-from-loaders).
+
 ### IPageCache
 
 ```csharp
@@ -526,7 +540,7 @@ public interface IPageCache
 }
 ```
 
-Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag: pages tagged with `CachePage`, and endpoints of the app tagged with `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path, and never the entry of an endpoint that is not a page. Without output caching both do nothing. Inject it.
+Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, if an eviction overlaps a matching render before its store write starts, the response is neither stored nor reused for waiting requests. If the write already started, the default service waits for it to finish before evicting. Without output caching both methods do nothing. Inject it.
 
 ### IDraftMode
 

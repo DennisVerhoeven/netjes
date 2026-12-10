@@ -29,7 +29,7 @@ namespace Netjes.Rendering;
 /// out <c>no-store</c> instead of being stored.
 /// </para>
 /// </summary>
-internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy> logger) : IOutputCachePolicy
+internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy> logger, CacheTagOverlap overlap) : IOutputCachePolicy
 {
     private const string AppliedKey = "Netjes.PageCacheRules";
     private const string BeforeRoutingKey = "Netjes.PageCacheBeforeRouting";
@@ -52,6 +52,9 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        overlap.BeginRender(context);
+        PageCacheTags.For(http)?.Begin(context);
+
         if (http.GetEndpoint() is not { } endpoint)
         {
             http.Items[BeforeRoutingKey] = true;
@@ -93,23 +96,21 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
-        if (!Applied(http))
+        if (Applied(http))
         {
-            return;
-        }
-
-        await Paths(http).ServeResponseAsync(context, cancellation);
-        await Segments(http).ServeResponseAsync(context, cancellation);
-        if (RendersEachTimeInDevelopment(http) && context.AllowCacheStorage)
-        {
-            context.AllowCacheStorage = false;
-            if (Interlocked.Exchange(ref _toldOfDevelopment, 1) == 0)
+            await Paths(http).ServeResponseAsync(context, cancellation);
+            await Segments(http).ServeResponseAsync(context, cancellation);
+            if (RendersEachTimeInDevelopment(http) && context.AllowCacheStorage)
             {
-                logger.LogInformation(
-                    "Pages are not output-cached in the Development environment: {Page} and every other page " +
-                    "render on each request, nothing is stored, and they go out no-store. Outside Development, " +
-                    "CachePage and output caching store them as usual.",
-                    http.GetEndpoint()?.DisplayName ?? http.Request.Path.Value);
+                context.AllowCacheStorage = false;
+                if (Interlocked.Exchange(ref _toldOfDevelopment, 1) == 0)
+                {
+                    logger.LogInformation(
+                        "Pages are not output-cached in the Development environment: {Page} and every other page " +
+                        "render on each request, nothing is stored, and they go out no-store. Outside Development, " +
+                        "CachePage and output caching store them as usual.",
+                        http.GetEndpoint()?.DisplayName ?? http.Request.Path.Value);
+                }
             }
         }
     }
@@ -120,9 +121,9 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 }
 
 /// <summary>Adds <see cref="PageCachePolicy"/> to every output-cached request.</summary>
-internal sealed class PageCacheBasePolicySetup(IHostEnvironment environment, ILogger<PageCachePolicy> logger)
+internal sealed class PageCacheBasePolicySetup(IHostEnvironment environment, ILogger<PageCachePolicy> logger, CacheTagOverlap overlap)
     : Microsoft.Extensions.Options.IConfigureOptions<OutputCacheOptions>
 {
     public void Configure(OutputCacheOptions options) =>
-        options.AddBasePolicy(new PageCachePolicy(environment.IsDevelopment(), logger));
+        options.AddBasePolicy(new PageCachePolicy(environment.IsDevelopment(), logger, overlap));
 }

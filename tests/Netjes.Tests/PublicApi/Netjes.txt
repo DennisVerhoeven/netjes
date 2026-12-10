@@ -61,6 +61,8 @@ public interface Netjes.IDraftMode
 public interface Netjes.IPageCache
   System.Threading.Tasks.ValueTask RevalidatePathAsync(string path, System.Threading.CancellationToken cancellationToken = default)
   System.Threading.Tasks.ValueTask RevalidateTagAsync(string tag, System.Threading.CancellationToken cancellationToken = default)
+public interface Netjes.IPageCacheTags
+  void Add(params string[] tags)
 public static class Netjes.NetjesContentSecurityPolicy
   public static string ScriptHashes { get; }
 public static class Netjes.NetjesHeaders
@@ -218,12 +220,14 @@ public sealed class Netjes.PagePackageMounts
   public Netjes.PagePackageMount Get(string name)
 public sealed class Netjes.PageResult : Microsoft.AspNetCore.Http.IResult
   public System.Threading.Tasks.Task ExecuteAsync(Microsoft.AspNetCore.Http.HttpContext httpContext)
+  public Netjes.PageResult WithCacheTags(params string[] tags)
   public Netjes.PageResult WithMetadata(Netjes.PageMetadata metadata)
   public Netjes.PageResult WithQuery(System.Collections.Generic.IReadOnlyList<object?> queryKey, object? data)
   public Netjes.PageResult WithStatus(int statusCode)
 public sealed class Netjes.PageResult<TProps> : Microsoft.AspNetCore.Http.IResult
   public TProps? Props { get; }
   public System.Threading.Tasks.Task ExecuteAsync(Microsoft.AspNetCore.Http.HttpContext httpContext)
+  public Netjes.PageResult<TProps> WithCacheTags(params string[] tags)
   public Netjes.PageResult<TProps> WithMetadata(Netjes.PageMetadata metadata)
   public Netjes.PageResult<TProps> WithQuery(System.Collections.Generic.IReadOnlyList<object?> queryKey, object? data)
   public Netjes.PageResult<TProps> WithStatus(int statusCode)
