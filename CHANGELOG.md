@@ -6,7 +6,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Changed
 
-- New apps and the examples target the .NET 10.0.16 runtime and SDK 10.0.405, which address CVE-2026-136581 and CVE-2026-128145. Existing apps should update their .NET runtime and SDK.
+- The template's Dockerfiles, the examples and the repository's `global.json` now pin the .NET 10.0.16 runtime and SDK 10.0.405, which address CVE-2026-136581 and CVE-2026-128145. An app made with `netjes new` keeps the image tags it was made with. In an existing app's Dockerfile, set the runtime image to `aspnet:10.0.16-*` and the SDK image to `sdk:10.0.405-*`, then rebuild and redeploy: updating the host's SDK or runtime doesn't change an image that's already built.
 
 ### Added
 
