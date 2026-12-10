@@ -36,7 +36,7 @@ async function install(dir: string, versions: Record<string, string>, peers: Rec
 const INSTALLED = { netjes: version, vite: '8.3.5', react: '19.3.1', 'react-dom': '19.3.1' };
 
 /** A new app with its packages installed, and `netjes info` run in it with this `dotnet --version` result. */
-async function info(dotnet: { code: number; stdout?: string; stderr?: string } = { code: 0, stdout: '10.0.403\n' }, args: string[] = []) {
+async function info(dotnet: { code: number; stdout?: string; stderr?: string } = { code: 0, stdout: '10.0.405\n' }, args: string[] = []) {
   const recorded = recordingIo(app);
   recorded.io.capture = async () => ({ stdout: '', stderr: '', ...dotnet });
   const code = await run(['info', ...args], recorded.io);
@@ -66,7 +66,7 @@ describe('netjes info', () => {
     expect(code).toBe(0);
     expect(lines[0]).toBe(`netjes ${version} in ${app}`);
     expect(out).toContain(`✓ Node.js ${process.versions.node}`);
-    expect(out).toMatch(/^✓ \.NET SDK 10\.0\.403 \(App\.csproj targets net10\.0\)$/m);
+    expect(out).toMatch(/^✓ \.NET SDK 10\.0\.405 \(App\.csproj targets net10\.0\)$/m);
     expect(out).toContain(`✓ npm packages: netjes ${version}, vite 8.3.5, react 19.3.1, react-dom 19.3.1`);
     expect(out).toMatch(/^✓ App\.csproj references the Netjes checkout/m);
     expect(out).toContain('✓ vite.config.ts uses netjes()');

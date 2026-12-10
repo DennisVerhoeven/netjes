@@ -251,7 +251,7 @@ Checks the tools and the project, one line each: `✓` for what is in order, `!`
 netjes 0.0.6 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
-✓ .NET SDK 10.0.403 (MyShop.csproj targets net10.0)
+✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
 ✓ npm packages: netjes 0.0.6, vite 8.3.5, react 19.3.1, react-dom 19.3.1
 ✓ MyShop.csproj references Netjes 0.0.6, the version of the npm package

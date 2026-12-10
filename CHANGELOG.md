@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Changed
+
+- The template's Dockerfiles, the examples and the repository's `global.json` now pin the .NET 10.0.16 runtime and SDK 10.0.405, which address CVE-2026-136581 and CVE-2026-128145. An app made with `netjes new` keeps the image tags it was made with. In an existing app's Dockerfile, set the runtime image to `aspnet:10.0.16-*` and the SDK image to `sdk:10.0.405-*`, then rebuild and redeploy: updating the host's SDK or runtime doesn't change an image that's already built.
+
 ### Added
 
 - Cached page and layout loaders can use `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags` to tag a response with the records it read. Use the service directly for cacheable redirects, deferred loaders and other output-cached endpoints, including those still cached in Development. Existing policy tags take priority over added tags. Evict with `Revalidate` or `IPageCache.RevalidateTagAsync` after a change commits. If an eviction matches a final tag before the response's store write begins, the response is neither stored nor shared with waiting requests. The app's direct store writes keep their own tags. See [Tags from loaders](docs/guides/caching.md#tags-from-loaders).

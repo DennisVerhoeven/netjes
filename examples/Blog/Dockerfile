@@ -3,8 +3,8 @@
 #   docker compose up                                                    -> dev (dotnet watch + Vite HMR)
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up   -> production image
 ARG NODE_IMAGE=node:24.22.1-bookworm-slim
-ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.403-noble
-ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0.14-noble
+ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.405-noble
+ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0.16-noble
 
 FROM ${NODE_IMAGE} AS node
 
