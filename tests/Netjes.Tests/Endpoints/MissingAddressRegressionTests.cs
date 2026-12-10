@@ -149,6 +149,33 @@ public partial class NotFoundHookTests
         }
     }
 
+    public class CatchAllCanonicalNotFoundRedirectTests
+    {
+        [Fact]
+        public async Task RedirectThatReturnsThroughMultipleSpellingRedirects_IsTreatedAsAPass()
+        {
+            await using var app = await TestApp.StartAsync(["app/posts/[...slug]/page.tsx"],
+                map: a => a.MapPageLoader("/posts/[...slug]", () => Page.NotFound()),
+                configure: o => o.TrailingSlash = TrailingSlash.Never,
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/posts/old//")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var first = await RawRequests.SendAsync(app, "GET", "/posts/old//");
+            Assert.Equal(StatusCodes.Status308PermanentRedirect, first.Status);
+            Assert.Equal("/posts/old/", first.Location);
+
+            var second = await RawRequests.SendAsync(app, "GET", "/posts/old/");
+            Assert.Equal(StatusCodes.Status308PermanentRedirect, second.Status);
+            Assert.Equal("/posts/old", second.Location);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/posts/old");
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/new", response.Location);
+        }
+    }
+
     public class MissingAddressRegressionTests
     {
         [Theory]

@@ -37,7 +37,7 @@ internal sealed class OtherSpellings(NetjesContext context)
         (context.Options.RedirectLiteralCase || context.Options.TrailingSlash == TrailingSlash.Never)
         && context.Command is not { Name: "export" };
 
-    /// <summary>Whether the destination uses an alternate spelling of the page that returned not-found.</summary>
+    /// <summary>Whether the destination's spelling redirects lead back to the page that returned not-found.</summary>
     public static bool RedirectsBack(HttpContext http, Uri source, string escapedPath)
     {
         if (http.GetEndpoint() is not RouteEndpoint endpoint
@@ -48,26 +48,35 @@ internal sealed class OtherSpellings(NetjesContext context)
         }
 
         var pathBase = http.Request.PathBase;
-        PathString path;
-        try
-        {
-            path = PathString.FromUriComponent(escapedPath);
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-
-        if (pathBase.HasValue && !path.StartsWithSegments(pathBase, StringComparison.Ordinal, out path))
-        {
-            return false;
-        }
-
         var spellings = new OtherSpellings(context);
         var segments = SegmentsOfTheVisitorsPath(http, endpoint);
-        return path.Value is { } belowBase && spellings.Changes(belowBase, segments)
-            && spellings.LocationFor(belowBase, pathBase.Value ?? "", escapedPath, segments) is { } canonical
-            && Uri.TryCreate(source, canonical, out var resolved) && resolved.AbsolutePath == source.AbsolutePath;
+        // Literal case is fixed in one hop, but a catch-all can keep matching as each hop drops one trailing slash.
+        while (true)
+        {
+            PathString path;
+            try
+            {
+                path = PathString.FromUriComponent(escapedPath);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+
+            if ((pathBase.HasValue && !path.StartsWithSegments(pathBase, StringComparison.Ordinal, out path))
+                || path.Value is not { } belowBase || !spellings.Changes(belowBase, segments)
+                || spellings.LocationFor(belowBase, pathBase.Value ?? "", escapedPath, segments) is not { } canonical
+                || !Uri.TryCreate(source, canonical, out var resolved) || resolved.AbsolutePath == escapedPath)
+            {
+                return false;
+            }
+
+            escapedPath = resolved.AbsolutePath;
+            if (escapedPath == source.AbsolutePath)
+            {
+                return true;
+            }
+        }
     }
 
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
