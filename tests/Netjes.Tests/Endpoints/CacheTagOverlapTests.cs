@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -8,6 +9,143 @@ namespace Netjes.Tests.Endpoints;
 public class CacheTagOverlapTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public class OuterCacheMiddleware
+    {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RevalidateTagAsync_AfterNext_DoesNotWaitForResponseCompletion(bool failWrite)
+        {
+            var revalidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            resume.SetResult();
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", (IPageCacheTags tags) =>
+                {
+                    tags.Add("file:1");
+                    return Interlocked.Increment(ref calls).ToString();
+                }).CacheOutput(),
+                services: services =>
+                {
+                    var store = services.Single(d => d.ServiceType == typeof(IOutputCacheStore));
+                    services.Replace(ServiceDescriptor.Singleton<IOutputCacheStore>(sp => new GatedStore(
+                        (IOutputCacheStore)store.ImplementationFactory!(sp), writing, resume, failWrite)));
+                },
+                beforeOutputCache: a => a.Use(async (http, next) =>
+                {
+                    await next(http);
+                    if (http.Request.Headers.ContainsKey("Revalidate"))
+                    {
+                        try
+                        {
+                            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            await http.RequestServices.GetRequiredService<IPageCache>().RevalidateTagAsync("file:1", timeout.Token);
+                            revalidated.SetResult();
+                        }
+                        catch (Exception exception)
+                        {
+                            revalidated.SetException(exception);
+                        }
+                    }
+                }));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/file");
+            request.Headers.Add("Revalidate", "1");
+            using var response = await app.Client.SendAsync(request, Ct);
+            response.EnsureSuccessStatusCode();
+            Assert.True(writing.Task.IsCompletedSuccessfully);
+            await revalidated.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            Assert.Equal("1", await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+    }
+
+    public class LateCachePolicy
+    {
+        [Fact]
+        public async Task Revalidation_DuringARender_VetoesStorageWhenALatePolicyTagWasEvicted()
+        {
+            var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", async (CancellationToken cancellation) =>
+                {
+                    var revision = Interlocked.Increment(ref calls);
+                    if (revision == 1)
+                    {
+                        read.SetResult();
+                        await resume.Task.WaitAsync(cancellation);
+                    }
+
+                    return revision.ToString();
+                }).CacheOutput("late-tags"),
+                services: services => services.AddOutputCache(options => options.AddPolicy("late-tags", new ResponseTagsPolicy("late:file"))));
+
+            var first = app.Client.GetStringAsync("/file", Ct);
+            try
+            {
+                await read.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("late:file", Ct);
+            }
+            finally
+            {
+                resume.SetResult();
+            }
+
+            Assert.Equal("1", await first);
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+
+        [Fact]
+        public async Task CacheOutput_ReservesRoomForTagsAddedByTheResponsePolicy()
+        {
+            var policyTags = Enumerable.Range(1, 64).Select(i => $"policy:{i}").ToArray();
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", (IPageCacheTags tags) =>
+                {
+                    tags.Add("render:file");
+                    return Interlocked.Increment(ref calls).ToString();
+                }).CacheOutput("late-tags"),
+                services: services => services.AddOutputCache(options => options.AddPolicy("late-tags", new ResponseTagsPolicy(policyTags))));
+
+            var cache = app.Services.GetRequiredService<IPageCache>();
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            await cache.RevalidateTagAsync("render:file", Ct);
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            await cache.RevalidateTagAsync("policy:64", Ct);
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+
+        private sealed class ResponseTagsPolicy(params string[] tags) : IOutputCachePolicy
+        {
+            public ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
+            {
+                context.EnableOutputCaching = true;
+                context.AllowCacheLookup = true;
+                context.AllowCacheStorage = true;
+                context.AllowLocking = true;
+                return ValueTask.CompletedTask;
+            }
+
+            public ValueTask ServeFromCacheAsync(OutputCacheContext context, CancellationToken cancellation) => ValueTask.CompletedTask;
+
+            public ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
+            {
+                context.Tags.UnionWith(tags);
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
 
     [Theory]
     [InlineData("post:1", 2)]
@@ -99,7 +237,8 @@ public class CacheTagOverlapTests
         Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
     }
 
-    private sealed class GatedStore(IOutputCacheStore inner, TaskCompletionSource writing, TaskCompletionSource resume)
+    private sealed class GatedStore(
+        IOutputCacheStore inner, TaskCompletionSource writing, TaskCompletionSource resume, bool failFirstWrite = false)
         : IOutputCacheStore
     {
         public ValueTask<byte[]?> GetAsync(string key, CancellationToken cancellationToken) =>
@@ -113,6 +252,10 @@ public class CacheTagOverlapTests
             if (writing.TrySetResult())
             {
                 await resume.Task.WaitAsync(cancellationToken);
+                if (failFirstWrite)
+                {
+                    throw new InvalidOperationException("The store write failed.");
+                }
             }
 
             await inner.SetAsync(key, value, tags, validFor, cancellationToken);

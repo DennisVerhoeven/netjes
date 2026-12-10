@@ -15,6 +15,7 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("netjes-cache-test-");
     private readonly Action<IEndpointRouteBuilder> _map;
     private readonly Action<IServiceCollection>? _services;
+    private readonly Action<IApplicationBuilder>? _beforeOutputCache;
     private readonly string _environment;
     private readonly bool _outputCache;
     private readonly ListLoggerProvider _logs = new();
@@ -25,10 +26,12 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
         Action<IEndpointRouteBuilder> map,
         Action<IServiceCollection>? services = null,
         string environment = "Testing",
-        bool outputCache = true)
+        bool outputCache = true,
+        Action<IApplicationBuilder>? beforeOutputCache = null)
     {
         _map = map;
         _services = services;
+        _beforeOutputCache = beforeOutputCache;
         _environment = environment;
         _outputCache = outputCache;
         foreach (var file in files)
@@ -55,7 +58,6 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
             .ConfigureServices(services =>
             {
                 services.AddNetjes(options => options.Mode = NetjesMode.Development);
-                services.AddScoped<IPageCacheTags, PageCacheTags>();
                 services.AddSingleton<ISsrRenderer>(new FakeSsrRenderer());
                 services.AddLogging(logging => logging.AddProvider(_logs));
                 if (_outputCache)
@@ -69,6 +71,7 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
             {
                 app.UseNetjes();
                 app.UseAntiforgery();
+                _beforeOutputCache?.Invoke(app);
                 if (_outputCache)
                 {
                     app.UseOutputCache();

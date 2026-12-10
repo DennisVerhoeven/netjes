@@ -157,7 +157,10 @@ public sealed class PageResult : IResult
     public PageResult WithMetadata(PageMetadata metadata) =>
         new(_kind, _props, _pattern, _location, _permanent, _statusCode, _queries, metadata, _cacheTags);
 
-    /// <summary>Adds render-time tags to the output-cache entry for this result.</summary>
+    /// <summary>
+    /// Adds render-time tags to a props result's output-cache entry. To tag a cacheable redirect, use
+    /// <see cref="IPageCacheTags"/> in the loader instead.
+    /// </summary>
     public PageResult WithCacheTags(params string[] tags)
     {
         ArgumentNullException.ThrowIfNull(tags);

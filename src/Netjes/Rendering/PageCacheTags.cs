@@ -30,9 +30,7 @@ internal sealed class PageCacheTags(ILogger<PageCacheTags> logger) : IPageCacheT
 
         lock (_gate)
         {
-            if (_context is not { EnableOutputCaching: true, AllowCacheStorage: true } context
-                || context.HttpContext.RequestAborted.IsCancellationRequested
-                || CacheBypass.Applied(context, CacheBypass.Draft))
+            if (!CanCollect(_context))
             {
                 return;
             }
@@ -80,33 +78,47 @@ internal sealed class PageCacheTags(ILogger<PageCacheTags> logger) : IPageCacheT
         }
     }
 
-    internal void Merge(OutputCacheContext context)
+    internal string[]? Merge(OutputCacheContext context)
     {
         lock (_gate)
         {
+            var tags = _tags;
             _context = null;
-            if (context.AllowCacheStorage && !context.HttpContext.RequestAborted.IsCancellationRequested && _tags is { } tags)
+            _tags = null;
+            if (tags is null || !CanCollect(context))
             {
-                foreach (var tag in tags)
-                {
-                    if (context.Tags.Contains(tag))
-                    {
-                        continue;
-                    }
-
-                    if (context.Tags.Count >= MaxTags)
-                    {
-                        WarnOfTagCount();
-                        break;
-                    }
-
-                    context.Tags.Add(tag);
-                }
+                return null;
             }
 
-            _tags = null;
+            var originalCount = context.Tags.Count;
+            foreach (var tag in tags)
+            {
+                if (context.Tags.Contains(tag))
+                {
+                    continue;
+                }
+
+                if (context.Tags.Count >= MaxTags)
+                {
+                    WarnOfTagCount();
+                    break;
+                }
+
+                context.Tags.Add(tag);
+            }
+
+            return context.Tags.Count == originalCount ? null : context.Tags.ToArray();
         }
     }
+
+    private static bool CanCollect(OutputCacheContext? context) =>
+        context is { EnableOutputCaching: true, AllowCacheStorage: true }
+        && ReferenceEquals(context, context.HttpContext.Features.Get<IOutputCacheFeature>()?.Context)
+        && !context.HttpContext.RequestAborted.IsCancellationRequested
+        && !CacheBypass.Applied(context, CacheBypass.Draft)
+        && !CacheBypass.Applied(context, CacheBypass.Development)
+        && !CacheBypass.Applied(context, CacheBypass.FailedFormPost)
+        && !CacheBypass.Applied(context, CacheBypass.UnreadQuery);
 
     private void WarnOfTagCount()
     {
@@ -119,7 +131,7 @@ internal sealed class PageCacheTags(ILogger<PageCacheTags> logger) : IPageCacheT
 
     // Deferred values still need separate DI scopes for other services. Only the tag buffer is shared.
     internal IServiceScopeFactory LinkScopes(IServiceScopeFactory scopes) =>
-        _context is not null ? new LinkedScopes(scopes, this) : scopes;
+        CanCollect(_context) ? new LinkedScopes(scopes, this) : scopes;
 
     private sealed class LinkedScopes(IServiceScopeFactory scopes, PageCacheTags parent) : IServiceScopeFactory
     {

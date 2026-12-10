@@ -34,6 +34,7 @@ public static class NetjesApplicationBuilderExtensions
     {
         var context = app.ApplicationServices.GetRequiredService<NetjesContext>();
         PagesFolder.ThrowIfItHasPageFiles(context);
+        PageCacheStore.DecorateMiddlewareStore(app);
         var time = app.ApplicationServices.GetRequiredService<TimeProvider>();
         // Lets a failed no-JavaScript form post render the form's page in the same request.
         var reExecute = new ReExecute();

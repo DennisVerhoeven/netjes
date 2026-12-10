@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Netjes.Tests.Endpoints;
@@ -9,6 +10,138 @@ namespace Netjes.Tests.Endpoints;
 public class RenderTimeTagsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public class TagServiceWiring
+    {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AddNetjes_AlwaysSuppliesTheRequestTagService(bool outputCache)
+        {
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapPageLoader("/", (IPageCacheTags tags) =>
+                {
+                    tags.Add("page:1");
+                    if (!outputCache)
+                    {
+                        tags.Add("netjes-reserved");
+                    }
+
+                    return Page.Props(new { Load = Interlocked.Increment(ref calls) });
+                }).CachePage(TimeSpan.FromMinutes(5)),
+                outputCache: outputCache);
+
+            async Task<int?> LoadAsync() => (int?)(await app.GetDataAsync("/"))["props"]!["load"];
+            Assert.Equal(1, await LoadAsync());
+            Assert.Equal(outputCache ? 1 : 2, await LoadAsync());
+            await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("page:1", Ct);
+            Assert.Equal(outputCache ? 2 : 3, await LoadAsync());
+            Assert.DoesNotContain(app.Logs, log => log.Level == LogLevel.Warning
+                && log.Message.Contains("render-time cache", StringComparison.Ordinal));
+        }
+    }
+
+    public class CustomPageCacheWiring
+    {
+        [Fact]
+        public async Task OutputCache_OptionsDoNotResolveACustomPageCacheThatUsesTheStore()
+        {
+            var resolutions = 0;
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", () => Interlocked.Increment(ref calls).ToString())
+                    .CacheOutput(policy => policy.Tag("files")),
+                services: services => services.Replace(ServiceDescriptor.Singleton<IPageCache>(sp =>
+                {
+                    if (Interlocked.Increment(ref resolutions) != 1)
+                    {
+                        throw new InvalidOperationException("Resolving the page cache also tried to resolve it from output-cache options.");
+                    }
+
+                    return ActivatorUtilities.CreateInstance<StoreBackedPageCache>(sp);
+                })));
+
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            Assert.Equal(0, resolutions);
+            await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("files", Ct);
+            Assert.Equal(1, resolutions);
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+
+        private sealed class StoreBackedPageCache(IOutputCacheStore store) : IPageCache
+        {
+            public ValueTask RevalidateTagAsync(string tag, CancellationToken cancellationToken) =>
+                store.EvictByTagAsync(tag, cancellationToken);
+
+            public ValueTask RevalidatePathAsync(string path, CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+        }
+    }
+
+    public class DevelopmentCacheTags
+    {
+        [Fact]
+        public async Task CacheOutput_InDevelopment_CollectsTagsOnlyForResponsesThatMayBeStored()
+        {
+            var files = 0;
+            var pages = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a =>
+                {
+                    a.MapGet("/file", (IPageCacheTags tags) =>
+                    {
+                        tags.Add("file:1");
+                        return Interlocked.Increment(ref files).ToString();
+                    }).CacheOutput();
+                    a.MapPageLoader("/", (IPageCacheTags tags) =>
+                    {
+                        tags.Add("netjes-reserved");
+                        return Page.Props(new { Load = Interlocked.Increment(ref pages) });
+                    }).CachePage(TimeSpan.FromMinutes(5));
+                },
+                environment: "Development");
+
+            Assert.Equal(1, (int?)(await app.GetDataAsync("/"))["props"]!["load"]);
+            Assert.Equal(2, (int?)(await app.GetDataAsync("/"))["props"]!["load"]);
+            Assert.DoesNotContain(app.Logs, log => log.Level == LogLevel.Warning
+                && log.Message.Contains("render-time cache", StringComparison.Ordinal));
+
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("file:1", Ct);
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+    }
+
+    public class RedirectCacheTags
+    {
+        [Fact]
+        public async Task CacheableNavigationRedirect_UsesInjectedTagsButNotResultTags()
+        {
+            var loads = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapPageLoader("/", (IPageCacheTags tags) =>
+                {
+                    tags.Add("redirect:loader");
+                    return Page.Redirect($"/target/{Interlocked.Increment(ref loads)}").WithCacheTags("redirect:result");
+                }).CachePage(TimeSpan.FromMinutes(5)));
+
+            var first = await app.GetDataAsync("/");
+            Assert.Equal("redirect", (string?)first["kind"]);
+            Assert.Equal("/target/1", (string?)first["location"]);
+            var cache = app.Services.GetRequiredService<IPageCache>();
+            await cache.RevalidateTagAsync("redirect:result", Ct);
+            Assert.Equal("/target/1", (string?)(await app.GetDataAsync("/"))["location"]);
+            await cache.RevalidateTagAsync("redirect:loader", Ct);
+            Assert.Equal("/target/2", (string?)(await app.GetDataAsync("/"))["location"]);
+        }
+    }
 
     [Fact]
     public async Task RevalidateTagAsync_EvictsOnlyPagesWhoseLoadersAddedThatTag()
@@ -150,32 +283,23 @@ public class RenderTimeTagsTests
     }
 
     [Theory]
-    [InlineData("Testing", false, false)]
-    [InlineData("Testing", true, false)]
-    [InlineData("Development", true, true)]
-    public async Task Add_WithoutAnEligibleCacheEntry_DoesNotCollectTags(string environment, bool outputCache, bool cacheEndpoint)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Add_WithoutAnEligibleCacheEntry_DoesNotCollectTags(bool outputCache)
     {
         var calls = 0;
         await using var app = new CacheTagTestApp(
             ["app/page.tsx"],
-            map: a =>
+            map: a => a.MapGet("/file", (IPageCacheTags tags) =>
             {
-                var endpoint = a.MapGet("/file", (IPageCacheTags tags) =>
-                {
-                    tags.Add("file:1", "netjes-reserved");
-                    return Interlocked.Increment(ref calls).ToString();
-                });
-                if (cacheEndpoint)
-                {
-                    endpoint.CacheOutput();
-                }
-            },
-            environment: environment,
+                tags.Add("file:1", "netjes-reserved");
+                return Interlocked.Increment(ref calls).ToString();
+            }),
             outputCache: outputCache);
 
         Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
         await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("file:1", Ct);
-        Assert.Equal(cacheEndpoint ? "1" : "2", await app.Client.GetStringAsync("/file", Ct));
+        Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
         Assert.DoesNotContain(app.Logs, log => log.Level == LogLevel.Warning
             && log.Message.Contains("render-time cache", StringComparison.Ordinal));
     }
