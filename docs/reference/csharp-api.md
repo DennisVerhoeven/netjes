@@ -382,6 +382,16 @@ A singleton, for a package's own services, such as the URLs in its emails or the
 
 ## Metadata, sitemap and robots
 
+### MapMetadataImageLoader
+
+```csharp
+RouteHandlerBuilder MapMetadataImageLoader(this IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
+```
+
+Maps a `GET` and `HEAD` loader on the app for a [generated social image](../guides/metadata.md#generated-social-images). Give the file pattern without its extension, for example `/blog/[slug]/opengraph-image`. Include any route group in that pattern. The delegate can be async and binds route parameters and DI services, with no request body, query or header parameters. It returns `Page.Props(...)` or `Page.NotFound()`. The returned builder supports authorization and `CachePage`, including tags added during the load. It does not generate client API or props schemas.
+
+Generated images use the built-in Node sidecar. A replacement `ISsrRenderer` does not generate them.
+
 ### PageMetadata
 
 ```csharp

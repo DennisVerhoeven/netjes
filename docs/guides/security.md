@@ -252,6 +252,8 @@ For a private raster file, use [the transformer in your own endpoint](images.md#
 
 With `Netjes.Images.SkiaSharp`, native codecs parse whatever a file in `public/`, a registered source or an allow-listed host holds, even limited to PNG, JPEG and WebP. Keep SkiaSharp current: when a fix ships before `Netjes.Images.SkiaSharp` moves to it, reference the newer `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies` packages from your project.
 
+[Generated social images](metadata.md#generated-social-images) use their own C# loader and the Node sidecar. Only keys in the built module map reach a loader in Node. The generator renderer does not fetch pictures or fonts. Pass trusted font bytes and inline raster image data. Do not fetch a URL supplied by a visitor from a generator. For shared caching, keep the loader's result independent of the visitor. Protected images and requests with credentials or cookies never use the shared cache.
+
 ## The Node sidecar
 
 The Node processes that render pages listen on `127.0.0.1` only, on a random port. Each gets a random token from .NET when it starts and refuses every request without it (403); a process does not start without one. The process removes the token from its environment before any page code runs. If you start `sidecar/server.mjs` yourself, set `NETJES_TOKEN` to a non-empty value and send it as the `X-Netjes-Token` header.

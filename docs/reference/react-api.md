@@ -975,3 +975,8 @@ A page package has a generated file of its own, which the app it is developed in
 
 An export the package adds with `AddTypeScriptExport` on its mount, such as `blocks`, is in both files, the package's and the app's, unless it is added with `appOnly: true`, which writes it in the app's alone ([C# API](csharp-api.md#pagepackagebuilder)). The file declares no `module 'netjes'`, so it and the app's file type-check in one program. Its names `MountHref`, `Link`, `Form`, `SubmitButton`, `useRouter`, `usePathname`, `useHref`, `mounted` and `isHrefShape` are taken in it alone: a C# type named so gets another name in the package's file only.
 
+
+
+## netjes/og
+
+`new ImageResponse(element, { width, height, fonts, loadAdditionalAsset })` returns a PNG `Response` from JSX in a server-side [social image generator](../guides/metadata.md#generated-social-images). Import it from `netjes/og` and use the `MetadataImageProps<T>` type from `netjes` to describe the route parameters and C# loader props the generator receives. Image rendering is not a browser API.

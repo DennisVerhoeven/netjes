@@ -139,6 +139,12 @@ if (app.Environment.IsDevelopment() && app.GetNetjesCommand() is null)
 - The image endpoint's memory is bounded by its settings, roughly `MaxConcurrency` × (2 × `MaxSourceBytes` + 4 bytes × the processor's `MaxPixels`) + `MaxRemoteFetches` × `MaxSourceBytes`. Lower them in small containers; see [images](images.md).
 - The output cache's `SizeLimit` (100 MB by default) bounds the memory of the in-memory store.
 
+### Generated social images
+
+An app with [generated social images](metadata.md#generated-social-images) installs `satori` and `@resvg/resvg-wasm` before the server build. Missing peers stop development startup or the SSR build and name the file that needs them. An app with only static social images needs neither peer. The server build includes the generator code, the WebAssembly rasterizer and the default font in `dist/server/`. Publish that whole directory. Production does not need a separate npm install. The client build has none of the image renderer.
+
+Image generation uses CPU and memory in the same Node processes that render pages. One process can generate one image at a time. The app allows eight requests to wait on its render slots. When there is no room, it responds with 503 and `Retry-After: 1`. Measure page latency and resident memory under your crawler traffic before increasing `SidecarProcesses`. For public cards, prefer output caching and reuse the post's cache tag so an edit invalidates both the page and its image.
+
 ## Several instances
 
 Behind a load balancer, any instance may answer any request, including each client navigation of one visitor. The instances need to share three things, and a rolling deploy runs two builds side by side for a while.

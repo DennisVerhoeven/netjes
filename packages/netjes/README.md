@@ -40,6 +40,7 @@ A page package, an npm package that brings pages for the app to mount at a prefi
 | Import | What it holds |
 |---|---|
 | `netjes` | Components and hooks: `Link`, `Form`, `Image`, `Script`, `definePage`, `useAction`, `useRouter` and the rest, `mounted`, which a page package's generated file calls for links below its mount, and `CSP_SCRIPT_HASHES`, the hashes of Netjes's inline scripts for a Content-Security-Policy without a nonce |
+| `netjes/og` | Server-only `ImageResponse` for generated social images. Uses the optional MPL-2.0 peers Satori and resvg-wasm, and the SIL Open Font License font Geist. |
 | `netjes/vite` | The Vite plugin |
 | `netjes/testing` | `createTestApp()`, for rendering pages and components in Vitest, and `renderDocument()` and `inlineScriptHashes()`, for a page's whole document and the inline scripts in it |
 | `netjes/vitals` | `useReportWebVitals` and `<WebVitals />` |

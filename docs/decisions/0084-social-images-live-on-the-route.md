@@ -1,6 +1,6 @@
 # 0084 – Social images live on the route
 
-Status: proposed; extends [ADR 0072](0072-metadata-files-are-served-and-linked-by-the-server.md)
+Status: accepted; extends [ADR 0072](0072-metadata-files-are-served-and-linked-by-the-server.md)
 
 ## Context
 
@@ -13,8 +13,15 @@ An app can share one image site-wide or use a different image for a section such
 - The server sends one `fileMetadata` entry per contributing folder on document and navigation payloads. Files replace their folder layout's image lists per kind, including in folders without a layout. Deeper metadata can replace them, and explicit metadata from the page or its loader wins.
 - Static export requests the images for the concrete exported routes and writes them at those URLs. It neither publishes the backing paths and alt files nor accepts a failed image response. Before writing, it rejects any included endpoint at a URL the live server serves as a social image, even for a page the export leaves out.
 
+## Generated images
+
+- An app may put `opengraph-image.tsx` or `twitter-image.tsx` (or `.jsx`) in an app page folder or its ancestor. The URL is a PNG next to the page. Its route values and optional `MapMetadataImageLoader` props reach the generator, not the page loader's props. Its size, type and alt text merge like static files.
+- The Vite plugin checks the optional Satori and resvg-wasm peers at development startup and SSR build. The built sidecar imports only listed modules, describes them independently of rendering, and includes the rasterizer and Geist font only for apps with generators. No renderer enters the client build. Satori and resvg-wasm use MPL-2.0. Geist uses the SIL Open Font License.
+- The generated endpoint honors authorization and uses bounded rendering. Opt-in output caching stores only public results without cookie or credentials and supports loader-added tags. The renderer draws with inline raster images and app-supplied font bytes, without fetching resources.
+
 ## Alternatives considered
 
+- **Draw cards in C#.** That would reuse the image processor but would need another layout engine and would not accept a generator written in JSX.
 - **One global image in the document head.** Simple, but it cannot describe a section or change after a navigation.
 - **Serve the app directory as static files.** It would publish source paths and make it too easy to expose unrelated files.
 - **Require explicit metadata for every page.** It still works for a unique image per post, but makes a shared section image repetitive.
