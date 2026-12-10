@@ -1093,6 +1093,51 @@ describe('vite build with page packages', () => {
   });
 });
 
+describe('social image metadata', () => {
+  it('renders the nearest files, then lets the page and loader override their own image lists', async () => {
+    const { createServerRenderer } = await import('../src/server-render.tsx');
+    const renderer = createServerRenderer({
+      '/app/layout.tsx': async () => ({
+        default: ({ children }: { children: unknown }) => children,
+        metadata: { openGraph: { images: '/layout.png' } },
+      }),
+      '/app/blog/page.tsx': async () => ({ default: () => 'Blog' }),
+      '/app/blog/override/page.tsx': async () => ({
+        default: () => 'Post',
+        metadata: { openGraph: { images: '/override.jpg' } },
+      }),
+    });
+    const data = {
+      kind: 'page', route: '/blog', page: 'app/blog/page.tsx', url: '/docs/blog',
+      props: {}, params: {}, status: 200, version: 'v1', basePath: '/docs',
+      segments: [{ id: 'app', layout: 'app/layout.tsx' }],
+      document: { lang: 'en', siteUrl: 'https://example.test', assets: { stylesheets: [], scripts: [], modulePreloads: [] } },
+      fileMetadata: [
+        { segment: 'app', openGraph: { url: '/docs/opengraph-image.png', type: 'image/png' } },
+        { segment: 'app/blog', openGraph: { url: '/docs/blog/opengraph-image.jpg', type: 'image/jpeg', width: 1200, height: 630, alt: 'A landscape' },
+          twitter: { url: '/docs/blog/twitter-image.jpg', type: 'image/jpeg' } },
+      ],
+    };
+
+    const inherited = await renderer.render(JSON.stringify(data));
+    expect(inherited).toContain('<meta property="og:image" content="https://example.test/docs/blog/opengraph-image.jpg"/>');
+    expect(inherited).toContain('<meta property="og:image:type" content="image/jpeg"/>');
+    expect(inherited).toContain('<meta property="og:image:width" content="1200"/>');
+    expect(inherited).toContain('<meta property="og:image:height" content="630"/>');
+    expect(inherited).toContain('<meta property="og:image:alt" content="A landscape"/>');
+    expect(inherited).toContain('<meta name="twitter:image" content="https://example.test/docs/blog/twitter-image.jpg"/>');
+
+    const overridden = await renderer.render(JSON.stringify({
+      ...data, page: 'app/blog/override/page.tsx',
+      metadata: { twitter: { images: [{ url: '/loader.jpg' }] } },
+    }));
+    expect(overridden).toContain('<meta property="og:image" content="https://example.test/docs/override.jpg"/>');
+    expect(overridden).toContain('<meta name="twitter:image" content="https://example.test/docs/loader.jpg"/>');
+    expect(overridden).not.toContain('<meta property="og:image:type"');
+    expect(overridden).not.toContain('<meta property="og:image:alt"');
+  });
+});
+
 describe('vite build with metadata files', () => {
   /** Builds an app with a page and these files (path to contents), runs `inspect` on its root, and removes it again. */
   async function buildWithFiles(
@@ -1133,6 +1178,59 @@ describe('vite build with metadata files', () => {
       await rm(root, { recursive: true, force: true });
     }
   }
+
+  it('copies social images from route folders into the client build', async () => {
+    await buildWithFiles(
+      {
+        'app/opengraph-image.png': 'root image',
+        'app/blog/page.tsx': 'export default function Blog() { return null; }\n',
+        'app/blog/twitter-image.jpg': 'blog image',
+      },
+      async (root) => {
+        const client = path.join(root, 'dist/client');
+        expect(await readFile(path.join(client, 'opengraph-image.png'), 'utf8')).toBe('root image');
+        expect(await readFile(path.join(client, 'blog/twitter-image.jpg'), 'utf8')).toBe('blog image');
+      },
+    );
+  });
+
+  it('keeps social alt text in the build inventory and ignores private and slot files', async () => {
+    await buildWithFiles({
+      'app/blog/twitter-image.gif': 'image',
+      'app/blog/twitter-image.alt.txt': 'A landscape',
+      'app/_draft/opengraph-image.png': 'private',
+      'app/blog/@panel/opengraph-image.png': 'slot',
+    }, async (root) => {
+      const inventory = JSON.parse(await readFile(path.join(root, 'dist/client/.vite/metadata-files.json'), 'utf8'));
+      expect(inventory).toEqual({ files: ['blog/twitter-image.alt.txt', 'blog/twitter-image.gif'] });
+    });
+  });
+
+  it('rejects a public file at the grouped image URL as well as its build path', async () => {
+    const folderHash = createHash('sha256').update('(site)/blog').digest('hex').slice(0, 12);
+    await expect(buildWithFiles({
+      'app/(site)/blog/page.tsx': 'export default function Blog() { return null; }',
+      'app/(site)/blog/opengraph-image.png': 'image',
+      [`public/blog/opengraph-image-${folderHash}.png`]: 'public image',
+    })).rejects.toThrow(/both served at/);
+  });
+
+  it('rejects an oversized Open Graph image', async () => {
+    await expect(buildWithFiles({ 'app/opengraph-image.png': 'x'.repeat(8 * 1024 * 1024 + 1) }))
+      .rejects.toThrow(/opengraph-image.*8 MB/);
+  });
+
+  it('rejects an oversized Twitter image', async () => {
+    await expect(buildWithFiles({ 'app/blog/twitter-image.jpg': 'x'.repeat(5 * 1024 * 1024 + 1) }))
+      .rejects.toThrow(/twitter-image.*5 MB/);
+  });
+
+  it('rejects a social image that would overwrite a public file', async () => {
+    await expect(buildWithFiles({
+      'app/blog/opengraph-image.png': 'image',
+      'public/blog/opengraph-image.png': 'public image',
+    })).rejects.toThrow(/both served at/);
+  });
 
   it('copies the metadata files at the root of app/ into the client build, and lists them', async () => {
     await buildWithFiles(

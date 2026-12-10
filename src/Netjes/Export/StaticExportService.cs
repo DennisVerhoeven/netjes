@@ -143,14 +143,24 @@ internal sealed class StaticExportService(
         var (pages, endpointFiles, problems, warnings) = await PlanAsync(client.BaseAddress);
         // Requested under the base path, so app.UsePathBase sees it and every URL the app writes carries it, as served.
         var mount = BuildBasePath(problems);
+        var social = services.GetRequiredService<MetadataFiles>().SocialImages;
+        var routesByPattern = services.GetRequiredService<IRouteTableProvider>().Current;
+        var images = pages.SelectMany(page => routesByPattern.Find(page.Pattern) is { } route
+                ? social.ForExport(route, page)
+                : [])
+            .Distinct().ToArray();
         List<OutputFile> files =
         [
             new("/" + Marker, "the export's marker"),
             new("/404.html", "the not-found page"),
             .. pages.Select(page => new OutputFile(page.Path.TrimEnd('/') + "/index.html", $"{page.Path} ({page.Pattern})")),
             .. endpointFiles.Select(file => new OutputFile(file.Url, $"{file.Url} ({file.Route})")),
+            .. images.Select(image => new OutputFile(image.Url, $"social image {image.Url}")),
         ];
-        problems.AddRange(ClientBuildProblems(endpointFiles));
+        problems.AddRange(ClientBuildProblems(
+            endpointFiles.Select(file => (file.Url, Name: $"the endpoint {file.Route}", IsEndpoint: true))
+                .Concat(images.Select(image => (image.Url, Name: $"the social image {image.Url}", IsEndpoint: false))).ToArray(),
+            social));
         problems.AddRange(CollisionProblems(files));
         problems.AddRange(DeviceNameProblems(files));
         problems.AddRange(OutputProblems(output));
@@ -197,7 +207,7 @@ internal sealed class StaticExportService(
 
         Directory.CreateDirectory(output);
         await File.WriteAllTextAsync(Path.Combine(output, Marker), "Written by netjes export; the next export replaces this directory.\n", cancellationToken);
-        CopyClientBuild(output);
+        CopyClientBuild(output, social);
         var failures = 0;
         foreach (var page in pages)
         {
@@ -236,12 +246,25 @@ internal sealed class StaticExportService(
             await File.WriteAllBytesAsync(path, bytes, cancellationToken);
         }
 
+        foreach (var image in images)
+        {
+            if (await FetchAsync(client, mount + image.Url, cancellationToken, image.Type) is not { } bytes)
+            {
+                failures++;
+                continue;
+            }
+
+            var path = FileFor(output, image.Url, index: null);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+        }
+
         if (failures > 0)
         {
             return 1;
         }
 
-        logger.LogInformation("Exported {Count} pages and {Files} files to {Output}", pages.Count, endpointFiles.Count, output);
+        logger.LogInformation("Exported {Count} pages and {Files} files to {Output}", pages.Count, endpointFiles.Count + images.Length, output);
         return 0;
     }
 
@@ -550,7 +573,7 @@ internal sealed class StaticExportService(
     /// file that differs only in case is one on Windows and macOS. The server leaves out a file whose name starts with a
     /// dot, but the copy and the endpoint's file would still be one file in the output.
     /// </summary>
-    private IEnumerable<string> ClientBuildProblems(List<PlannedFile> files)
+    private IEnumerable<string> ClientBuildProblems(IReadOnlyList<(string Url, string Name, bool IsEndpoint)> files, SocialImageFiles social)
     {
         if (files.Count == 0 || !Directory.Exists(context.ClientDist))
         {
@@ -559,7 +582,7 @@ internal sealed class StaticExportService(
 
         var copied = Directory.EnumerateFiles(context.ClientDist, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(context.ClientDist, file).Replace(Path.DirectorySeparatorChar, '/'))
-            .Where(relative => relative.Split('/')[0] != ".vite")
+            .Where(relative => relative.Split('/')[0] != ".vite" && !social.IsBuildSource(relative))
             .ToLookup(relative => PortableKey(string.Join('/', relative.Split('/').Select(Uri.EscapeDataString))));
         var dist = Path.GetRelativePath(context.Root, context.ClientDist).Replace(Path.DirectorySeparatorChar, '/');
         var publicDirectory = Path.GetRelativePath(context.Root, context.PublicDirectory).Replace(Path.DirectorySeparatorChar, '/');
@@ -570,9 +593,9 @@ internal sealed class StaticExportService(
             {
                 var why = match != path
                     ? " on Windows and macOS, where paths that differ only in case, Unicode normalization or trailing dots and spaces are one file"
-                    : Path.GetFileName(match).StartsWith('.') ? "" : ", and the server serves the file";
-                yield return $"{dist}/{match} (copied from {publicDirectory}/ by the build, or written by a Vite plugin) and the endpoint {file.Route} both make {file.Url}{why}: " +
-                    "remove one, or exclude the endpoint with .ExcludeFromExport().";
+                    : !file.IsEndpoint || Path.GetFileName(match).StartsWith('.') ? "" : ", and the server serves the file";
+                yield return $"{dist}/{match} (copied from {publicDirectory}/ by the build, or written by a Vite plugin) and {file.Name} both make {file.Url}{why}: " +
+                    (file.IsEndpoint ? "remove one, or exclude the endpoint with .ExcludeFromExport()." : "rename or remove the conflicting file.");
             }
         }
     }
@@ -766,13 +789,20 @@ internal sealed class StaticExportService(
     }
 
     /// <summary>An endpoint's answer to a <c>GET</c>, as it sent it, or null when that is no 200 (logged).</summary>
-    private async Task<byte[]?> FetchAsync(HttpClient client, string url, CancellationToken cancellationToken)
+    private async Task<byte[]?> FetchAsync(HttpClient client, string url, CancellationToken cancellationToken, string? expectedType = null)
     {
         using var response = await client.GetAsync(url, cancellationToken);
         var status = (int)response.StatusCode;
         if (status != StatusCodes.Status200OK)
         {
             logger.LogError("Cannot export {Url}: the app answered {Status} instead of {Expected}", url, status, StatusCodes.Status200OK);
+            return null;
+        }
+
+        if (expectedType is not null && response.Content.Headers.ContentType?.MediaType != expectedType)
+        {
+            logger.LogError("Cannot export {Url}: the app answered with {Type} instead of {Expected}",
+                url, response.Content.Headers.ContentType?.MediaType, expectedType);
             return null;
         }
 
@@ -836,7 +866,7 @@ internal sealed class StaticExportService(
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
-    private void CopyClientBuild(string output)
+    private void CopyClientBuild(string output, SocialImageFiles social)
     {
         if (!Directory.Exists(context.ClientDist))
         {
@@ -846,7 +876,7 @@ internal sealed class StaticExportService(
         foreach (var file in Directory.EnumerateFiles(context.ClientDist, "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(context.ClientDist, file);
-            if (relative.Split(Path.DirectorySeparatorChar)[0] == ".vite")
+            if (relative.Split(Path.DirectorySeparatorChar)[0] == ".vite" || social.IsBuildSource(relative))
             {
                 continue;
             }

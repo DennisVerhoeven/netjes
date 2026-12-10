@@ -5,7 +5,7 @@ namespace Netjes.Rendering;
 
 /// <summary>
 /// The <c>sizes</c> of an icon link, read from the image's own header: a PNG's IHDR, an ICO's directory (where 0 means
-/// 256), a JPEG's start of frame, and <c>any</c> for an SVG. A file that is truncated or not what its extension says
+/// 256), a JPEG's start of frame, a GIF's logical screen, and <c>any</c> for an SVG. A file that is truncated or not what its extension says
 /// gets none, and nothing here throws.
 /// </summary>
 internal static class ImageHeader
@@ -13,10 +13,11 @@ internal static class ImageHeader
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <param name="bytes">The file, or at least its start (a JPEG's frame can come after its metadata).</param>
-    /// <param name="extension">The file's extension with its dot, in lower case: <c>.png</c>, <c>.ico</c>, <c>.jpg</c>, <c>.jpeg</c> or <c>.svg</c>.</param>
+    /// <param name="extension">The file's extension with its dot, in lower case: <c>.png</c>, <c>.ico</c>, <c>.jpg</c>, <c>.jpeg</c>, <c>.gif</c> or <c>.svg</c>.</param>
     public static string? SizesOf(ReadOnlySpan<byte> bytes, string extension) => extension switch
     {
         ".png" => Png(bytes),
+        ".gif" => Gif(bytes),
         ".ico" => Ico(bytes),
         ".jpg" or ".jpeg" => Jpeg(bytes),
         ".svg" => "any",
@@ -35,6 +36,11 @@ internal static class ImageHeader
 
         return Size(BinaryPrimitives.ReadInt32BigEndian(bytes[16..]), BinaryPrimitives.ReadInt32BigEndian(bytes[20..]));
     }
+
+    private static string? Gif(ReadOnlySpan<byte> bytes) =>
+        bytes.Length >= 13 && (bytes[..6].SequenceEqual("GIF87a"u8) || bytes[..6].SequenceEqual("GIF89a"u8))
+            ? Size(BinaryPrimitives.ReadUInt16LittleEndian(bytes[6..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[8..]))
+            : null;
 
     private static string? Ico(ReadOnlySpan<byte> bytes)
     {

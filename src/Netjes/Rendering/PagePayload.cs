@@ -22,6 +22,8 @@ internal sealed record PagePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<QueryPayload>? Queries,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActionStatePayload? ActionState,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PageMetadata? Metadata,
+    // A folder's social images, ordered independently of the layout chain (a folder need not have a layout).
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FileMetadataPayload>? FileMetadata,
     // The page loader's PageMetadata.Lang: the document's lang, before the layouts' (SegmentPayload.Lang) and the root's.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Lang,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<InterceptPayload>? Intercepts,

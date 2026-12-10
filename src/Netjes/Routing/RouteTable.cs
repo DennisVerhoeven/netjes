@@ -190,6 +190,9 @@ internal sealed record PageRoute(
     /// <summary>Layout modules wrapping the page, outermost first.</summary>
     public IReadOnlyList<string> Layouts { get; } = [.. Segments.Where(s => s.Layout is not null).Select(s => s.Layout!)];
 
+    /// <summary>The page's folder in the merged tree, relative to the app directory, even for mounted pages.</summary>
+    internal string Folder { get; init; } = "";
+
     /// <summary>Where <see cref="File"/> comes from: <c>app</c>, or the npm name of a page package.</summary>
     public string Source { get; init; } = PageSource.AppName;
 
@@ -902,7 +905,7 @@ internal sealed partial class RouteTable
             Template: "/" + string.Join('/', templateSegments),
             File: file,
             Segments: routeSegments,
-            Parameters: parameters);
+            Parameters: parameters) { Folder = string.Join('/', segments) };
     }
 
     private static string RequireParameter(

@@ -82,6 +82,77 @@ async function metadataFiles(dir) {
   return found.filter((name) => name !== null).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** Social images and their optional alt text, relative to the app directory. */
+const SOCIAL_FILE = /^(?:opengraph-image|twitter-image)\.(?:png|jpg|jpeg|gif|alt\.txt)$/;
+
+/** @param {string} root @returns {Promise<string[]>} */
+async function socialFiles(root) {
+  /** @param {string} folder @returns {Promise<string[]>} */
+  async function visit(folder) {
+    const entries = await readdir(path.join(root, folder), { withFileTypes: true }).catch(() => []);
+    const files = await Promise.all(entries.map(async (entry) => {
+      const name = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (/^[_@.]|[:\\]/.test(entry.name) || entry.name === 'node_modules') return [];
+        return visit(name);
+      }
+      if (!SOCIAL_FILE.test(entry.name)) return [];
+      if (entry.isFile()) return [name];
+      if (entry.isSymbolicLink() && (await stat(path.join(root, name)).catch(() => null))?.isFile()) return [name];
+      return [];
+    }));
+    return files.flat();
+  }
+  return (await visit('')).sort();
+}
+
+/** A path spelling that could name the same file on Windows or macOS. @param {string} part */
+const portablePart = (part) => part.normalize('NFC').replace(/[ .]+$/, '').toLowerCase();
+
+/** @param {string} publicDir @param {string[]} sources */
+async function socialCollision(publicDir, sources) {
+  if (sources.length === 0) return null;
+  const entries = await readdir(publicDir, { recursive: true, withFileTypes: true }).catch(() => []);
+  /** @type {Map<string, string[]>} */
+  const byName = new Map();
+  /** @type {Map<string, string>} */
+  const byPath = new Map();
+  for (const entry of entries) {
+    const file = normalizePath(path.relative(publicDir, path.join(entry.parentPath, entry.name)));
+    const parts = file.split('/').map(portablePart);
+    const name = parts.at(-1) ?? '';
+    const matching = byName.get(name) ?? [];
+    matching.push(file);
+    byName.set(name, matching);
+    byPath.set(parts.join('/'), file);
+  }
+  for (const source of sources) {
+    const raw = byPath.get(source.split('/').map(portablePart).join('/'));
+    if (raw) return { source, publicFile: raw };
+    if (source.endsWith('.alt.txt')) continue;
+
+    const folders = source.split('/').slice(0, -1);
+    const pattern = folders.filter((part) => !(part.length > 2 && part.startsWith('(') && part.endsWith(')')));
+    const { name, ext } = path.posix.parse(source);
+    // The same folder key and suffix used by the server's social image routes.
+    const suffix = pattern.length !== folders.length || pattern.some((part) => part.startsWith('['))
+      ? '-' + createHash('sha256').update(folders.join('/')).digest('hex').slice(0, 12)
+      : '';
+    for (const candidate of byName.get(name + suffix + ext) ?? []) {
+      const parts = candidate.split('/').slice(0, -1).map(portablePart);
+      const last = pattern.at(-1);
+      const optional = last?.startsWith('[[...');
+      const catchAll = optional || last?.startsWith('[...');
+      if (catchAll ? parts.length < pattern.length - Number(optional) : parts.length !== pattern.length) continue;
+      const fixed = catchAll ? pattern.slice(0, -1) : pattern;
+      if (fixed.every((part, i) => part.startsWith('[') || portablePart(part) === parts[i])) {
+        return { source, publicFile: candidate };
+      }
+    }
+  }
+  return null;
+}
+
 /** The URL the .NET dev asset resolver points browsers at. */
 const DEV_CLIENT_ENTRY_URL = '/@netjes/client-entry';
 
@@ -467,8 +538,24 @@ export default function netjes(options = {}) {
       if (handler) {
         this.error(`'${handler}': route handlers are C# in Netjes. Map a minimal API endpoint instead (app.MapGet, app.MapPost, ...).`);
       }
+      if (isSsrBuild) return;
+      const social = await socialFiles(path.join(rootDir, appDir));
+      for (const name of social) {
+        if (name.endsWith('.alt.txt')) continue;
+        const limit = path.basename(name).startsWith('opengraph-image.') ? 8 : 5;
+        if ((await stat(path.join(rootDir, appDir, name))).size > limit * 1024 * 1024) {
+          this.error(`netjes: ${name} exceeds the ${limit} MB limit for social images.`);
+        }
+      }
       // The client build copies public/ and the metadata files into one folder: the same name in both would be one file.
-      if (isSsrBuild || !publicDir) return;
+      if (!publicDir) return;
+      const collision = await socialCollision(publicDir, social);
+      if (collision) {
+        const publicFile = normalizePath(path.relative(rootDir, path.join(publicDir, collision.publicFile)));
+        this.error(
+          `netjes: ${publicFile} and ${appDir}/${collision.source} are both served at /${collision.publicFile}. Keep one.`,
+        );
+      }
       for (const name of await metadataFiles(path.join(rootDir, appDir))) {
         if (!existsSync(path.join(publicDir, name))) continue;
         const where = (/** @type {string} */ dir) => normalizePath(path.relative(rootDir, path.join(dir, name)));
@@ -551,9 +638,12 @@ export default function netjes(options = {}) {
       }
       // The metadata files at the root of the app directory, served at the site root from the client build, and the
       // list of them the .NET app links: not every file in dist/client, which also holds what Vite copied from public/.
-      const metadata = await metadataFiles(path.join(rootDir, appDir));
+      const metadata = [...await metadataFiles(path.join(rootDir, appDir)), ...await socialFiles(path.join(rootDir, appDir))];
       if (metadata.length > 0) {
-        await Promise.all(metadata.map((name) => copyFile(path.join(rootDir, appDir, name), path.join(outDir, name))));
+        await Promise.all(metadata.map(async (name) => {
+          await mkdir(path.dirname(path.join(outDir, name)), { recursive: true });
+          await copyFile(path.join(rootDir, appDir, name), path.join(outDir, name));
+        }));
         await mkdir(path.join(outDir, '.vite'), { recursive: true });
         await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify({ files: metadata }, null, 2)}\n`);
       }
