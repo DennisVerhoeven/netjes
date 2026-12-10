@@ -222,6 +222,39 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
             : null;
     }
 
+    /// <summary>Whether a not-found redirect would send this unprefixed page to the default locale and straight back.</summary>
+    public async Task<bool> RedirectsBackToUnprefixedPathAsync(HttpContext http, string target)
+    {
+        if (http.Features.Get<UnprefixedLocaleFeature>() is null)
+        {
+            return false;
+        }
+
+        PathString path;
+        try
+        {
+            path = PathString.FromUriComponent(target);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        var pathBase = http.Request.PathBase;
+        if ((pathBase.HasValue && !path.StartsWithSegments(pathBase, out path)) || !path.HasValue)
+        {
+            return false;
+        }
+
+        var first = FirstSegment(path.Value!);
+        var rest = path.Value![(1 + first.Length)..];
+        return string.Equals(Locale(first), _default, StringComparison.Ordinal)
+            && string.Equals(rest.Length == 0 ? "/" : rest, http.Request.Path.Value, StringComparison.Ordinal)
+            && await RouteAsync(http, path.Value!) is { Failed: false, Endpoint: { } page }
+            && IsLocalizedPage(page)
+            && await WithoutTheDefaultLocaleAsync(http, page, rest) is not null;
+    }
+
     /// <summary>Whether a query-free GET reaches this page, including locale routing for a bare path.</summary>
     public async Task<bool> CanUsePagePathAsync(HttpContext http, string path, string pattern, bool bare = false)
     {

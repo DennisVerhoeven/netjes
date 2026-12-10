@@ -14,23 +14,39 @@ namespace Netjes.Rendering;
 internal sealed class PageErrorMiddleware(
     RequestDelegate next, NetjesContext context, ILogger<PageErrorMiddleware> logger, NotFoundHandlers notFoundHandlers)
 {
+    // ApplicationBuilder's terminal delegate sets this marker. An identical empty 404 from middleware that
+    // stopped the pipeline (for example authorization masking a denial) is not evidence of fallthrough.
+    private const string RequestUnhandled = "__RequestUnhandled";
+
     public async Task InvokeAsync(HttpContext http, PageRenderer renderer)
     {
-        if (notFoundHandlers.AppliesTo(http))
+        var previous = http.Features.Get<NotFoundHandlers.Pass>();
+        var pass = notFoundHandlers.BeginPass(http);
+        http.Features.Set(pass);
+        try
         {
-            http.Features.Set(notFoundHandlers);
+            await InvokePassAsync(http, renderer, pass);
         }
+        finally
+        {
+            http.Features.Set(previous);
+        }
+    }
 
+    private async Task InvokePassAsync(HttpContext http, PageRenderer renderer, NotFoundHandlers.Pass? pass)
+    {
         var endpoint = http.GetEndpoint();
         if (endpoint?.Metadata.GetMetadata<PageEndpointMetadata>() is null)
         {
+            var canFallThrough = pass is not null && endpoint is null && !http.Items.ContainsKey(RequestUnhandled);
             await next(http);
             // The page fallback leaves file-shaped URLs alone. Give a genuinely unmatched URL a chance to move too,
             // without treating the 404 of an app endpoint or the answer of static file middleware as a missing page.
-            if (endpoint is null && http.GetEndpoint() is null && http.Response.StatusCode == StatusCodes.Status404NotFound
-                && IsEmptyErrorResponse(http.Response))
+            if (canFallThrough && http.GetEndpoint() is null && http.Response.StatusCode == StatusCodes.Status404NotFound
+                && IsEmptyErrorResponse(http.Response) && http.Items.TryGetValue(RequestUnhandled, out var unhandled) && unhandled is true
+                && await NotFoundHandlers.TryHandleRequestAsync(http))
             {
-                await NotFoundHandlers.TryHandleRequestAsync(http);
+                http.Items.Remove(RequestUnhandled);
             }
 
             return;
@@ -52,7 +68,7 @@ internal sealed class PageErrorMiddleware(
                 await next(http);
             }
 
-            if (IsEmptyErrorResponse(http.Response) && !NotFoundHandlers.HasAnswered(http))
+            if (IsEmptyErrorResponse(http.Response) && pass?.HasAnswered != true)
             {
                 var status = http.Response.StatusCode;
                 if (IsActionCall(http))

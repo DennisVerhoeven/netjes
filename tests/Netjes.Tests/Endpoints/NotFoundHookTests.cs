@@ -15,7 +15,7 @@ using Netjes.Rendering;
 
 namespace Netjes.Tests.Endpoints;
 
-public class NotFoundHookTests
+public partial class NotFoundHookTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -66,26 +66,40 @@ public class NotFoundHookTests
         Assert.Empty(((FakeSsrRenderer)app.Services.GetRequiredService<ISsrRenderer>()).Payloads);
     }
 
-    [Theory]
-    [InlineData("/old")]
-    [InlineData("/OLD/")]
-    [InlineData("/o%6cd#same")]
-    [InlineData("/section/../old")]
-    [InlineData("http://localhost:80/base/old")]
-    public async Task RedirectToTheSameAddress_IsTreatedAsAPass(string target)
+    public class MissingAddressLoopTests
     {
-        await using var app = new HookApp(
-            pipeline: a =>
-            {
-                a.UsePathBase("/base");
-                a.MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect(target)));
-            });
-        using var client = CreateClient(app);
+        [Theory]
+        [InlineData("/old")]
+        [InlineData("/old#same")]
+        [InlineData("/o%6cd#same")]
+        [InlineData("/section/../old")]
+        [InlineData("http://localhost:80/base/old")]
+        public async Task RedirectToTheSameAddress_IsTreatedAsAPass(string target)
+        {
+            var calls = new List<int>();
+            await using var app = new HookApp(
+                pipeline: a =>
+                {
+                    a.UsePathBase("/base");
+                    a.MapNotFoundHandler(_ =>
+                    {
+                        calls.Add(1);
+                        return Answer(NotFoundResponse.Redirect(target));
+                    });
+                    a.MapNotFoundHandler(_ =>
+                    {
+                        calls.Add(2);
+                        return Answer(NotFoundResponse.Redirect("/new"));
+                    });
+                });
+            using var client = CreateClient(app);
 
-        using var response = await client.GetAsync("/base/old", Ct);
+            using var response = await client.GetAsync("/base/old", Ct);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Null(response.Headers.Location);
+            Assert.Equal([1, 2], calls);
+            Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+            Assert.Equal("/base/new", response.Headers.Location?.OriginalString);
+        }
     }
 
     [Fact]

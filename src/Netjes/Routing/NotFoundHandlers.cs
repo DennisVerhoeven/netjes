@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.OutputCaching;
@@ -13,7 +14,6 @@ namespace Netjes.Routing;
 internal sealed class NotFoundHandlers
 {
     private const string BuilderKey = "Netjes.NotFoundHandlers";
-    private static readonly object AnsweredKey = new();
     private readonly List<Func<HttpContext, ValueTask<NotFoundResponse?>>> _handlers = [];
 
     public static NotFoundHandlers For(IApplicationBuilder app)
@@ -30,11 +30,27 @@ internal sealed class NotFoundHandlers
 
     public void Add(Func<HttpContext, ValueTask<NotFoundResponse?>> handler) => _handlers.Add(handler);
 
-    public bool AppliesTo(HttpContext http) =>
+    public sealed class Pass(NotFoundHandlers handlers)
+    {
+        public NotFoundHandlers Handlers { get; } = handlers;
+        public bool HasAnswered { get; set; }
+    }
+
+    public Pass? BeginPass(HttpContext http) =>
         _handlers.Count > 0
         && (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
-        && !ReExecute.IsReExecution(http)
-        && !IsReservedPath(http.Request.Path);
+        && !IsReExecution(http)
+        && !IsReservedPath(http.Request.Path)
+            ? new Pass(this)
+            : null;
+
+    private static bool IsReExecution(HttpContext http) =>
+        ReExecute.IsReExecution(http)
+        || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
+        || http.Features.Get<IExceptionHandlerFeature>() is not null;
+
+    // Framework re-execution can start downstream of Netjes's middleware, so check again at dispatch.
+    private static Pass? CurrentPass(HttpContext http) => IsReExecution(http) ? null : http.Features.Get<Pass>();
 
     private static bool IsReservedPath(PathString path) =>
         path.StartsWithSegments("/_netjes", StringComparison.OrdinalIgnoreCase)
@@ -49,34 +65,93 @@ internal sealed class NotFoundHandlers
         }
     }
 
-    public static ValueTask<bool> TryHandleRequestAsync(HttpContext http) =>
-        http.Features.Get<NotFoundHandlers>()?.TryHandleAsync(http) ?? ValueTask.FromResult(false);
+    public static ValueTask<bool> TryHandleRequestAsync(HttpContext http) => CurrentPass(http) is { } pass
+        ? pass.Handlers.TryHandleAsync(http, pass)
+        : ValueTask.FromResult(false);
 
-    public static bool HasAnswered(HttpContext http) => http.Items.ContainsKey(AnsweredKey);
-
-    public static void AddLoaderFilter(EndpointBuilder builder)
+    private sealed class LoaderResult
     {
-        // Wrap the app's filters, including route group filters, so the hook only sees the final loader result.
-        builder.FilterFactories.Insert(0, static (_, next) => invocation =>
-            invocation.HttpContext.Features.Get<NotFoundHandlers>() is { } handlers
-                && invocation.HttpContext.GetEndpoint()?.Metadata.GetMetadata<PageRouteMetadata>() is { IsLoader: true }
-                ? handlers.FilterLoaderAsync(invocation, next)
-                : next(invocation));
+        public bool NotFound { get; set; }
     }
 
-    private async ValueTask<object?> FilterLoaderAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    private static readonly Func<EndpointFilterFactoryContext, EndpointFilterDelegate, EndpointFilterDelegate> ObserveResult =
+        static (_, next) => invocation => invocation.HttpContext.Features.Get<LoaderResult>() is { } loader
+            ? RecordLoaderResultAsync(invocation, next, loader)
+            : next(invocation);
+
+    public static RouteHandlerBuilder ObserveLoader(RouteHandlerBuilder builder)
+    {
+        builder.Add(endpoint =>
+        {
+            endpoint.FilterFactories.Insert(0, static (_, next) => invocation =>
+                CurrentPass(invocation.HttpContext) is not null
+                    ? FilterLoaderAsync(invocation, next)
+                    : next(invocation));
+            endpoint.FilterFactories.Add(ObserveResult);
+        });
+
+        return new RouteHandlerBuilder([new LoaderConventions(builder)]);
+    }
+
+    // Group conventions run before the loader's. For conventions added directly to it, keep the observer last so
+    // its next delegate is the loader itself, not an app filter that may return without calling the loader.
+    private sealed class LoaderConventions(RouteHandlerBuilder builder) : IEndpointConventionBuilder
+    {
+        public void Add(Action<EndpointBuilder> convention) => builder.Add(endpoint =>
+        {
+            var filters = endpoint.FilterFactories;
+            filters.Remove(ObserveResult);
+            convention(endpoint);
+            filters.Add(ObserveResult);
+        });
+
+        public void Finally(Action<EndpointBuilder> convention) => builder.Finally(convention);
+    }
+
+    private static async ValueTask<object?> RecordLoaderResultAsync(
+        EndpointFilterInvocationContext invocation, EndpointFilterDelegate next, LoaderResult loader)
     {
         var result = await next(invocation);
-        if ((result is ITypedPageResult typed ? typed.Inner : result) is PageResult { ResultKind: PageResult.Kind.NotFound }
-            && await TryHandleAsync(invocation.HttpContext))
-        {
-            return TypedResults.Empty;
-        }
-
+        loader.NotFound = IsNotFound(result);
         return result;
     }
 
-    private async ValueTask<bool> TryHandleAsync(HttpContext http)
+    private static bool IsNotFound(object? result) =>
+        (result is ITypedPageResult typed ? typed.Inner : result) is PageResult { ResultKind: PageResult.Kind.NotFound };
+
+    private static async ValueTask<object?> FilterLoaderAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var http = invocation.HttpContext;
+        var previous = http.Features.Get<LoaderResult>();
+        var loader = new LoaderResult();
+        http.Features.Set(loader);
+        try
+        {
+            var result = await next(invocation);
+            return loader.NotFound && IsNotFound(result) && await TryHandleRequestAsync(http) ? TypedResults.Empty : result;
+        }
+        finally
+        {
+            http.Features.Set(previous);
+        }
+    }
+
+    private async ValueTask<bool> TryHandleAsync(HttpContext http, Pass pass)
+    {
+        try
+        {
+            pass.HasAnswered = await TryAnswerAsync(http);
+        }
+        catch (OperationCanceledException ex) when (http.RequestAborted.IsCancellationRequested)
+        {
+            http.RequestServices.GetRequiredService<PageRenderer>().EndAborted(http, ex);
+            pass.HasAnswered = true;
+        }
+
+        return pass.HasAnswered;
+    }
+
+    private async ValueTask<bool> TryAnswerAsync(HttpContext http)
     {
         foreach (var handler in _handlers)
         {
@@ -85,8 +160,9 @@ internal sealed class NotFoundHandlers
                 continue;
             }
 
-            var location = answer.Location is null ? null : PageRenderer.UnderBasePath(http, answer.Location);
-            if (location is not null && !CanRedirect(http.Request, location))
+            string? location = null;
+            if (answer.Location is { } destination
+                && ((location = UnderBasePath(http.Request, destination)) is null || !await CanRedirectAsync(http, location)))
             {
                 continue;
             }
@@ -124,9 +200,12 @@ internal sealed class NotFoundHandlers
                 {
                     http.Response.Headers.Location = location;
                 }
+                else if (http.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+                {
+                    statusPages.Enabled = false;
+                }
             }
 
-            http.Items[AnsweredKey] = true;
             return true;
         }
 
@@ -152,10 +231,30 @@ internal sealed class NotFoundHandlers
             && uri.Host.Length > 0 && uri.UserInfo.Length == 0;
     }
 
-    private static bool CanRedirect(HttpRequest request, string location)
+    private static string? UnderBasePath(HttpRequest request, string location)
+    {
+        if (!request.PathBase.HasValue || !location.StartsWith('/'))
+        {
+            return location;
+        }
+
+        var end = location.IndexOfAny(['?', '#']);
+        try
+        {
+            var path = PathString.FromUriComponent(end < 0 ? location : location[..end]);
+            return path.StartsWithSegments(request.PathBase) ? location : SafeLocation.Escape(request.PathBase.Value!) + location;
+        }
+        catch (InvalidOperationException)
+        {
+            // ASP.NET Core rejects paths containing an escaped NUL.
+            return null;
+        }
+    }
+
+    private static async ValueTask<bool> CanRedirectAsync(HttpContext http, string location)
     {
         if (!IsRedirectLocation(location)
-            || !Uri.TryCreate(request.GetEncodedUrl(), UriKind.Absolute, out var source)
+            || !Uri.TryCreate(http.Request.GetEncodedUrl(), UriKind.Absolute, out var source)
             || !Uri.TryCreate(source, location, out var target))
         {
             return false;
@@ -168,12 +267,16 @@ internal sealed class NotFoundHandlers
             return false;
         }
 
-        // Fragments do not reach the server. Compare the resolved paths with the same case and trailing-slash
-        // tolerance as routing, but let a handler redirect to a different query on the same path.
-        return !sameOrigin
-            || !string.Equals(
-                Uri.UnescapeDataString(source.AbsolutePath).TrimEnd('/'),
-                Uri.UnescapeDataString(target.AbsolutePath).TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
-            || source.GetComponents(UriComponents.Query, UriFormat.UriEscaped) != target.GetComponents(UriComponents.Query, UriFormat.UriEscaped);
+        // Fragments do not reach the server. Compare resolved, escaped paths without folding case or turning an
+        // escaped separator into a path boundary. A different query can also have a different answer.
+        if (!sameOrigin
+            || source.GetComponents(UriComponents.Query, UriFormat.UriEscaped) != target.GetComponents(UriComponents.Query, UriFormat.UriEscaped))
+        {
+            return true;
+        }
+
+        return source.AbsolutePath != target.AbsolutePath
+            && !(http.RequestServices.GetService<LocalizationMarker>()?.Routing is { } locales
+                && await locales.RedirectsBackToUnprefixedPathAsync(http, target.AbsolutePath));
     }
 }
