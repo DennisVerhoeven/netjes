@@ -11,6 +11,144 @@ namespace Netjes.Tests.Endpoints;
 
 public partial class NotFoundHookTests
 {
+    public class FinallyFilterNotFoundTests
+    {
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task FinallyConvention_TheHookDoesNotRunForAMaskedDenial(bool inGroup, bool appendFilter)
+        {
+            var loads = 0;
+            var calls = 0;
+            var filterCalls = 0;
+            await using var app = new HookApp(
+                pipeline: a => a.MapNotFoundHandler(_ =>
+                {
+                    calls++;
+                    return Answer(NotFoundResponse.Redirect("/new"));
+                }),
+                map: a =>
+                {
+                    var group = a.MapGroup("");
+                    var loader = group.MapPageLoader("/private", () =>
+                    {
+                        loads++;
+                        return Page.Props();
+                    });
+                    IEndpointConventionBuilder filter = inGroup ? group : loader;
+                    filter.Finally(endpoint =>
+                    {
+                        if (appendFilter)
+                        {
+                            endpoint.FilterFactories.Add((_, _) => _ =>
+                            {
+                                filterCalls++;
+                                return ValueTask.FromResult<object?>(Page.NotFound());
+                            });
+                        }
+                        else
+                        {
+                            endpoint.RequestDelegate = http => Page.NotFound().ExecuteAsync(http);
+                        }
+                    });
+                },
+                files: ["app/private/page.tsx"]);
+            using var client = CreateClient(app);
+
+            using var response = await client.GetAsync("/private", Ct);
+
+            // ASP.NET Core builds the filter chain before Finally. A final convention can still replace the delegate.
+            Assert.Equal(appendFilter ? HttpStatusCode.OK : HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+            Assert.Equal(appendFilter ? 1 : 0, loads);
+            Assert.Equal(0, filterCalls);
+            Assert.Equal(0, calls);
+        }
+    }
+
+    public class EscapedNotFoundRedirectTests
+    {
+        [Theory]
+        [InlineData("/posts/A", "/posts/A", false)]
+        [InlineData("/posts/%2541", "/posts/new", false)]
+        [InlineData("/posts/A", "/posts/A", true)]
+        public async Task RedirectFromAnEscapedPercent_ComparesTheEscapedSlug(string target, string expected, bool absoluteForm)
+        {
+            await using var app = await TestApp.StartAsync(["app/posts/[slug]/page.tsx"],
+                map: a => a.MapPageLoader("/posts/[slug]", (string slug) => slug is "A" or "new" ? Page.Props() : Page.NotFound()),
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect(target)))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/posts/new"))),
+                kestrel: true);
+
+            var source = absoluteForm ? new Uri(app.Client.BaseAddress!, "/posts/%2541").AbsoluteUri : "/posts/%2541";
+            var response = await RawRequests.SendAsync(app, "GET", source);
+
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal(expected, response.Location);
+            Assert.Equal(StatusCodes.Status200OK, (await RawRequests.SendAsync(app, "GET", Assert.IsType<string>(response.Location))).Status);
+        }
+    }
+
+    public class CanonicalNotFoundRedirectTests
+    {
+        [Theory]
+        [InlineData("/Posts/old", true, TrailingSlash.Ignore, "/new")]
+        [InlineData("/posts/old/", true, TrailingSlash.Never, "/new")]
+        [InlineData("/Posts/old/", true, TrailingSlash.Never, "/new")]
+        [InlineData("/Posts/Old", true, TrailingSlash.Never, "/Posts/Old")]
+        [InlineData("/Posts/old", false, TrailingSlash.Ignore, "/Posts/old")]
+        [InlineData("/posts/old/", true, TrailingSlash.Ignore, "/posts/old/")]
+        [InlineData("/Posts/old?view=full", true, TrailingSlash.Never, "/Posts/old?view=full")]
+        public async Task RedirectThatCanonicalizesToTheSameAddress_IsTreatedAsAPass(
+            string target, bool redirectLiteralCase, TrailingSlash trailingSlash, string expected)
+        {
+            await using var app = await TestApp.StartAsync(["app/posts/[slug]/page.tsx"],
+                map: a => a.MapPageLoader("/posts/[slug]", (string slug) => slug == "Old" ? Page.Props() : Page.NotFound()),
+                configure: o =>
+                {
+                    o.RedirectLiteralCase = redirectLiteralCase;
+                    o.TrailingSlash = trailingSlash;
+                },
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect(target)))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                pathBase: "/base",
+                kestrel: true);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/base/posts/old");
+
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/base" + expected, response.Location);
+        }
+
+        [Fact]
+        public async Task RedirectThatCanonicalizesAfterDroppingTheDefaultLocale_IsTreatedAsAPass()
+        {
+            await using var app = await TestApp.StartAsync(["app/[lang]/posts/[slug]/page.tsx"],
+                map: a => a.MapPageLoader("/[lang]/posts/[slug]", () => Page.NotFound()),
+                services: s => s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.PrefixDefaultLocale = false;
+                }),
+                configure: o => o.TrailingSlash = TrailingSlash.Never,
+                configureApp: a => a.UseNetjesLocalization(),
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/en/Posts/old/")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                pathBase: "/base",
+                kestrel: true);
+
+            var response = await RawRequests.SendAsync(app, "GET", "/base/posts/old");
+
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal("/base/new", response.Location);
+        }
+    }
+
     public class MissingAddressRegressionTests
     {
         [Theory]

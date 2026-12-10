@@ -37,6 +37,39 @@ internal sealed class OtherSpellings(NetjesContext context)
         (context.Options.RedirectLiteralCase || context.Options.TrailingSlash == TrailingSlash.Never)
         && context.Command is not { Name: "export" };
 
+    /// <summary>Whether the destination uses an alternate spelling of the page that returned not-found.</summary>
+    public static bool RedirectsBack(HttpContext http, Uri source, string escapedPath)
+    {
+        if (http.GetEndpoint() is not RouteEndpoint endpoint
+            || endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is not { Pattern: not null }
+            || http.RequestServices.GetService<NetjesContext>() is not { } context || !AreRedirected(context))
+        {
+            return false;
+        }
+
+        var pathBase = http.Request.PathBase;
+        PathString path;
+        try
+        {
+            path = PathString.FromUriComponent(escapedPath);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        if (pathBase.HasValue && !path.StartsWithSegments(pathBase, StringComparison.Ordinal, out path))
+        {
+            return false;
+        }
+
+        var spellings = new OtherSpellings(context);
+        var segments = SegmentsOfTheVisitorsPath(http, endpoint);
+        return path.Value is { } belowBase && spellings.Changes(belowBase, segments)
+            && spellings.LocationFor(belowBase, pathBase.Value ?? "", escapedPath, segments) is { } canonical
+            && Uri.TryCreate(source, canonical, out var resolved) && resolved.AbsolutePath == source.AbsolutePath;
+    }
+
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
         if (http.GetEndpoint() is not RouteEndpoint endpoint
@@ -94,6 +127,11 @@ internal sealed class OtherSpellings(NetjesContext context)
             return null;
         }
 
+        return LocationFor(path, http.Request.PathBase.Value ?? "", target, segments);
+    }
+
+    private string? LocationFor(string path, string pathBase, string target, IReadOnlyList<RoutePatternPathSegment> segments)
+    {
         var queryStart = target.IndexOf('?');
         var sent = queryStart < 0 ? target : target[..queryStart];
         string decoded;
@@ -107,7 +145,6 @@ internal sealed class OtherSpellings(NetjesContext context)
             return null;
         }
 
-        var pathBase = http.Request.PathBase.Value ?? "";
         var location = new StringBuilder(target.Length + 8);
         int below;
         if (decoded.Length == pathBase.Length + path.Length && decoded.StartsWith(pathBase, StringComparison.Ordinal)
@@ -129,7 +166,7 @@ internal sealed class OtherSpellings(NetjesContext context)
         {
             // A base path the client sees but the target leaves out, from a proxy that strips it (X-Forwarded-Prefix).
             below = 0;
-            location.Append(http.Request.PathBase.ToUriComponent());
+            location.Append(new PathString(pathBase).ToUriComponent());
         }
         else
         {
@@ -170,7 +207,20 @@ internal sealed class OtherSpellings(NetjesContext context)
             }
 
             var end = SegmentEnd(path, position);
-            changes |= _literalCase && LiteralOf(segments[i]) is { } literal && !path.AsSpan(position + 1, end - position - 1).SequenceEqual(literal);
+            if (_literalCase && LiteralOf(segments[i]) is { } literal)
+            {
+                var part = path.AsSpan(position + 1, end - position - 1);
+                if (!part.SequenceEqual(literal))
+                {
+                    // The caller can be inspecting a destination that routing has not matched to this page.
+                    if (!part.Equals(literal, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    changes = true;
+                }
+            }
             position = end;
         }
 

@@ -223,7 +223,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     }
 
     /// <summary>Whether a not-found redirect would send this unprefixed page to the default locale and straight back.</summary>
-    public async Task<bool> RedirectsBackToUnprefixedPathAsync(HttpContext http, string target)
+    public async Task<bool> RedirectsBackToUnprefixedPathAsync(HttpContext http, Uri source, string target)
     {
         if (http.Features.Get<UnprefixedLocaleFeature>() is null)
         {
@@ -248,8 +248,10 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
 
         var first = FirstSegment(path.Value!);
         var rest = path.Value![(1 + first.Length)..];
+        var unprefixed = rest.Length == 0 ? "/" : rest;
         return string.Equals(Locale(first), _default, StringComparison.Ordinal)
-            && string.Equals(rest.Length == 0 ? "/" : rest, http.Request.Path.Value, StringComparison.Ordinal)
+            && (string.Equals(unprefixed, http.Request.Path.Value, StringComparison.Ordinal)
+                || OtherSpellings.RedirectsBack(http, source, SafeLocation.Escape(pathBase.Value + unprefixed)))
             && await RouteAsync(http, path.Value!) is { Failed: false, Endpoint: { } page }
             && IsLocalizedPage(page)
             && await WithoutTheDefaultLocaleAsync(http, page, rest) is not null;

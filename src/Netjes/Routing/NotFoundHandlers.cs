@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -254,7 +255,7 @@ internal sealed class NotFoundHandlers
     private static async ValueTask<bool> CanRedirectAsync(HttpContext http, string location)
     {
         if (!IsRedirectLocation(location)
-            || !Uri.TryCreate(http.Request.GetEncodedUrl(), UriKind.Absolute, out var source)
+            || !Uri.TryCreate(OriginalUrl(http), UriKind.Absolute, out var source)
             || !Uri.TryCreate(source, location, out var target))
         {
             return false;
@@ -276,7 +277,35 @@ internal sealed class NotFoundHandlers
         }
 
         return source.AbsolutePath != target.AbsolutePath
+            && !OtherSpellings.RedirectsBack(http, source, target.AbsolutePath)
             && !(http.RequestServices.GetService<LocalizationMarker>()?.Routing is { } locales
-                && await locales.RedirectsBackToUnprefixedPathAsync(http, target.AbsolutePath));
+                && await locales.RedirectsBackToUnprefixedPathAsync(http, source, target.AbsolutePath));
+    }
+
+    private static string OriginalUrl(HttpContext http)
+    {
+        var request = http.Request;
+        var target = http.Features.Get<IHttpRequestFeature>()?.RawTarget;
+        if (target is not ['/', ..])
+        {
+            if (!Uri.TryCreate(target, UriKind.Absolute, out var absolute) || absolute.Scheme is not ("http" or "https"))
+            {
+                return request.GetEncodedUrl();
+            }
+
+            target = absolute.PathAndQuery;
+        }
+
+        // Path is decoded once already. Re-encoding it with PathString can turn %2541 into %41, which Uri reads as A.
+        // Keep the original escaped path, adding a proxy's forwarded base path if the server never received it.
+        var origin = request.Scheme + "://" + request.Host.ToUriComponent();
+        var end = target.IndexOf('?');
+        if (request.PathBase.HasValue
+            && PathString.FromUriComponent(end < 0 ? target : target[..end]).Equals(request.Path, StringComparison.Ordinal))
+        {
+            return origin + SafeLocation.Escape(request.PathBase.Value!) + target;
+        }
+
+        return origin + target;
     }
 }
