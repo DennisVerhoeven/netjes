@@ -36,7 +36,7 @@ internal sealed class PageCacheStore(IOutputCacheStore inner, IHttpContextAccess
             return false;
         }
 
-        destination.Write(value);
+        await destination.WriteAsync(value, cancellationToken);
         return true;
     }
 

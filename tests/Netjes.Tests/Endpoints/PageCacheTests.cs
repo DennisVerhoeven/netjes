@@ -1,15 +1,51 @@
+using System.Buffers;
+using System.IO.Pipelines;
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection;
+using Netjes.Rendering;
 
 namespace Netjes.Tests.Endpoints;
 
 public class PageCacheTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public class BufferedStoreReads
+    {
+        [Fact]
+        public async Task TryGetAsync_WithByteArrayStore_FlushesHitBeforeReturning()
+        {
+            var value = "cached response"u8.ToArray();
+            IOutputCacheBufferStore store = new PageCacheStore(new ByteArrayStore(value), new HttpContextAccessor(), new CacheTagOverlap());
+            var pipe = new Pipe();
+            try
+            {
+                Assert.True(await store.TryGetAsync("entry", pipe.Writer, Ct));
+                Assert.True(pipe.Reader.TryRead(out var read), "A cache hit should be readable without another flush.");
+                Assert.Equal(value, read.Buffer.ToArray());
+                pipe.Reader.AdvanceTo(read.Buffer.End);
+            }
+            finally
+            {
+                await pipe.Reader.CompleteAsync();
+                await pipe.Writer.CompleteAsync();
+            }
+        }
+
+        private sealed class ByteArrayStore(byte[] value) : IOutputCacheStore
+        {
+            public ValueTask<byte[]?> GetAsync(string key, CancellationToken cancellationToken) => ValueTask.FromResult<byte[]?>(value);
+
+            public ValueTask EvictByTagAsync(string tag, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+            public ValueTask SetAsync(string key, byte[] value, string[]? tags, TimeSpan validFor, CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+        }
+    }
 
     [Fact]
     public async Task RevalidateTagAndPath_EvictCachedPagesFromAnyEndpoint()
