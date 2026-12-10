@@ -699,7 +699,10 @@ public abstract record ImageSourceResult
 {
     public sealed record Found(
         long Length, Func<string, CancellationToken, ValueTask<Stream?>> OpenReadAsync,
-        string Version, ImageCut? Cut = null, IReadOnlyList<string>? CacheTags = null) : ImageSourceResult;
+        string Version, ImageCut? Cut = null, IReadOnlyList<string>? CacheTags = null) : ImageSourceResult
+    {
+        public string? CachePartition { get; init; }
+    }
     public sealed record NotFound : ImageSourceResult;
     public sealed record Moved(string Url) : ImageSourceResult;
 }
@@ -709,7 +712,7 @@ public sealed record ImageCrop(double X, double Y, double Width, double Height);
 public sealed record ImageFocus(double X, double Y);
 ```
 
-Registers a public image source at a canonical, app-relative path prefix. The factory uses the request service scope. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use a distinct `cacheNamespace` for different stores that use the same output cache. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. The endpoint disposes the stream. Change `Version` when the bytes or framing change. Honor the supplied cancellation tokens during resolution, opening and reading. A `Moved` URL must stay with the same registration and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
+Registers a public image source at a canonical, app-relative path prefix. The factory uses the request service scope. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use distinct `cacheNamespace` values for separate registrations sharing an output cache. If one registration resolves distinct stores, set `CachePartition` to an ID from the resolved store that is stable across aliases and replicas. Leave it unset for a single store. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. Change `Version` when the bytes or framing change. Honor the supplied cancellation tokens during resolution, opening and reading. The endpoint disposes the stream, and disposal that runs past the deadline still holds a stream slot. A `Moved` URL must stay with the same registration and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
 
 ### IImageTransformer and its types
 

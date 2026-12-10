@@ -119,11 +119,11 @@ Output-cached pages store the shared props with the page, so they must not depen
 | `RemoteRequireHttps` | `bool` | `true` | Fetch remote images over https only. |
 | `RemotePorts` | `int[]` | none | Ports remote images may come from besides the scheme's default. |
 | `RemoteTimeout` | `TimeSpan` | 10 s | How long fetching a remote image may take, headers and body together; past it, 504. |
-| `SourceTimeout` | `TimeSpan` | 10 s | Separate deadlines for registered-source metadata and stream I/O, each including the wait for its slot. A source must honor cancellation. The optimizer answers 504 on timeout. |
+| `SourceTimeout` | `TimeSpan` | 10 s | Separate deadlines for registered-source metadata and stream I/O, each including the wait for its slot. Stream I/O includes disposal. A source must honor cancellation. The optimizer answers 504 on timeout. |
 | `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, including registered public sources and inputs to the transformer. |
 | `MaxConcurrency` | `int` | one per CPU | How many images are processed at once. This includes reads for local files. |
 | `MaxRemoteFetches` | `int` | `16` | How many remote images are fetched at once, in slots of their own, kept until the image is processed. |
-| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups and, separately, how many streams may run at once. The stream slot is kept until its image is processed. |
+| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups and, separately, how many streams may run at once. The stream slot is kept until its image is processed or any timed-out I/O has stopped. |
 | `MaxQueue` | `int` | `1000` | How many requests may wait for a slot in each pool. Beyond that limit, the optimizer answers 503 with `Retry-After`. |
 | `CacheDuration` | `TimeSpan` | 7 days | How long the output cache keeps an optimized image. Browsers may keep local files and remote images for the same time. Copies from registered public sources must revalidate. |
 | `AllowSvg` | `bool` | `false` | Let the public optimizer serve SVG files unprocessed and sandboxed. The private transformer always rejects SVG inputs. |
