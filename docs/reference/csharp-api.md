@@ -163,7 +163,7 @@ What the untyped `Page` methods return.
 
 - `WithStatus(statusCode)` renders with another status, such as 422 when a page action renders the form again with errors.
 - `WithMetadata(metadata)` sets the title, description, Open Graph and other head tags from C#, merged over the metadata the page and layout files export (layout title templates still apply), like `generateMetadata`. See [metadata](../guides/metadata.md).
-- `WithCacheTags(tags)` adds tags to a page or layout result's output-cache entry. Calls accumulate and compose with `WithMetadata`, `WithQuery` and `WithStatus`. It uses the same collector and limits as [`IPageCacheTags`](#ipagecachetags).
+- `WithCacheTags(tags)` adds tags to the output-cache entry for a props result, such as `Page.Props(...)` in a page or layout loader or `Page.Render(...)` in an endpoint. Calls accumulate and compose with `WithMetadata`, `WithQuery` and `WithStatus`. Redirect and other non-props results ignore these tags. To tag a cacheable redirect, inject [`IPageCacheTags`](#ipagecachetags) in the loader and call `Add` before returning the redirect. A client-navigation redirect can be cached as a 200 payload.
 - `WithQuery(queryKey, data)` seeds the page's TanStack Query cache: `useQuery` with that key renders `data` on the server and on the first render in the browser, without fetching. It is fetched again once stale (`staleTime`, one minute by default), and data the browser fetched more recently is kept. It throws for an empty key; chain it for several queries.
 
 ### PageResult&lt;TProps&gt;
@@ -528,7 +528,7 @@ public interface IPageCacheTags
 }
 ```
 
-A scoped service for loaders, endpoints and the app services they call. It adds render-time tags to the current response's output-cache entry alongside the tags from the endpoint's policy. Values loaded with `Page.Defer(sp => ...)` contribute to the same entry from their own scopes. `Add` does nothing without a response eligible for output caching or in the Development environment. Netjes skips invalid tags and tags beyond the limit with a warning. See [Tags from loaders](../guides/caching.md#tags-from-loaders).
+A scoped service registered by `AddNetjes()` for loaders, endpoints and the app services they call. It adds render-time tags to the current response's output-cache entry alongside the final tags from the cache policies. Values loaded with `Page.Defer(sp => ...)` contribute to the same entry from their own scopes. `Add` does nothing without output caching or when the request bypasses storage, as pages do in Development. Netjes skips invalid tags and render-time additions beyond the limit with a warning. See [Tags from loaders](../guides/caching.md#tags-from-loaders).
 
 ### IPageCache
 
@@ -540,7 +540,7 @@ public interface IPageCache
 }
 ```
 
-Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, a render that was already running at eviction cannot store a response with an evicted tag. Without output caching both do nothing. Inject it.
+Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, the default service skips a matching render's store write if eviction got there first, or waits for the write to finish before evicting. Without output caching both methods do nothing. Inject it.
 
 ### IDraftMode
 

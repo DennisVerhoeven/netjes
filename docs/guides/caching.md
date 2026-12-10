@@ -232,9 +232,11 @@ app.MapPageLoader("/blog/[slug]", async (string slug, PostStore posts) =>
 
 Changing one post can evict `post:42` without evicting every entry tagged `posts`. Build the tag from the record you found, not from a raw route or query value. An app service or a page package can take the scoped [`IPageCacheTags`](../reference/csharp-api.md#ipagecachetags) service and call `tags.Add(...)` as it reads data, so its callers don't have to repeat the tagging.
 
-Page and layout loaders, including values read in the separate scopes of `Page.Defer(sp => ...)`, can tag the same response. A client payload that reuses a layout has no data from that loader and gets none of its tags. An endpoint that isn't a page, such as a file endpoint using `.CacheOutput()`, can inject the same service.
+Page and layout loaders, including values read in the separate scopes of `Page.Defer(sp => ...)`, can tag the same response. A client payload that reuses a layout has no data from that loader and gets none of its tags. `WithCacheTags` applies only to props results. To tag a redirect that can be cached as a 200 client-navigation payload, call `IPageCacheTags.Add` in the loader before returning the redirect.
 
-Tags are case-sensitive. A render-time tag must be non-blank, have at most 256 characters and contain no control characters. The `netjes-` prefix is reserved in every casing. Netjes skips rejected tags with a warning and ignores duplicates. It adds tags until the entry has 64, counting the path tag and any tags the cache policy already set. Render-time tags do not enable caching, are ignored in the Development environment, and are not sent to browsers or proxies.
+An endpoint that isn't a page, such as a file endpoint using `.CacheOutput()`, can inject the same service. It can add tags in Development if it still uses the cache there. Pages and endpoints marked with `CachePage` bypass storage in Development and do not collect tags. The service is available without output caching too, but `Add` then does nothing.
+
+Tags are case-sensitive. A render-time tag must be non-blank, have at most 256 characters and contain no control characters. The `netjes-` prefix is reserved in every casing. Netjes skips rejected tags with a warning and ignores duplicates. It adds tags until the entry has 64, counting the path tag and all policy tags, including those added after the response runs. Policy tags are kept even when the policy has already reached the limit. Render-time tags do not enable caching and are not sent to browsers or proxies.
 
 ## Revalidating
 
@@ -264,7 +266,7 @@ app.MapPost("/webhooks/cms", async (CmsEvent change, IPageCache cache) =>
 }).RequireAuthorization("cms");
 ```
 
-Without output caching both do nothing. Evict after committing the change. If a render was already running when one of its tags was evicted, the visitor can finish receiving that response, but Netjes will not store it. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
+Without output caching both do nothing. Evict after committing the change. The default `IPageCache` checks a render's final tags before writing to the store. If an eviction of one of those tags overlapped the render, Netjes skips the write. Requests sharing that render can still receive its response. If the write has already started, eviction waits for it to finish before removing the entry. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
 
 ## Draft mode
 
