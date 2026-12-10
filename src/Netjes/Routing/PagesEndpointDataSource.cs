@@ -84,7 +84,7 @@ internal sealed class PagesEndpointDataSource(
 
         // Paths that look like files (have an extension) are left to the static file middleware.
         var fallback = new RouteEndpointBuilder(
-            http => Page.NotFound().ExecuteAsync(http), RoutePatternFactory.Parse("{**path:nonfile}"), order: int.MaxValue)
+            NotFoundHandlers.RenderFallbackAsync, RoutePatternFactory.Parse("{**path:nonfile}"), order: int.MaxValue)
         {
             DisplayName = "Page not found",
         };
@@ -104,7 +104,7 @@ internal sealed class PagesEndpointDataSource(
             }
 
             var notFound = new RouteEndpointBuilder(
-                http => Page.NotFound().ExecuteAsync(http),
+                NotFoundHandlers.RenderFallbackAsync,
                 RoutePatternFactory.Parse(mounted.Mount.Prefix.Template + "/{**not-found:nonfile}"),
                 order: int.MaxValue)
             {

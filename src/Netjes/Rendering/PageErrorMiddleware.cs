@@ -11,13 +11,28 @@ namespace Netjes.Rendering;
 /// Turns exceptions thrown while serving a page (in a loader, an action or during SSR) into the nearest <c>error.tsx</c>.
 /// If rendering the error page fails too, falls back to a plain HTML document.
 /// </summary>
-internal sealed class PageErrorMiddleware(RequestDelegate next, NetjesContext context, ILogger<PageErrorMiddleware> logger)
+internal sealed class PageErrorMiddleware(
+    RequestDelegate next, NetjesContext context, ILogger<PageErrorMiddleware> logger, NotFoundHandlers notFoundHandlers)
 {
     public async Task InvokeAsync(HttpContext http, PageRenderer renderer)
     {
-        if (http.GetEndpoint()?.Metadata.GetMetadata<PageEndpointMetadata>() is null)
+        if (notFoundHandlers.AppliesTo(http))
+        {
+            http.Features.Set(notFoundHandlers);
+        }
+
+        var endpoint = http.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<PageEndpointMetadata>() is null)
         {
             await next(http);
+            // The page fallback leaves file-shaped URLs alone. Give a genuinely unmatched URL a chance to move too,
+            // without treating the 404 of an app endpoint or the answer of static file middleware as a missing page.
+            if (endpoint is null && http.GetEndpoint() is null && http.Response.StatusCode == StatusCodes.Status404NotFound
+                && IsEmptyErrorResponse(http.Response))
+            {
+                await NotFoundHandlers.TryHandleRequestAsync(http);
+            }
+
             return;
         }
 
@@ -37,7 +52,7 @@ internal sealed class PageErrorMiddleware(RequestDelegate next, NetjesContext co
                 await next(http);
             }
 
-            if (IsEmptyErrorResponse(http.Response))
+            if (IsEmptyErrorResponse(http.Response) && !NotFoundHandlers.HasAnswered(http))
             {
                 var status = http.Response.StatusCode;
                 if (IsActionCall(http))

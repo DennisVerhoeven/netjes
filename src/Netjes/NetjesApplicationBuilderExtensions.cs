@@ -15,6 +15,19 @@ namespace Microsoft.AspNetCore.Builder;
 public static class NetjesApplicationBuilderExtensions
 {
     /// <summary>
+    /// Adds a handler for a missing page. Handlers run in registration order until one returns a
+    /// <see cref="NotFoundResponse"/>. A handler that returns <see langword="null"/> passes.
+    /// Register on the same application builder as <see cref="UseNetjes"/>.
+    /// </summary>
+    public static IApplicationBuilder MapNotFoundHandler(
+        this IApplicationBuilder app, Func<HttpContext, ValueTask<NotFoundResponse?>> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        NotFoundHandlers.For(app).Add(handler);
+        return app;
+    }
+
+    /// <summary>
     /// Serves static files (public/ in development, the client build in production), adds routing, and renders
     /// the nearest <c>error.tsx</c> for exceptions thrown by pages. Call it before authentication and authorization.
     /// Middleware registered before it does not run again when a failed no-JavaScript form post renders its page.
@@ -135,7 +148,7 @@ public static class NetjesApplicationBuilderExtensions
         // Ahead of authentication, the output cache and the endpoint: a redirect's URL that no page answers is loaded as
         // a document instead, and its endpoint runs then.
         app.Use(RedirectTargets.InvokeAsync);
-        app.UseMiddleware<PageErrorMiddleware>();
+        app.UseMiddleware<PageErrorMiddleware>(NotFoundHandlers.For(app));
         // Last: it reads the endpoint routing chose, and answers ahead of the output cache, authentication and the page.
         if (OtherSpellings.AreRedirected(context))
         {

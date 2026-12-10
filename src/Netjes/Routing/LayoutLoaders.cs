@@ -207,6 +207,7 @@ internal sealed class LayoutLoaderRegistry(NetjesContext context)
     /// <summary>Applies the conventions of every layout loader above <paramref name="route"/>, outermost first.</summary>
     public void ApplyConventions(PageRoute route, EndpointBuilder builder)
     {
+        NotFoundHandlers.AddLoaderFilter(builder);
         foreach (var loader in route.Segments.Select(s => Find(s.Id)).OfType<LayoutLoader>())
         {
             loader.Conventions.ForEach(convention => convention(builder));
