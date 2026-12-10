@@ -89,7 +89,7 @@ builder.Services.AddNetjesImageSource("/photos", "public-photo-library", service
 
 Now `<Image src="/photos/lake/3" … />` can use the optimizer. The prefix is case-sensitive and matches on a segment boundary. The longest matching prefix wins, so `/photos/featured` can have a source of its own. A path outside the registered prefixes still looks in `public/`. A path under a prefix stays with that source, even if the answer is not found.
 
-`OpenAsync` receives the decoded path after the prefix (here `/lake/3`), the request's service scope and a cancellation token. The path has no query, fragment, backslash, remaining percent escapes, control characters, empty segments or dot segments, and the full path is at most 2048 characters. Use the path to look up a record. Do not join it to a directory or fetch it as a URL.
+`OpenAsync` receives the decoded path after the prefix (here `/lake/3`), the source's service scope and a cancellation token. The factory and the stream opener can use services from that same scope. Do not capture the HTTP context or its request-scoped services in the opener or stream. The path has no query, fragment, backslash, remaining percent escapes, control characters, empty segments or dot segments, and the full path is at most 2048 characters. Use the path to look up a record. Do not join it to a directory or fetch it as a URL.
 
 The source can answer in three ways:
 
@@ -97,7 +97,7 @@ The source can answer in three ways:
 - `NotFound()` is a 404, for an absent image or anything that is not public.
 - `Moved("/photos/lake/4")` is a 308 with a one-minute cache lifetime. The destination must be a different canonical path handled by the same registration. It cannot redirect into a nested registration. The redirect points to the optimizer at the new URL and preserves the width, quality and aspect.
 
-Netjes resolves metadata on every request, including a server cache hit, to check that the image is still public. On a miss it checks the declared length before opening the stream and verifies the actual length and format before serving it. The metadata callback, stream opener and stream reads must honor their cancellation tokens. Stream disposal is also covered by the deadline. The optimizer returns 504 if stream I/O runs out of time, but keeps the slot until the work stops. Slow storage does not take a processing slot.
+Netjes resolves metadata on every request, including a server cache hit, to check that the image is still public. On a miss it checks the declared length before opening the stream and verifies the actual length and format before serving it. The metadata callback, stream opener and stream reads must honor their cancellation tokens. The stream deadline includes disposal of the stream. If either deadline expires, the optimizer returns 504 unless the client already disconnected. Any remaining work and disposal of the source scope finish in the background without holding the request or the output-cache lock. The source keeps its slot and cancellation token until disposal finishes. Slow storage does not take a processing slot.
 
 The server cache key and ETag include the source namespace, store partition, path, revision, transform and processing policy. Host aliases and ports do not make new variants. Use the same namespace on replicas of the same store and different namespaces for distinct registrations sharing an output cache. If a single registration can select different stores, set `Found.CachePartition` to the stable ID of the resolved store. Use the same ID for its aliases and replicas. Do not copy the host header into this property. Keep host-scoped stores public within their host, and configure allowed hosts when routing by host. Disabling SVG or changing SkiaSharp's pixel cap invalidates earlier variants. Custom processors should version changes to their processing or acceptance rules through `IImageProcessor.CacheVersion`.
 
@@ -176,7 +176,7 @@ The endpoint detects PNG, JPEG, GIF, WebP and AVIF from their bytes. When `Allow
 | `MaxSourceBytes` | 20 MB | The largest source read, local or registered (400) or remote (502). |
 | `MaxConcurrency` | one per CPU | Images processed at once. Local files are also read in these slots. |
 | `MaxRemoteFetches` | 16 | Remote images fetched at once, in slots of their own, so a slow host cannot hold up local images. A fetch keeps its slot until its image is processed. |
-| `MaxSourceFetches` | 16 | Separate limits for registered-source metadata lookups and streams. A stream keeps its slot until processing finishes or any timed-out I/O has stopped. |
+| `MaxSourceFetches` | 16 | Separate limits for registered-source metadata and streams. The metadata slot is held until the stream takes over or the source scope closes. The stream slot is held through processing and cleanup. |
 | `SourceTimeout` | 10 s | A deadline for metadata slot wait and lookup, and a separate deadline for stream slot wait, open, read and disposal, including the end-of-stream check. |
 | `MaxQueue` | 1000 | Requests that may wait in each slot pool. More get 503 with `Retry-After`. |
 | `RemoteTimeout` | 10 s | A remote fetch, headers and body together (then 504). |
