@@ -176,6 +176,78 @@ public partial class NotFoundHookTests
         }
     }
 
+    public class NegotiatedNotFoundRedirectTests
+    {
+        [Fact]
+        public async Task RedirectToLocaleNegotiatingRoot_WithPathScopedCookie_IsTreatedAsAPass()
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/[lang]/page.tsx"],
+                map: a =>
+                {
+                    a.MapPageLoader("/[lang]", (string lang) => lang == "en" ? Page.NotFound() : Page.Props());
+                    a.MapLocaleRedirect();
+                },
+                services: s => s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.LocaleCookie = "lang";
+                }),
+                configureApp: a => a.UseNetjesLocalization(),
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var cookies = new CookieContainer();
+            cookies.Add(app.Client.BaseAddress!, new Cookie("lang", "nl", "/en"));
+            using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, CookieContainer = cookies })
+            {
+                BaseAddress = app.Client.BaseAddress,
+            };
+            client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
+
+            using var root = await client.GetAsync("/", Ct);
+            Assert.Equal(HttpStatusCode.TemporaryRedirect, root.StatusCode);
+            Assert.Equal("/en", root.Headers.Location?.OriginalString);
+
+            using var missing = await client.GetAsync("/en", Ct);
+            Assert.Equal(HttpStatusCode.Found, missing.StatusCode);
+            Assert.Equal("/new", missing.Headers.Location?.OriginalString);
+        }
+
+        [Theory]
+        [InlineData("/en", "en", "/new")]
+        [InlineData("/en", "nl", "/new")]
+        [InlineData("/nl", "en", "/new")]
+        [InlineData("/old", "nl", "/")]
+        public async Task RedirectToTheLocaleNegotiatingRoot_ChecksEveryLocale(string missingPath, string language, string expected)
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/[lang]/page.tsx", "app/old/page.tsx"],
+                map: a =>
+                {
+                    a.MapPageLoader("/[lang]", (string lang) => "/" + lang == missingPath ? Page.NotFound() : Page.Props());
+                    a.MapPageLoader("/old", () => Page.NotFound());
+                    a.MapLocaleRedirect();
+                },
+                services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
+                configureApp: a => a.UseNetjesLocalization(),
+                beforeNetjes: a => a
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/")))
+                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
+                kestrel: true);
+
+            var root = await RawRequests.SendAsync(app, "GET", "/", $"Accept-Language: {language}");
+            Assert.Equal(StatusCodes.Status307TemporaryRedirect, root.Status);
+            Assert.Equal("/" + language, root.Location);
+
+            var response = await RawRequests.SendAsync(app, "GET", missingPath, $"Accept-Language: {language}");
+            Assert.Equal(StatusCodes.Status302Found, response.Status);
+            Assert.Equal(expected, response.Location);
+        }
+    }
+
     public class CanonicalRedirectEndpointTests
     {
         [Theory]
@@ -210,34 +282,6 @@ public partial class NotFoundHookTests
             var response = await RawRequests.SendAsync(app, "GET", "/posts/old");
             Assert.Equal(StatusCodes.Status302Found, response.Status);
             Assert.Equal("/new", response.Location);
-        }
-
-        [Theory]
-        [InlineData("en", "/new")]
-        [InlineData("nl", "/")]
-        public async Task RedirectToTheLocaleNegotiatingRoot_UsesTheMatchedEndpointsRedirect(string language, string expected)
-        {
-            await using var app = await TestApp.StartAsync(
-                ["app/[lang]/page.tsx"],
-                map: a =>
-                {
-                    a.MapPageLoader("/[lang]", (string lang) => lang == "en" ? Page.NotFound() : Page.Props());
-                    a.MapLocaleRedirect();
-                },
-                services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
-                configureApp: a => a.UseNetjesLocalization(),
-                beforeNetjes: a => a
-                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/")))
-                    .MapNotFoundHandler(_ => Answer(NotFoundResponse.Redirect("/new"))),
-                kestrel: true);
-
-            var root = await RawRequests.SendAsync(app, "GET", "/", $"Accept-Language: {language}");
-            Assert.Equal(StatusCodes.Status307TemporaryRedirect, root.Status);
-            Assert.Equal("/" + language, root.Location);
-
-            var response = await RawRequests.SendAsync(app, "GET", "/en", $"Accept-Language: {language}");
-            Assert.Equal(StatusCodes.Status302Found, response.Status);
-            Assert.Equal(expected, response.Location);
         }
 
         [Fact]

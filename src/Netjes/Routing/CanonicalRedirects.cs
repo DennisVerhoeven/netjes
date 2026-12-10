@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Primitives;
+using Microsoft.Net.Http.Headers;
 
 namespace Netjes.Routing;
 
@@ -8,38 +10,21 @@ internal sealed class CanonicalRedirects(RouteProbe routes, LocaleRouting? local
 {
     private const int MaxHops = 8;
 
-    public async ValueTask<bool> CanFollowAsync(HttpContext http, Uri source, Uri target)
+    public ValueTask<bool> CanFollowAsync(HttpContext http, Uri source, Uri target) =>
+        CanFollowAsync(http, source, target, MaxHops);
+
+    private async ValueTask<bool> CanFollowAsync(HttpContext http, Uri source, Uri target, int hopsLeft)
     {
-        for (var hop = 0; hop < MaxHops; hop++)
+        // Fragments do not reach the server. Keep escaped route values and query strings distinct.
+        if (hopsLeft == 0 || (source.AbsolutePath == target.AbsolutePath
+            && source.GetComponents(UriComponents.Query, UriFormat.UriEscaped) == target.GetComponents(UriComponents.Query, UriFormat.UriEscaped)))
         {
-            // Fragments do not reach the server. Keep escaped route values and query strings distinct.
-            if (source.AbsolutePath == target.AbsolutePath
-                && source.GetComponents(UriComponents.Query, UriFormat.UriEscaped) == target.GetComponents(UriComponents.Query, UriFormat.UriEscaped))
-            {
-                return false;
-            }
-
-            if (await NextLocationAsync(http, target) is not { } location)
-            {
-                return true;
-            }
-
-            if (!Uri.TryCreate(target, location, out var next))
-            {
-                return false;
-            }
-
-            target = next;
+            return false;
         }
 
-        return false;
-    }
-
-    private async ValueTask<string?> NextLocationAsync(HttpContext http, Uri target)
-    {
         if (locales is null && spellings is null)
         {
-            return null;
+            return true;
         }
 
         PathString path;
@@ -50,18 +35,59 @@ internal sealed class CanonicalRedirects(RouteProbe routes, LocaleRouting? local
         catch (InvalidOperationException)
         {
             // The server rejects the path before routing.
-            return null;
+            return true;
         }
 
         var pathBase = PathString.Empty;
         if (http.Request.PathBase.HasValue && !path.StartsWithSegments(http.Request.PathBase, out pathBase, out path))
         {
             // The location is outside this app's base path.
-            return null;
+            return true;
         }
 
-        // A fresh request for routing, with the method, host and headers a same-origin redirect carries.
-        // In particular, do not carry the source endpoint, route values or unprefixed locale into the match.
+        HashSet<string>? followed = null;
+        foreach (var language in ProbeLanguages(http))
+        {
+            if (await NextLocationAsync(http, target, pathBase, path, language) is { } location
+                && (followed ??= new(StringComparer.Ordinal)).Add(location)
+                && (!Uri.TryCreate(target, location, out var next) || !await CanFollowAsync(http, source, next, hopsLeft - 1)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private IEnumerable<StringValues> ProbeLanguages(HttpContext http)
+    {
+        var original = http.Request.Headers.AcceptLanguage;
+        yield return original;
+        if (locales?.NegotiatedCultures is not { Count: > 0 } cultures)
+        {
+            yield break;
+        }
+
+        // The destination may see another preference. With no cookie, an explicit language selects each
+        // possible locale in turn. No language at all exercises the default.
+        if (original.Count > 0)
+        {
+            yield return StringValues.Empty;
+        }
+
+        foreach (var culture in cultures)
+        {
+            if (!StringValues.Equals(original, culture))
+            {
+                yield return culture;
+            }
+        }
+    }
+
+    private async ValueTask<string?> NextLocationAsync(HttpContext http, Uri target, PathString pathBase, PathString path, StringValues language)
+    {
+        // A fresh request for routing, without the source endpoint, route values or unprefixed locale.
+        // A cookie scoped to the source path may not reach the destination.
         var probe = new DefaultHttpContext
         {
             RequestServices = http.RequestServices,
@@ -75,9 +101,14 @@ internal sealed class CanonicalRedirects(RouteProbe routes, LocaleRouting? local
         probe.Request.QueryString = new QueryString(target.Query);
         foreach (var header in http.Request.Headers)
         {
-            probe.Request.Headers[header.Key] = header.Value;
+            if (!string.Equals(header.Key, HeaderNames.Cookie, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(header.Key, HeaderNames.AcceptLanguage, StringComparison.OrdinalIgnoreCase))
+            {
+                probe.Request.Headers[header.Key] = header.Value;
+            }
         }
 
+        probe.Request.Headers.AcceptLanguage = language;
         probe.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = target.PathAndQuery;
         if (await routes.MatchAsync(probe, path.Value ?? "", matchShortCircuits: true) is not { } match
             || ShortCircuitRoutes.IsShortCircuit(match.Endpoint))

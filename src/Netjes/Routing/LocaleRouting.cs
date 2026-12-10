@@ -97,6 +97,8 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
 
     public readonly record struct Redirect(string Location, bool Permanent);
 
+    public IReadOnlyList<string> NegotiatedCultures => marker.Redirects ? options.SupportedCultures : [];
+
     /// <summary>The path routing matched: the one with the default locale in front for an unprefixed URL, else the request's.</summary>
     public static PathString RoutedPath(HttpContext http) =>
         http.Features.Get<UnprefixedLocaleFeature>() is { } rewritten ? rewritten.RoutedPath : http.Request.Path;
