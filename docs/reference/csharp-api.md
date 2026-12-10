@@ -9,7 +9,7 @@ The extension methods belong to these static classes, which app code never names
 | Class | Namespace | Methods |
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
-| `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes` |
+| `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes`, `MapNotFoundHandler` |
 | `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
@@ -38,6 +38,24 @@ public static IApplicationBuilder UseNetjes(this IApplicationBuilder app)
 Adds static files (`public/` and the [metadata files](../guides/metadata.md#icons-and-the-manifest) at the root of `app/`, by their names only, in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](../guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](../guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](../guides/routing.md#what-is-not-there)).
 
 `UseNetjes` also gives every `text/event-stream` response that passes through it, whoever writes it, `X-Accel-Buffering: no` unless it has a value of its own, and `no-transform` in its `Cache-Control` ([Streamed responses through proxies](../guides/deployment.md#streamed-responses-through-proxies)).
+
+### MapNotFoundHandler
+
+```csharp
+public static IApplicationBuilder MapNotFoundHandler(
+    this IApplicationBuilder app, Func<HttpContext, ValueTask<NotFoundResponse?>> handler)
+
+public sealed class NotFoundResponse
+{
+    public static NotFoundResponse Redirect(
+        string location, int statusCode = StatusCodes.Status302Found, bool allowCaching = false);
+    public static NotFoundResponse Gone(bool allowCaching = false);
+}
+```
+
+Register on the same builder as `UseNetjes()`. For a `GET` or `HEAD`, the handlers run in registration order at a Netjes not-found endpoint, at the end of the pipeline if no endpoint matched, or after a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
+
+`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. Netjes prepends the escaped base path to a root-relative path unless the destination already includes it. The status must be 301, 302 or 308. Netjes checks its own same-origin spelling and locale redirects for every supported locale and the default without a cookie. The handler's answer counts as a pass if any checked chain could return to the same address or reach eight hops. Case and escapes in route values can still distinguish destinations. `Gone` sends an empty 410 that status-code pages do not rewrite. Neither is stored by default. `allowCaching: true` only permits the app's existing cache rules to apply. See [Error handling](../error-handling.md).
 
 ### MapPages
 

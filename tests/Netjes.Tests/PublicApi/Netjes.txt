@@ -2,6 +2,7 @@
 
 namespace Microsoft.AspNetCore.Builder
 public static class Microsoft.AspNetCore.Builder.NetjesApplicationBuilderExtensions
+  public static Microsoft.AspNetCore.Builder.IApplicationBuilder MapNotFoundHandler(this Microsoft.AspNetCore.Builder.IApplicationBuilder app, Func<Microsoft.AspNetCore.Http.HttpContext, System.Threading.Tasks.ValueTask<Netjes.NotFoundResponse?>> handler)
   public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseNetjes(this Microsoft.AspNetCore.Builder.IApplicationBuilder app)
 public static class Microsoft.AspNetCore.Builder.NetjesEndpointRouteBuilderExtensions
   public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
@@ -144,6 +145,9 @@ public static class Netjes.NetjesTelemetry
   public const string Name = "Netjes"
 public sealed record Netjes.NoProps : IEquatable<Netjes.NoProps>
   public NoProps()
+public sealed class Netjes.NotFoundResponse
+  public static Netjes.NotFoundResponse Gone(bool allowCaching = false)
+  public static Netjes.NotFoundResponse Redirect(string location, int statusCode = 302, bool allowCaching = false)
 public static class Netjes.Page
   public static Netjes.Deferred<T> Defer<T>(Func<IServiceProvider, System.Threading.Tasks.Task<T>> load)
   public static Netjes.Deferred<T> Defer<T>(System.Threading.Tasks.Task<T> task)

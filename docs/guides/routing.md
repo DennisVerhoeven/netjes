@@ -124,6 +124,27 @@ An unknown URL renders the root `not-found.tsx` inside the root layout, with sta
 
 Netjes has built-in 404 and error pages for apps that have neither file. Special pages can export `metadata` like any page, and the layouts' title templates apply to them ([Metadata](metadata.md)).
 
+### Redirects for missing addresses
+
+Use `app.MapNotFoundHandler(...)` to move or retire an old URL without taking it away from a working page. On `GET` and `HEAD`, the handler runs if the request reaches a Netjes not-found endpoint or reaches the end of the pipeline without a matching endpoint. It also runs if a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. A live page, a served static file, an authorization denial and anything under `/_netjes` bypass the handler.
+
+```csharp
+app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Request.Path.Value switch
+{
+    "/old-guide" => NotFoundResponse.Redirect("/guide", StatusCodes.Status301MovedPermanently),
+    "/retired-guide" => NotFoundResponse.Gone(),
+    _ => null,
+}));
+```
+
+Handlers run in registration order. Return `null` to let the next one try or let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor.
+
+Netjes checks each same-origin hop of its own spelling and locale redirects. A destination counts as a pass if any checked chain could lead back to the same address or reach eight hops. For example, with `TrailingSlash.Never`, `/posts/old//` can match `/posts/[...rest]` and redirect to `/posts/old/`, which matches `/posts/[slug]` and redirects back to `/posts/old`. A different slug, such as `/posts/Old` when `/posts/old` is missing, is still allowed.
+
+The browser might not send the same locale preference to the destination. Netjes checks every supported locale and the default with no cookie or language header. A handler cannot redirect a missing `/en` to a root that negotiates back to `/en`, even if the current request prefers `nl`.
+
+See [Error handling](../error-handling.md) for what runs before the handler, how client navigations follow its redirect and when a cache can keep its answer.
+
 ## Dynamic segments
 
 | Folder | Matches | `params` in React | What a loader binds |

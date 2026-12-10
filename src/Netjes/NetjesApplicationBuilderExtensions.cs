@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -14,6 +15,19 @@ namespace Microsoft.AspNetCore.Builder;
 /// <summary>Adds Netjes to the middleware pipeline.</summary>
 public static class NetjesApplicationBuilderExtensions
 {
+    /// <summary>
+    /// Adds a handler for a missing page. Handlers run in registration order until one returns a
+    /// <see cref="NotFoundResponse"/>. A handler that returns <see langword="null"/> passes.
+    /// Register on the same application builder as <see cref="UseNetjes"/>.
+    /// </summary>
+    public static IApplicationBuilder MapNotFoundHandler(
+        this IApplicationBuilder app, Func<HttpContext, ValueTask<NotFoundResponse?>> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        NotFoundHandlers.For(app).Add(handler);
+        return app;
+    }
+
     /// <summary>
     /// Serves static files (public/ in development, the client build in production), adds routing, and renders
     /// the nearest <c>error.tsx</c> for exceptions thrown by pages. Call it before authentication and authorization.
@@ -123,11 +137,15 @@ public static class NetjesApplicationBuilderExtensions
         // A re-executed request starts at routing and goes on only to a page.
         app.Use(reExecute.StartHere);
         app.UseRouting();
+        var routeProbe = new RouteProbe(app.ApplicationServices.GetService<ShortCircuitRoutes>()
+            ?? new ShortCircuitRoutes(app.ApplicationServices.GetRequiredService<EndpointDataSource>()), reExecute);
+        app.Use(RouteProbe.StopAfterRouting);
         // First after routing, which it may run again: the locale redirects and the unprefixed default locale.
+        LocaleRouting? localeRouting = null;
         if (app.ApplicationServices.GetService<LocalizationMarker>() is { } localization)
         {
             var options = app.ApplicationServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
-            var localeRouting = new LocaleRouting(options, localization, app.ApplicationServices.GetRequiredService<ShortCircuitRoutes>(), reExecute);
+            localeRouting = new LocaleRouting(options, localization, routeProbe);
             localization.Routing = localeRouting;
             app.Use(localeRouting.InvokeAsync);
         }
@@ -136,11 +154,12 @@ public static class NetjesApplicationBuilderExtensions
         // Ahead of authentication, the output cache and the endpoint: a redirect's URL that no page answers is loaded as
         // a document instead, and its endpoint runs then.
         app.Use(RedirectTargets.InvokeAsync);
-        app.UseMiddleware<PageErrorMiddleware>();
+        var spellings = OtherSpellings.AreRedirected(context) ? new OtherSpellings(context) : null;
+        app.UseMiddleware<PageErrorMiddleware>(NotFoundHandlers.For(app), new CanonicalRedirects(routeProbe, localeRouting, spellings));
         // Last: it reads the endpoint routing chose, and answers ahead of the output cache, authentication and the page.
-        if (OtherSpellings.AreRedirected(context))
+        if (spellings is not null)
         {
-            app.Use(new OtherSpellings(context).InvokeAsync);
+            app.Use(spellings.InvokeAsync);
         }
 
         return app;
