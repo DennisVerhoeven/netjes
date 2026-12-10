@@ -1,7 +1,7 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { copyFile, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createRequire, registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -128,23 +128,48 @@ async function socialFiles(root, folders, hasPackages) {
   const routed = [];
   /** @type {string[]} */
   const candidates = [];
+  /** @type {string[]} */
+  const unreadableImages = [];
+  /** @type {string[]} */
+  const unreadableFolders = [];
+  /** @param {unknown} error */
+  const missing = (error) => error instanceof Error && 'code' in error && error.code === 'ENOENT';
   /** @param {string} folder @returns {Promise<void>} */
   async function visit(folder) {
     const isRouted = folders.has(folder);
     if (!isRouted && !hasPackages) return;
-    const entries = await readdir(path.join(root, folder), { withFileTypes: true }).catch(() => []);
+    /** @type {import('node:fs').Dirent[]} */
+    let entries;
+    try {
+      entries = await readdir(path.join(root, folder), { withFileTypes: true });
+    } catch (error) {
+      if (isRouted) throw error;
+      // An app that only mounts packages may have no app directory. A dangling link is not an absent directory.
+      if (!folder && missing(error) && await lstat(root).then(() => false, missing)) return;
+      unreadableFolders.push(folder);
+      return;
+    }
     await Promise.all(entries.map(async (entry) => {
       const name = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (socialFolder(entry.name)) await visit(name);
-      } else if (SOCIAL_FILE.test(entry.name) && (entry.isFile()
-        || (entry.isSymbolicLink() && (await stat(path.join(root, name)).catch(() => null))?.isFile()))) {
-        (isRouted ? routed : candidates).push(name);
+        return;
       }
+      if (!SOCIAL_FILE.test(entry.name)) return;
+      if (entry.isSymbolicLink()) {
+        try {
+          if (!(await stat(path.join(root, name))).isFile()) return;
+        } catch (error) {
+          if (isRouted) throw error;
+          unreadableImages.push(name);
+          return;
+        }
+      } else if (!entry.isFile()) return;
+      (isRouted ? routed : candidates).push(name);
     }));
   }
   await visit('');
-  return { routed: routed.sort(), candidates: candidates.sort() };
+  return { routed: routed.sort(), candidates: candidates.sort(), unreadableImages, unreadableFolders };
 }
 
 /** @param {string} name */
@@ -719,7 +744,7 @@ export default function netjes(options = {}) {
       // list of them the .NET app links: not every file in dist/client, which also holds what Vite copied from public/.
       const appRoot = path.join(rootDir, appDir);
       const folders = socialRouteFolders(bundle['.vite/manifest.json'], appDir);
-      const { routed, candidates } = await socialFiles(appRoot, folders, packages.length > 0);
+      const { routed, candidates, unreadableImages, unreadableFolders } = await socialFiles(appRoot, folders, packages.length > 0);
       for (const name of routed) {
         if (name.endsWith('.alt.txt')) continue;
         const limit = socialLimitMiB(name);
@@ -739,13 +764,12 @@ export default function netjes(options = {}) {
       for (const name of routed) checkCollision(name, false);
 
       const mountedSocialImages = [];
-      const unreadableMountedSocialImages = [];
       const oversizedMountedSocialImages = [];
       for (const name of candidates) {
         const alt = name.endsWith('.alt.txt');
         const bytes = await readMountedSocialFile(path.join(appRoot, name), alt ? 64 * 1024 : socialLimitMiB(name) * 1024 * 1024);
         if (bytes === 'unreadable') {
-          unreadableMountedSocialImages.push(name);
+          unreadableImages.push(name);
         } else if (bytes === 'oversized') {
           // As on the server, overlong optional alt text is ignored.
           if (!alt) oversizedMountedSocialImages.push(name);
@@ -758,7 +782,7 @@ export default function netjes(options = {}) {
         }
       }
       const metadata = [...await metadataFiles(appRoot), ...routed];
-      if (metadata.length || mountedSocialImages.length || unreadableMountedSocialImages.length || oversizedMountedSocialImages.length) {
+      if (metadata.length || mountedSocialImages.length || unreadableImages.length || unreadableFolders.length || oversizedMountedSocialImages.length) {
         await Promise.all(metadata.map(async (name) => {
           const target = path.join(outDir, name);
           await mkdir(path.dirname(target), { recursive: true });
@@ -768,7 +792,8 @@ export default function netjes(options = {}) {
         const inventory = {
           files: metadata,
           ...(mountedSocialImages.length ? { mountedSocialImages } : {}),
-          ...(unreadableMountedSocialImages.length ? { unreadableMountedSocialImages } : {}),
+          ...(unreadableImages.length ? { unreadableMountedSocialImages: unreadableImages.sort() } : {}),
+          ...(unreadableFolders.length ? { unreadableMountedSocialFolders: unreadableFolders.sort() } : {}),
           ...(oversizedMountedSocialImages.length ? { oversizedMountedSocialImages } : {}),
         };
         await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify(inventory, null, 2)}\n`);

@@ -171,14 +171,20 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         }
 
         var unreadable = MetadataFiles.BuildNames(context, "unreadableMountedSocialImages");
+        var unreadableFolders = MetadataFiles.BuildNames(context, "unreadableMountedSocialFolders");
         var oversized = MetadataFiles.BuildNames(context, "oversizedMountedSocialImages");
-        if (unreadable.Count == 0 && oversized.Count == 0 && _mountedBuild.Value.Count == 0)
+        if (unreadable.Count == 0 && unreadableFolders.Count == 0 && oversized.Count == 0 && _mountedBuild.Value.Count == 0)
         {
             return;
         }
 
         var folders = RouteFolders();
         var contributing = folders.Select(folder => folder.Relative).ToHashSet(StringComparer.Ordinal);
+        if (unreadableFolders.Find(contributing.Contains) is { } unreadableFolder)
+        {
+            throw new NetjesStartupException($"{context.AppDirectory}/{unreadableFolder} could not be listed during the client build. Make it readable and rebuild.");
+        }
+
         bool Contributes(string source) => IsBuildName(source) && contributing.Contains(FolderOf(source));
         if (unreadable.Find(Contributes) is { } unreadableSource)
         {

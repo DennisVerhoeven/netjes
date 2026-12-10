@@ -358,16 +358,16 @@ public class SocialImageFilesTests
     public class MountedBuildImageErrors
     {
         [Theory]
-        [InlineData("unreadableMountedSocialImages", "could not be read")]
-        [InlineData("oversizedMountedSocialImages", "5 MiB")]
-        public async Task Production_RejectsARecordedFailureOnlyInTheMountedRouteTree(string property, string reason)
+        [InlineData("unreadableMountedSocialImages", "components/twitter-image.jpg", "could not be read")]
+        [InlineData("oversizedMountedSocialImages", "components/twitter-image.jpg", "5 MiB")]
+        [InlineData("unreadableMountedSocialFolders", "components", "could not be listed")]
+        public async Task Production_RejectsARecordedFailureOnlyInTheMountedRouteTree(string property, string path, string reason)
         {
-            const string file = "components/twitter-image.jpg";
             void PrepareRoot(string root)
             {
                 TestPagePackage.WriteBuild(root, ["app/page.tsx"], [new(TestPagePackage.Descriptor.Name, ["page.tsx"])]);
                 File.WriteAllText(Path.Combine(root, "dist", "client", ".vite", "metadata-files.json"),
-                    JsonSerializer.Serialize(new Dictionary<string, string[]> { ["files"] = [], [property] = [file] }));
+                    JsonSerializer.Serialize(new Dictionary<string, string[]> { ["files"] = [], [property] = [path] }));
             }
 
             await using var unaffected = await TestApp.StartAsync([], environment: "Production", prepareRoot: PrepareRoot,
@@ -378,7 +378,7 @@ public class SocialImageFilesTests
             var ex = await Assert.ThrowsAsync<NetjesStartupException>(() =>
                 TestApp.StartAsync([], environment: "Production", prepareRoot: PrepareRoot,
                     map: app => app.MapPagePackage(TestPagePackage.Descriptor, "/components")));
-            Assert.Contains($"app/{file}", ex.Message);
+            Assert.Contains($"app/{path}", ex.Message);
             Assert.Contains(reason, ex.Message);
         }
     }

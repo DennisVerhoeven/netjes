@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1038,6 +1038,61 @@ describe('vite build with page packages', () => {
           .rejects.toMatchObject({ code: 'ENOENT' });
       } finally {
         await rm(path.dirname(source), { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32').for(['EACCES', 'ELOOP', 'ENOENT'])(
+    'defers a social image link whose target fails discovery with %s',
+    async (code, { skip }) => {
+      if (code === 'EACCES' && process.getuid?.() === 0) skip();
+      const file = 'help/twitter-image.jpg';
+      const source = path.join(app.root, 'app', file);
+      const target = path.join(app.root, 'image-sources');
+      await mkdir(path.dirname(source), { recursive: true });
+      if (code === 'EACCES') await app.write('image-sources/image.jpg', 'unreadable image');
+      try {
+        if (code === 'EACCES') await chmod(target, 0o000);
+        await symlink(code === 'ELOOP' ? path.basename(source) : path.join(target, 'image.jpg'), source);
+        await expect(stat(source)).rejects.toMatchObject({ code });
+
+        await buildWith([INSTALLED]);
+
+        expect(await readJson('dist/client/.vite/metadata-files.json')).toEqual({
+          files: [],
+          unreadableMountedSocialImages: [file],
+        });
+        await expect(readFile(path.join(app.root, 'dist/client/.vite/social-images', file)))
+          .rejects.toMatchObject({ code: 'ENOENT' });
+      } finally {
+        await rm(path.dirname(source), { recursive: true, force: true });
+        if (code === 'EACCES') {
+          await chmod(target, 0o700);
+          await rm(target, { recursive: true, force: true });
+        }
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'defers a social image folder that cannot be listed',
+    async () => {
+      const folder = 'help';
+      const source = path.join(app.root, 'app', folder);
+      await app.write(`app/${folder}/twitter-image.jpg`, 'unreadable image');
+      try {
+        await chmod(source, 0o000);
+        await expect(readdir(source)).rejects.toMatchObject({ code: 'EACCES' });
+
+        await buildWith([INSTALLED]);
+
+        expect(await readJson('dist/client/.vite/metadata-files.json')).toEqual({
+          files: [],
+          unreadableMountedSocialFolders: [folder],
+        });
+      } finally {
+        await chmod(source, 0o700);
+        await rm(source, { recursive: true, force: true });
       }
     },
   );
