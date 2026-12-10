@@ -85,6 +85,7 @@ On a `PageResult`:
 |---|---|
 | `.WithStatus(code)` | Render with another status, such as 422 for a form shown again with errors. |
 | `.WithMetadata(new PageMetadata { ... })` | Title, description, Open Graph and other head tags from C# ([Metadata](metadata.md#metadata-from-c)). |
+| `.WithCacheTags(tags)` | Name the data this response depends on, such as `$"post:{post.Id}"`, so it can be evicted without dropping unrelated entries ([Tags from loaders](caching.md#tags-from-loaders)). |
 | `.WithQuery(key, data)` | Seed the page's TanStack Query cache ([Server state](#server-state-with-tanstack-query)). |
 | `.Props` | On `PageResult<T>`: the props, for a unit test of the loader; null for a redirect or a not-found. |
 

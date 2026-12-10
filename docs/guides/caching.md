@@ -218,6 +218,24 @@ In the Development environment these endpoints are output-cached as anywhere: on
 
 Draft mode bypasses them as it bypasses pages: while the draft cookie is on, nothing is served from the cache to that visitor, and nothing that answers the request is stored. The image endpoint is the one exception ([Draft mode](#draft-mode)).
 
+## Tags from loaders
+
+`CachePage(duration, tags)` names tags that every stored response for the endpoint has. Use render-time tags when a loader only knows what the response depends on after it reads the data:
+
+```csharp
+app.MapPageLoader("/blog/[slug]", async (string slug, PostStore posts) =>
+    await posts.FindAsync(slug) is { } post
+        ? Page.Props(new PostProps(post)).WithCacheTags($"post:{post.Id}")
+        : Page.NotFound())
+    .CachePage(TimeSpan.FromMinutes(5), "posts");
+```
+
+Changing one post can evict `post:42` without evicting every entry tagged `posts`. Build the tag from the record you found, not from a raw route or query value. An app service or a page package can take the scoped [`IPageCacheTags`](../reference/csharp-api.md#ipagecachetags) service and call `tags.Add(...)` as it reads data, so its callers don't have to repeat the tagging.
+
+Page and layout loaders, including values read in the separate scopes of `Page.Defer(sp => ...)`, can tag the same response. A client payload that reuses a layout has no data from that loader and gets none of its tags. An endpoint that isn't a page, such as a file endpoint using `.CacheOutput()`, can inject the same service.
+
+Tags are case-sensitive. A render-time tag must be non-blank, have at most 256 characters and contain no control characters. The `netjes-` prefix is reserved in every casing. Netjes skips rejected tags with a warning and ignores duplicates. It adds tags until the entry has 64, counting the path tag and any tags the cache policy already set. Render-time tags do not enable caching, are ignored in the Development environment, and are not sent to browsers or proxies.
+
 ## Revalidating
 
 A server action evicts cached pages with `.Revalidate(tags)` or `.RevalidatePath(paths)` on its result. The client then loads the page on screen again:
@@ -232,7 +250,7 @@ app.MapAction("posts.publish", async ([FromForm] PublishPost input, PostStore po
 });
 ```
 
-- `Revalidate(tags)` evicts every entry tagged with one of these tags: the tags given to `CachePage(duration, tags)`, or by any other output-cache policy.
+- `Revalidate(tags)` evicts every entry tagged with one of these tags, whether it came from the render, `CachePage(duration, tags)`, or another output-cache policy.
 - `RevalidatePath(paths)` evicts the entries of each path, documents and payloads, with any query string. The path is matched without regard to case or a trailing slash, and without the base path (`/blog/hello`, not `/docs/blog/hello` under `UsePathBase("/docs")`).
 
 Outside actions (a webhook from your CMS, a background job), inject `IPageCache`:
@@ -246,7 +264,7 @@ app.MapPost("/webhooks/cms", async (CmsEvent change, IPageCache cache) =>
 }).RequireAuthorization("cms");
 ```
 
-Without output caching both do nothing. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN.
+Without output caching both do nothing. Evict after committing the change. If a render was already running when one of its tags was evicted, the visitor can finish receiving that response, but Netjes will not store it. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
 
 ## Draft mode
 

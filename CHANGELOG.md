@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- Cached page and layout loaders can use `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags` to tag a response with the records it read. Deferred loaders and other output-cached endpoints can use the same service. Evict these tags with the existing `Revalidate` or `IPageCache.RevalidateTagAsync` after a change commits. Existing policy tags still work. An overlapping render on that app instance no longer puts an evicted entry back. See [Tags from loaders](docs/guides/caching.md#tags-from-loaders).
+
 ## [0.0.6] - 2026-11-30
 
 ### Added
