@@ -81,6 +81,18 @@ Once the layouts', the page's and the C# metadata are merged, the link preview t
 
 An empty title or description counts as not set, so it takes the fallback, and no `og:` or `twitter:` title or description tag is written empty. An empty `twitter.images` list does count as set: it keeps the Open Graph images out of the Twitter tags, and the card is `summary` unless `twitter` sets one.
 
+### Social image files
+
+Put `opengraph-image.png` or `twitter-image.png` in an app route folder to set a share image for that folder and its descendants. Use lower-case names with `.png`, `.jpg`, `.jpeg` or `.gif`. Use one file per kind in a folder. An optional UTF-8 `opengraph-image.alt.txt` or `twitter-image.alt.txt` in the same folder gives the image's alt text. Surrounding whitespace is trimmed. Blank alt text and alt text files over 64 KiB are ignored.
+
+For example, `app/opengraph-image.png` sets the site's default. `app/blog/opengraph-image.jpg` replaces it for the blog, even if `app/blog/` has no layout. `app/blog/[slug]/twitter-image.png` sets a Twitter image for each post using the same file. Each kind merges independently. Netjes applies a folder's file after that folder's layout metadata, then continues with deeper folders. The page's `export const metadata` and the C# loader's `.WithMetadata(...)` still win for any image list they set, including an empty list.
+
+Netjes supplies the Open Graph image type and the dimensions it can read from the header. The tags appear on the server-rendered page and update after client navigation. Set [`Netjes:SiteUrl`](#the-metadata-base) so crawlers get absolute URLs. Images are served next to their route, such as `/blog/opengraph-image.jpg?…`, under the app's base path. A group does not add a URL segment. Grouped and dynamic folders add a short folder hash to the filename to distinguish their images. Dynamic segments use actual route values. An image in a locale folder keeps its locale segment even if that locale's pages omit the prefix.
+
+These are public static files, even when the page requires sign-in. A folder contributes images only if it holds a page or is an ancestor of one. Private folders and parallel route slots do not supply social image files. A mounted page inherits them from the app's route folders, not from inside the page package. Use an app's own image URL in its metadata when each route value needs a different image.
+
+Open Graph images are limited to 8 MiB and Twitter images to 5 MiB. A file in `public/`, including one under a linked directory, must not use a social image's build path or public URL. The client build checks app page folders and their ancestors. For folders that might only contribute to mounted pages, the build records folders it cannot list and image candidates it cannot resolve or read, including broken or looping links. It also records oversized images. It does not copy failed candidates. These failures stop production startup only if the mount uses the folder. The server also checks those folders for conflicts with the public files once the mount paths are known. [Static export](static-export.md#social-image-files) writes files at their concrete image URLs.
+
 ### Special pages
 
 `not-found.tsx`, `error.tsx`, `forbidden.tsx` and `unauthorized.tsx` export `metadata` too, and the layouts' title templates apply to them. An `error.tsx`'s metadata applies when the server renders it; an error caught in the browser keeps the page's title.
@@ -102,7 +114,7 @@ Icon and manifest files at the root of `app/` are served at the site root and li
 
 - An icon's link carries a hash of its content (`?` and 16 hex digits), so a browser fetches a changed icon at once; `favicon.ico` and the manifest keep their plain URLs. `sizes` is read from the file: a PNG's header, each size in an ICO, a JPEG's frame. A file it cannot read gets no `sizes`.
 - Under a [base path](routing.md#base-path) the links carry it, and the files are served there.
-- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](page-packages.md), is neither served nor linked, and the app logs a route warning naming it. Nothing else in `app/` is ever served: not a page, not a stylesheet, not another spelling of these names.
+- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](page-packages.md), is neither served nor linked, and the app logs a route warning naming it. This convention serves no other file from `app/`: not a page, not a stylesheet, not another spelling of these names. See [Social image files](#social-image-files) for the separate route-level convention.
 - In development Netjes serves them from `app/`. `npm run build` copies them into `dist/client`, with a list of them that production links, so production links the same files: never one that only `public/` has.
 - A file of the same name in `public/` would be served in its place: the app stops at startup in development, and the build fails, naming both.
 - The document .NET writes when no sidecar is ready links them too.

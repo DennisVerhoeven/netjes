@@ -1,6 +1,6 @@
 import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
-import { HeadContext, HeadTags, type Metadata, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
+import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
 import type { PageKind, Params, SegmentRef } from './payload.ts';
 
@@ -22,6 +22,7 @@ type RouteTreeProps = {
   error?: ErrorPageProps['error'];
   /** Metadata from the C# loader. */
   metadata?: Metadata | undefined;
+  fileMetadata?: readonly FileMetadata[] | undefined;
   localeAlternates?: Record<string, string> | undefined;
 };
 
@@ -82,7 +83,7 @@ function serverError(props: Record<string, unknown>): ErrorPageProps['error'] {
  * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
  * while the page underneath changes; templates remount.
  */
-export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, localeAlternates, error }: RouteTreeProps): ReactElement {
+export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
   const Page = modules.page;
   const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
   let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
@@ -109,7 +110,7 @@ export function RouteTree({ modules, segments = [], props, params, status, pageK
     }
   }
   const head = use(HeadContext);
-  const layoutsMetadata = modules.segments.map((segment) => segment.metadata);
+  const layoutsMetadata = metadataWithFiles(modules.segments, fileMetadata);
   const hasMetadata = layoutsMetadata.some(Boolean) || Boolean(modules.pageMetadata) || Boolean(metadata) || Boolean(localeAlternates);
   const resolved = hasMetadata
     ? resolveMetadata(layoutsMetadata, modules.pageMetadata, metadata, { siteUrl: head.siteUrl, basePath: head.basePath, localeAlternates })

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Primitives;
+using Netjes.Routing;
 
 namespace Netjes.Rendering;
 
@@ -17,13 +18,15 @@ namespace Netjes.Rendering;
 /// <c>netjes()</c> plugin copied them, and only those its list (<c>.vite/metadata-files.json</c>) names: the client
 /// build also holds what Vite copied from <c>public/</c>, which is never linked.
 /// </summary>
-internal sealed partial class MetadataFiles(NetjesContext context)
+internal sealed partial class MetadataFiles(NetjesContext context, IRouteTableProvider routes)
 {
     /// <summary>The list the plugin writes next to the Vite manifest, in the folder that is never served.</summary>
     internal const string ListFile = "metadata-files.json";
 
     private readonly ConcurrentDictionary<string, (DateTime Modified, long Length, MetadataFile File)> _development = new(StringComparer.Ordinal);
     private readonly Lazy<IReadOnlyList<MetadataFile>> _production = new(() => FromBuild(context));
+
+    internal SocialImageFiles SocialImages { get; } = new(context, routes);
 
     /// <summary>The directory the files live in for this mode.</summary>
     private string Directory => context.ScansPageFiles ? AppRoot(context) : context.ClientDist;
@@ -42,6 +45,7 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     {
         ".ico" => "image/x-icon",
         ".png" => "image/png",
+        ".gif" => "image/gif",
         ".svg" => "image/svg+xml",
         ".jpg" or ".jpeg" => "image/jpeg",
         ".webmanifest" => "application/manifest+json",
@@ -49,16 +53,23 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     };
 
     /// <summary>The metadata file names in the app directory's root, in ordinal order (development).</summary>
-    public static IReadOnlyList<string> NamesIn(string directory) =>
-        System.IO.Directory.Exists(directory)
-            ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
-                .Where(name => FileBehind(Path.Combine(directory, name)) is not null).Order(StringComparer.Ordinal)]
-            : [];
+    public static IReadOnlyList<string> NamesIn(string directory)
+    {
+        try
+        {
+            return [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
+                .Where(name => FileBehind(Path.Combine(directory, name)) is not null).Order(StringComparer.Ordinal)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// The file a path names, through any links, as the build reads it: null for a link that leads nowhere or to a folder.
     /// </summary>
-    private static FileInfo? FileBehind(string path)
+    internal static FileInfo? FileBehind(string path)
     {
         var info = new FileInfo(path);
         try
@@ -138,7 +149,11 @@ internal sealed partial class MetadataFiles(NetjesContext context)
         return Ordered(files);
     }
 
-    private static List<MetadataFile> FromBuild(NetjesContext context)
+    private static List<MetadataFile> FromBuild(NetjesContext context) =>
+        Ordered([.. BuildNames(context).Where(IsName).Distinct(StringComparer.Ordinal)
+            .Select(name => Read(context.ClientDist, name)).OfType<MetadataFile>()]);
+
+    internal static List<string> BuildNames(NetjesContext context, string property = "files")
     {
         var list = Path.Combine(context.ClientDist, ".vite", ListFile);
         if (!File.Exists(list))
@@ -146,12 +161,11 @@ internal sealed partial class MetadataFiles(NetjesContext context)
             return [];
         }
 
-        List<string> names;
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(list));
-            names = json.RootElement.ValueKind == JsonValueKind.Object
-                && json.RootElement.TryGetProperty("files", out var listed)
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty(property, out var listed)
                 && listed.ValueKind == JsonValueKind.Array
                 ? [.. listed.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
                 : [];
@@ -160,9 +174,6 @@ internal sealed partial class MetadataFiles(NetjesContext context)
         {
             return [];
         }
-
-        // Only names a metadata file can have: nothing with a folder, another case, or a name the list made up.
-        return Ordered([.. names.Where(IsName).Distinct(StringComparer.Ordinal).Select(name => Read(context.ClientDist, name)).OfType<MetadataFile>()]);
     }
 
     /// <summary>favicon.ico, the icons, the apple icons, then the manifests; each kind by name.</summary>
@@ -205,7 +216,9 @@ internal sealed partial class MetadataFiles(NetjesContext context)
     /// form, and a rewrite that drops a folder (<c>/static/icon.svg</c> to <c>/icon.svg</c>) are not served from the app
     /// directory.
     /// </summary>
-    public static bool IsPlainRequest(HttpContext http)
+    public static bool IsPlainRequest(HttpContext http) => IsPlainRequest(http, http.Request.Path.Value);
+
+    internal static bool IsPlainRequest(HttpContext http, string? path)
     {
         var raw = http.Features.Get<IHttpRequestFeature>()?.RawTarget;
         // TestServer and some servers leave it empty: nothing to compare.
@@ -229,7 +242,6 @@ internal sealed partial class MetadataFiles(NetjesContext context)
             target = slash < 0 ? "/" : target[slash..];
         }
 
-        var path = http.Request.Path.Value;
         if (string.IsNullOrEmpty(path) || !target.EndsWith(path, StringComparison.Ordinal))
         {
             return false;

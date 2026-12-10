@@ -635,6 +635,9 @@ internal sealed class PageRenderer(
             Queries: QueriesFor([.. LayoutQueries(http, segments), .. queries ?? []], renderedAt),
             ActionState: actionState,
             Metadata: metadata,
+            FileMetadata: pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
+                ? metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent())
+                : null,
             Lang: metadata?.Lang,
             // Only client navigations can be intercepted; a document always shows the real page.
             Intercepts: isData && pageKind is null && route is not null && routes.Current.InterceptsFor(route) is { Count: > 0 } intercepts

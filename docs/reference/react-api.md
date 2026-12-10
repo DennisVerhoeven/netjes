@@ -521,6 +521,8 @@ type Metadata = {
 
 The type of `export const metadata` in pages, layouts and special pages. See [Metadata](../guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](../guides/metadata.md#the-metadata-base)).
 
+The route tree applies [social image files](../guides/metadata.md#social-image-files) after their folder's layout metadata. A deeper folder can replace either image independently. The page's and loader's explicit image lists override the files.
+
 #### `Viewport`
 
 ```ts

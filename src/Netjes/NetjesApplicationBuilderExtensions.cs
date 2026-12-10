@@ -82,6 +82,8 @@ public static class NetjesApplicationBuilderExtensions
         // Outside output caching too, so a cached page carries the current visitor's offline scope, and as early, so the
         // scope is set after the response-start callbacks of everything that runs later.
         app.Use(app.ApplicationServices.GetRequiredService<OfflinePages>().InvokeAsync);
+        var socialImages = app.ApplicationServices.GetRequiredService<MetadataFiles>().SocialImages;
+        app.Use(socialImages.Middleware);
         // Commands like `netjes generate` run before any build, so they need no manifest either.
         if (context.ScansPageFiles)
         {
@@ -109,7 +111,8 @@ public static class NetjesApplicationBuilderExtensions
             // provider trims leading slashes ("//.vite") and, on Windows, also splits on backslashes.
             app.Use((http, next) =>
             {
-                if ((http.Request.Path.Value ?? "").Split('/', '\\').Contains(".vite", StringComparer.OrdinalIgnoreCase))
+                if (socialImages.IsBuildSource(http.Request.Path.Value ?? "")
+                    || (http.Request.Path.Value ?? "").Split('/', '\\').Contains(".vite", StringComparer.OrdinalIgnoreCase))
                 {
                     http.Response.StatusCode = 404;
                     return Task.CompletedTask;
