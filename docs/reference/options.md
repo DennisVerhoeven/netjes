@@ -114,16 +114,19 @@ Output-cached pages store the shared props with the page, so they must not depen
 | `Widths` | `int[]` | Next.js's device and image sizes: 16, 32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920, 2048, 3840 | The only widths the endpoint produces; `<Image>` builds its `srcset` from them. Configured widths replace the defaults. |
 | `Qualities` | `int[]` | `[75]` | The qualities the endpoint accepts besides `DefaultQuality`; `<Image quality>` rounds to the nearest. Configured ones replace the default. |
 | `DefaultQuality` | `int` | `75` | The quality when a request names none. |
+| `Aspects` | `string[]` | none | The only aspect cuts the endpoint and transformer accept, such as `16:9`, `4:5` or `1.91:1`. If present, `ar` must match an entry exactly, including on a cache hit. |
 | `RemoteHosts` | `string[]` | none | Hosts remote images may come from: `images.example.com`, or `*.example.com` for its subdomains. Nothing else is fetched. |
 | `RemoteRequireHttps` | `bool` | `true` | Fetch remote images over https only. |
 | `RemotePorts` | `int[]` | none | Ports remote images may come from besides the scheme's default. |
 | `RemoteTimeout` | `TimeSpan` | 10 s | How long fetching a remote image may take, headers and body together; past it, 504. |
-| `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, local or remote. |
-| `MaxConcurrency` | `int` | one per CPU | How many images are read and processed at once. |
+| `SourceTimeout` | `TimeSpan` | 10 s | Separate deadlines for registered-source metadata and stream I/O, each including the wait for its slot. Stream I/O includes disposal. A source must honor cancellation. The optimizer answers 504 on timeout. |
+| `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, including registered public sources and inputs to the transformer. |
+| `MaxConcurrency` | `int` | one per CPU | How many images are processed at once. This includes reads for local files. |
 | `MaxRemoteFetches` | `int` | `16` | How many remote images are fetched at once, in slots of their own, kept until the image is processed. |
-| `MaxQueue` | `int` | `1000` | How many requests may wait for a slot, in each of the two pools; past it, 503 with `Retry-After`. |
-| `CacheDuration` | `TimeSpan` | 7 days | How long browsers and the output cache keep an optimised image. |
-| `AllowSvg` | `bool` | `false` | Serve SVG files, unprocessed and sandboxed. Off because SVG can carry script. |
+| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups and, separately, how many streams may run at once. A source holds a slot through cleanup, including after a timeout or disconnect. A stream also holds its slot through processing to bound buffered images. |
+| `MaxQueue` | `int` | `1000` | How many requests may wait for a slot in each pool. Beyond that limit, the optimizer answers 503 with `Retry-After`. |
+| `CacheDuration` | `TimeSpan` | 7 days | How long the output cache keeps an optimized image. Browsers may keep local files and remote images for the same time. Copies from registered public sources must revalidate. |
+| `AllowSvg` | `bool` | `false` | Let the public optimizer serve SVG files unprocessed and sandboxed. The private transformer always rejects SVG inputs. |
 | `Path` | `string` | `/_netjes/image` | The endpoint's path, used with one leading slash and none trailing. Other spellings of it are refused. |
 
 The [images guide](../guides/images.md) explains the limits and what they cost in memory.

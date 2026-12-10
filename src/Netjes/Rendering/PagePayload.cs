@@ -77,7 +77,9 @@ internal sealed record ImageConfigPayload(
     string Path,
     IReadOnlyList<int> Widths,
     IReadOnlyList<int> Qualities,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Aspects,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Cuts);
 
 /// <summary>A slot that may show this page instead, on a client navigation from inside its segment.</summary>
 /// <param name="Params">The intercepting page's own route values, by position from the URL.</param>

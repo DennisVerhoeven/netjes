@@ -7,6 +7,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Netjes;
+using Netjes.Images;
 using Netjes.Rendering;
 using Netjes.Routing;
 
@@ -165,6 +166,7 @@ public static class NetjesApplicationBuilderExtensions
             app.Use(spellings.InvokeAsync);
         }
 
+        app.Use(ImageEndpoint.CompleteSourceWorkAsync);
         return app;
     }
 

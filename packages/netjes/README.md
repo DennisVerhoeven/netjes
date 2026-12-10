@@ -52,6 +52,8 @@ Each import is an ES module with its type declarations, so an app's `tsc` reads 
 
 ## Documentation
 
+`<Image>` can request an aspect cut for public images, including files an app makes available through a registered source. It uses CSS when a server cut is not available. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
+
 - [Getting started](https://github.com/DennisVerhoeven/netjes/blob/main/docs/getting-started.md)
 - [All guides](https://github.com/DennisVerhoeven/netjes/blob/main/docs/README.md)
 - [React API](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/react-api.md)

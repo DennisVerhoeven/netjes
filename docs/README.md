@@ -135,6 +135,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0078 – Netjes new follows the package manager](decisions/0078-netjes-new-follows-the-package-manager.md)
 - [0079 – Locale alternates, sitemaps and exports follow the prefix mode](decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md)
 - [0080 – Streamed responses tell proxies not to buffer them, and an event stream is never output-cached](decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)
+- [0083 – Image sources are public and private endpoints transform their own files](decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)
 - [0084 – Social images live on the route](decisions/0084-social-images-live-on-the-route.md)
 
 ## The project

@@ -1248,12 +1248,17 @@ internal sealed class PageRenderer(
             && StringValues.IsNullOrEmpty(http.Response.Headers.SetCookie);
     }
 
-    private static ImageConfigPayload ImagesFor(HttpContext http, NetjesImageOptions images) =>
-        new(
+    private static ImageConfigPayload ImagesFor(HttpContext http, NetjesImageOptions images)
+    {
+        var aspects = images.Aspects.Where(a => a is not null && Images.ImageTransforms.TryParseAspect(a, out _)).Distinct().ToArray();
+        return new(
             UnderBasePath(http, images.Path),
             [.. images.Widths.Where(w => w > 0).Distinct().Order()],
             Images.ImageEndpoint.QualitiesOf(images),
-            http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null);
+            http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null,
+            aspects.Length > 0 ? aspects : null,
+            http.RequestServices.GetRequiredService<Images.IImageProcessor>().Cuts);
+    }
 
     /// <summary>
     /// Root-relative URLs (<c>/x</c>, not <c>//host</c> or absolute ones) moved under <c>UsePathBase</c>'s base path,

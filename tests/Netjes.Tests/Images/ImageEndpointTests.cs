@@ -10,7 +10,7 @@ using Netjes.Tests.Endpoints;
 
 namespace Netjes.Tests.Images;
 
-public class ImageEndpointTests
+public partial class ImageEndpointTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

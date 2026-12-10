@@ -154,7 +154,14 @@ export type PagePayload = {
 };
 
 /** The `<Image>` optimizer: its path and the widths it serves (Netjes:Images). */
-export type ImageConfigInfo = { path: string; widths: number[]; qualities?: number[]; basePath?: string };
+export type ImageConfigInfo = {
+  path: string;
+  widths: number[];
+  qualities?: number[];
+  aspects?: string[];
+  cuts?: boolean;
+  basePath?: string;
+};
 
 /** A link to one of the app's icon files: `rel` is `icon` or `apple-touch-icon`. */
 export type HeadIcon = { rel: string; href: string; type?: string; sizes?: string };
@@ -495,6 +502,8 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   if (document.images !== undefined && document.images !== null) {
     const images = object(document.images, 'document.images');
     if (!Array.isArray(images.widths)) fail('document.images.widths must be an array');
+    if (images.aspects !== undefined && !Array.isArray(images.aspects)) fail('document.images.aspects must be an array');
+    if (images.cuts !== undefined && typeof images.cuts !== 'boolean') fail('document.images.cuts must be a boolean');
     info.images = {
       path: string(images.path, 'document.images.path'),
       widths: images.widths.map((w, i) => number(w, `document.images.widths[${i}]`)),
@@ -502,6 +511,10 @@ export function parseInitialPayload(value: unknown): InitialPayload {
       ...(Array.isArray(images.qualities)
         ? { qualities: images.qualities.map((q, i) => number(q, `document.images.qualities[${i}]`)) }
         : {}),
+      ...(Array.isArray(images.aspects)
+        ? { aspects: images.aspects.map((a, i) => string(a, `document.images.aspects[${i}]`)) }
+        : {}),
+      ...(typeof images.cuts === 'boolean' ? { cuts: images.cuts } : {}),
     };
   }
   if (document.nonce !== undefined && document.nonce !== null) info.nonce = string(document.nonce, 'document.nonce');
