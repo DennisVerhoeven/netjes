@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OutputCaching;
@@ -8,7 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Netjes.Rendering;
 
 /// <summary>Finalizes tags and checks eviction overlap at the store boundary, after every response policy has run.</summary>
-internal class PageCacheStore(IOutputCacheStore inner, IHttpContextAccessor requests, CacheTagOverlap overlap) : IOutputCacheStore
+internal sealed class PageCacheStore(IOutputCacheStore inner, IHttpContextAccessor requests, CacheTagOverlap overlap)
+    : IOutputCacheBufferStore
 {
     internal static void DecorateMiddlewareStore(IApplicationBuilder app) =>
         app.ApplicationServices = new MiddlewareServices(app.ApplicationServices);
@@ -17,54 +19,74 @@ internal class PageCacheStore(IOutputCacheStore inner, IHttpContextAccessor requ
 
     public ValueTask EvictByTagAsync(string tag, CancellationToken cancellationToken) => inner.EvictByTagAsync(tag, cancellationToken);
 
-    public async ValueTask SetAsync(string key, byte[] value, string[]? tags, TimeSpan validFor, CancellationToken cancellationToken)
+    // The ASP.NET Core formatter prefers the buffered interface. Keep ordinary IOutputCacheStore writes transparent,
+    // even for middleware activated with the same provider and running inside the output-cache middleware.
+    public ValueTask SetAsync(string key, byte[] value, string[]? tags, TimeSpan validFor, CancellationToken cancellationToken) =>
+        inner.SetAsync(key, value, tags, validFor, cancellationToken);
+
+    async ValueTask<bool> IOutputCacheBufferStore.TryGetAsync(string key, PipeWriter destination, CancellationToken cancellationToken)
     {
-        var context = CurrentRequest;
-        tags = Merge(context) ?? tags;
-        if (TryBeginWrite(context, tags, out var write))
+        if (inner is IOutputCacheBufferStore buffered)
         {
-            using (write)
-            {
-                await inner.SetAsync(key, value, tags, validFor, cancellationToken);
-            }
+            return await buffered.TryGetAsync(key, destination, cancellationToken);
+        }
+
+        if (await inner.GetAsync(key, cancellationToken) is not { } value)
+        {
+            return false;
+        }
+
+        destination.Write(value);
+        return true;
+    }
+
+    async ValueTask IOutputCacheBufferStore.SetAsync(
+        string key, ReadOnlySequence<byte> value, ReadOnlyMemory<string> tags, TimeSpan validFor, CancellationToken cancellationToken)
+    {
+        var context = requests.HttpContext?.Features.Get<IOutputCacheFeature>()?.Context;
+        // The middleware passes the context's own key to the formatter, not just another key with the same text.
+        if (context is null || !ReferenceEquals(key, GetCacheKey(context)))
+        {
+            await StoreAsync(key, value, tags, validFor, cancellationToken);
+            return;
+        }
+
+        if (PageCacheTags.For(context.HttpContext)?.Merge(context) is { } merged)
+        {
+            tags = merged;
+        }
+
+        if (!overlap.TryBeginWrite(context, tags.Span, out var write))
+        {
+            // Skipping the store write alone is not a veto. The middleware returns CachedResponse to its waiters
+            // even when nothing was written. Release it after serialization so only the original caller gets it.
+            context.AllowCacheStorage = false;
+            ReleaseCachedResponse(context);
+            return;
+        }
+
+        using (write)
+        {
+            await StoreAsync(key, value, tags, validFor, cancellationToken);
         }
     }
 
-    private OutputCacheContext? CurrentRequest => requests.HttpContext?.Features.Get<IOutputCacheFeature>()?.Context;
+    private ValueTask StoreAsync(
+        string key, ReadOnlySequence<byte> value, ReadOnlyMemory<string> tags, TimeSpan validFor, CancellationToken cancellationToken) =>
+        inner is IOutputCacheBufferStore buffered
+            ? buffered.SetAsync(key, value, tags, validFor, cancellationToken)
+            : inner.SetAsync(key, value.ToArray(), tags.ToArray(), validFor, cancellationToken);
 
-    private static string[]? Merge(OutputCacheContext? context) =>
-        context is null ? null : PageCacheTags.For(context.HttpContext)?.Merge(context);
+    // ASP.NET Core 10 does not expose the selected key or a veto at the store boundary. The cache overlap tests
+    // pin both hooks, including policies that add tags in ServeResponseAsync after the response has started.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_CacheKey")]
+    private static extern string? GetCacheKey(OutputCacheContext context);
 
-    private bool TryBeginWrite(OutputCacheContext? context, ReadOnlySpan<string> tags, out IDisposable? write) =>
-        overlap.TryBeginWrite(context, tags, out write);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void ReleaseCachedResponse(OutputCacheContext context);
 
-    private sealed class BufferedStore(IOutputCacheBufferStore inner, IHttpContextAccessor requests, CacheTagOverlap overlap)
-        : PageCacheStore(inner, requests, overlap), IOutputCacheBufferStore
-    {
-        public ValueTask<bool> TryGetAsync(string key, PipeWriter destination, CancellationToken cancellationToken) =>
-            inner.TryGetAsync(key, destination, cancellationToken);
-
-        public async ValueTask SetAsync(
-            string key, ReadOnlySequence<byte> value, ReadOnlyMemory<string> tags, TimeSpan validFor, CancellationToken cancellationToken)
-        {
-            var context = CurrentRequest;
-            if (Merge(context) is { } merged)
-            {
-                tags = merged;
-            }
-
-            if (TryBeginWrite(context, tags.Span, out var write))
-            {
-                using (write)
-                {
-                    await inner.SetAsync(key, value, tags, validFor, cancellationToken);
-                }
-            }
-        }
-    }
-
-    // UseOutputCache takes its store from the application builder when middleware is created. Decorate there so the
-    // app can register or replace the store in either order. The host and request DI still use the original provider.
+    // UseOutputCache takes its store from the builder when middleware is created. Host and request DI still use
+    // the original provider, and other middleware's direct store operations pass through the adapter unchanged.
     private sealed class MiddlewareServices(IServiceProvider services) : IKeyedServiceProvider
     {
         private readonly Lazy<IOutputCacheStore?> _store = new(() =>
@@ -76,9 +98,7 @@ internal class PageCacheStore(IOutputCacheStore inner, IHttpContextAccessor requ
 
             var requests = services.GetRequiredService<IHttpContextAccessor>();
             var overlap = services.GetRequiredService<CacheTagOverlap>();
-            return store is IOutputCacheBufferStore buffered
-                ? new BufferedStore(buffered, requests, overlap)
-                : new PageCacheStore(store, requests, overlap);
+            return new PageCacheStore(store, requests, overlap);
         });
 
         public object? GetService(Type serviceType) =>

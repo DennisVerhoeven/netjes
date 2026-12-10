@@ -10,6 +10,104 @@ public class CacheTagOverlapTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    public class WaitingRequests
+    {
+        [Fact]
+        public async Task RevalidateTagAsync_DuringARender_DoesNotReuseItForAWaitingRequest()
+        {
+            var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", async (IPageCacheTags tags, CancellationToken cancellation) =>
+                {
+                    var revision = Interlocked.Increment(ref calls);
+                    if (revision == 1)
+                    {
+                        read.SetResult();
+                        await resume.Task.WaitAsync(cancellation);
+                    }
+
+                    tags.Add("file:1");
+                    return revision.ToString();
+                }).CacheOutput(),
+                beforeOutputCache: a => a.Use((http, next) =>
+                {
+                    var response = next(http);
+                    // The in-memory lookup and request policies complete synchronously. If this request joins the
+                    // first render, the cache middleware has already reached its wait by the time next returns.
+                    if (http.Request.Headers.ContainsKey("After-Eviction"))
+                    {
+                        waiting.SetResult();
+                    }
+
+                    return response;
+                }));
+
+            using var secondClient = app.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false });
+            secondClient.DefaultRequestHeaders.Add("After-Eviction", "1");
+            var first = app.Client.GetStringAsync("/file", Ct);
+            Task<string> second;
+            try
+            {
+                await read.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+                await app.Services.GetRequiredService<IPageCache>().RevalidateTagAsync("file:1", Ct);
+                second = secondClient.GetStringAsync("/file", Ct);
+                await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            }
+            finally
+            {
+                resume.SetResult();
+            }
+
+            Assert.Equal("1", await first);
+            Assert.Equal("2", await second);
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+    }
+
+    public class DirectStoreWrites
+    {
+        [Fact]
+        public async Task CacheOutput_DoesNotChangeTagsOnAnUnrelatedMiddlewareWrite()
+        {
+            var calls = 0;
+            await using var app = new CacheTagTestApp(
+                ["app/page.tsx"],
+                map: a => a.MapGet("/file", (IPageCacheTags tags) =>
+                {
+                    tags.Add("file:1");
+                    return Interlocked.Increment(ref calls).ToString();
+                }).CacheOutput(),
+                afterOutputCache: a => a.UseMiddleware<WritesToStore>());
+
+            Assert.Equal("1", await app.Client.GetStringAsync("/file", Ct));
+            var store = app.Services.GetRequiredService<IOutputCacheStore>();
+            var cache = app.Services.GetRequiredService<IPageCache>();
+            Assert.Equal(new byte[] { 1 }, await store.GetAsync("independent-entry", Ct));
+
+            await cache.RevalidateTagAsync("file:1", Ct);
+            Assert.Equal(new byte[] { 1 }, await store.GetAsync("independent-entry", Ct));
+            await cache.RevalidateTagAsync("independent-tag", Ct);
+            Assert.Null(await store.GetAsync("independent-entry", Ct));
+            Assert.Equal("2", await app.Client.GetStringAsync("/file", Ct));
+        }
+
+        private sealed class WritesToStore(RequestDelegate next, IOutputCacheStore store)
+        {
+            public async Task Invoke(HttpContext http)
+            {
+                await next(http);
+                if (http.Request.Path == "/file")
+                {
+                    await store.SetAsync("independent-entry", [1], ["independent-tag"], TimeSpan.FromMinutes(1), http.RequestAborted);
+                }
+            }
+        }
+    }
+
     public class OuterCacheMiddleware
     {
         [Theory]

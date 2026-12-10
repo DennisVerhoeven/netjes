@@ -16,6 +16,7 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
     private readonly Action<IEndpointRouteBuilder> _map;
     private readonly Action<IServiceCollection>? _services;
     private readonly Action<IApplicationBuilder>? _beforeOutputCache;
+    private readonly Action<IApplicationBuilder>? _afterOutputCache;
     private readonly string _environment;
     private readonly bool _outputCache;
     private readonly ListLoggerProvider _logs = new();
@@ -27,11 +28,13 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
         Action<IServiceCollection>? services = null,
         string environment = "Testing",
         bool outputCache = true,
-        Action<IApplicationBuilder>? beforeOutputCache = null)
+        Action<IApplicationBuilder>? beforeOutputCache = null,
+        Action<IApplicationBuilder>? afterOutputCache = null)
     {
         _map = map;
         _services = services;
         _beforeOutputCache = beforeOutputCache;
+        _afterOutputCache = afterOutputCache;
         _environment = environment;
         _outputCache = outputCache;
         foreach (var file in files)
@@ -77,6 +80,7 @@ internal sealed class CacheTagTestApp : WebApplicationFactory<CacheTagTestApp>
                     app.UseOutputCache();
                 }
 
+                _afterOutputCache?.Invoke(app);
                 app.UseEndpoints(endpoints =>
                 {
                     _map(endpoints);
