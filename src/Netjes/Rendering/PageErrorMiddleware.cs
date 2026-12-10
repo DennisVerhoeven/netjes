@@ -22,12 +22,11 @@ internal sealed class PageErrorMiddleware(
     public async Task InvokeAsync(HttpContext http, PageRenderer renderer)
     {
         var previous = http.Features.Get<NotFoundHandlers.Pass>();
-        var probing = GeneratedImagePageProbe.IsActive(http);
-        var pass = probing ? null : notFoundHandlers.BeginPass(http, redirects);
+        var pass = notFoundHandlers.BeginPass(http, redirects);
         http.Features.Set(pass);
         try
         {
-            await InvokePassAsync(http, renderer, pass, probing);
+            await InvokePassAsync(http, renderer, pass);
         }
         finally
         {
@@ -35,7 +34,7 @@ internal sealed class PageErrorMiddleware(
         }
     }
 
-    private async Task InvokePassAsync(HttpContext http, PageRenderer renderer, NotFoundHandlers.Pass? pass, bool probing)
+    private async Task InvokePassAsync(HttpContext http, PageRenderer renderer, NotFoundHandlers.Pass? pass)
     {
         var endpoint = http.GetEndpoint();
         if (endpoint?.Metadata.GetMetadata<PageEndpointMetadata>() is null)
@@ -70,7 +69,7 @@ internal sealed class PageErrorMiddleware(
                 await next(http);
             }
 
-            if (!probing && IsEmptyErrorResponse(http.Response) && pass?.HasAnswered != true)
+            if (IsEmptyErrorResponse(http.Response) && pass?.HasAnswered != true)
             {
                 var status = http.Response.StatusCode;
                 if (IsActionCall(http))
@@ -97,13 +96,6 @@ internal sealed class PageErrorMiddleware(
             }
 
             http.Response.Clear();
-            if (probing)
-            {
-                http.Response.StatusCode = ex is BadHttpRequestException badProbe
-                    ? badProbe.StatusCode : StatusCodes.Status500InternalServerError;
-                return;
-            }
-
             if (IsActionCall(http))
             {
                 // Before the action's own filters ran (binding in Development throws): still an action response.

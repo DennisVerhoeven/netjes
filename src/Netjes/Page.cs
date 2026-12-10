@@ -196,7 +196,7 @@ public sealed class PageResult : IResult
         var renderer = httpContext.RequestServices.GetRequiredService<PageRenderer>();
         try
         {
-            if (_kind == Kind.Props && !GeneratedImagePageProbe.IsActive(httpContext))
+            if (_kind == Kind.Props)
             {
                 AddCacheTags(httpContext);
             }

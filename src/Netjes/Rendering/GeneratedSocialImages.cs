@@ -23,7 +23,7 @@ using Netjes.Sidecar;
 namespace Netjes.Rendering;
 
 internal sealed class GeneratedSocialImages(
-    NetjesContext context, IRouteTableProvider routes, ISsrRenderer ssr, LayoutLoaderRegistry layouts,
+    NetjesContext context, IRouteTableProvider routes, ISsrRenderer ssr,
     IOptions<JsonOptions> json, IHostEnvironment environment, ILogger<GeneratedSocialImages> logger) : IDisposable
 {
     private readonly ConditionalWeakTable<RouteTable, Generator[]> _perTable = new();
@@ -73,13 +73,12 @@ internal sealed class GeneratedSocialImages(
             return [];
         }
 
-        var ownerByFolder = table.Pages.Where(r => r.IsFromTheApp)
-            .SelectMany(page => SocialImageFiles.FoldersFor(page).Select(folder => (folder, page)))
-            .GroupBy(pair => pair.folder, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(pair => pair.page).ToArray(), StringComparer.Ordinal);
+        var folders = table.Pages.Where(r => r.IsFromTheApp)
+            .SelectMany(SocialImageFiles.FoldersFor)
+            .Distinct(StringComparer.Ordinal);
 
         var generated = new List<Generator>();
-        foreach (var (folder, pages) in ownerByFolder)
+        foreach (var folder in folders)
         {
             if (folder.Split('/').Any(part => part.StartsWith("[...", StringComparison.Ordinal) || part.StartsWith("[[...", StringComparison.Ordinal)))
             {
@@ -108,16 +107,11 @@ internal sealed class GeneratedSocialImages(
                 var parameters = route.Where(p => p.StartsWith('[')).Select(p => p[1..^1]).ToArray();
                 var suffix = "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(folder)))[..12];
                 generated.Add(new($"{context.AppDirectory}/{sources[0]}", "/" + prefix, kind, folder, suffix,
-                    route.Length != parts.Length - 1 || parameters.Length > 0, parameters,
-                    pages[0].Segments.Where(s => AtOrAbove(s.Id, folder)).Select(s => s.Id).ToArray()));
+                    route.Length != parts.Length - 1 || parameters.Length > 0, parameters));
             }
         }
 
         return [.. generated];
-
-        bool AtOrAbove(string segment, string folder) =>
-            segment == context.AppDirectory || segment.StartsWith(context.AppDirectory + "/", StringComparison.Ordinal)
-            && (segment[(context.AppDirectory.Length + 1)..] == folder || folder.StartsWith(segment[(context.AppDirectory.Length + 1)..] + "/", StringComparison.Ordinal));
     }
 
     private static Inventory? ReadInventory(NetjesContext context)
@@ -139,50 +133,6 @@ internal sealed class GeneratedSocialImages(
         {
             throw new NetjesStartupException("Could not read the generated social image inventory. Rebuild the app's SSR assets.", ex);
         }
-    }
-
-    internal void AddConventions(ImageRoute route, EndpointBuilder builder, IEnumerable<Action<EndpointBuilder>> pageConventions)
-    {
-        var firstInherited = builder.Metadata.Count;
-        foreach (var loader in route.Image.Segments.Select(layouts.Find).OfType<LayoutLoader>())
-        {
-            loader.Conventions.ForEach(convention => convention(builder));
-            loader.FinallyConventions.ForEach(convention => convention(builder));
-        }
-
-        foreach (var convention in pageConventions)
-        {
-            convention(builder);
-        }
-
-        // The page's real endpoint supplies inherited authorization in its own routing context.
-        for (var i = builder.Metadata.Count - 1; i >= firstInherited; i--)
-        {
-            if (builder.Metadata[i] is IAuthorizeData or AuthorizationPolicy or IAuthorizationRequirementData or IAllowAnonymous)
-            {
-                builder.Metadata.RemoveAt(i);
-            }
-        }
-
-        builder.Metadata.Add(route);
-        builder.Metadata.Add(route.Image);
-        builder.Metadata.Add(NetjesEndpointMetadata.Instance);
-    }
-
-    // The fallback authorization policy is evaluated on the page, not again on the image URL. A policy explicitly
-    // added to the image's own loader is still enforced by the app's authorization middleware.
-    internal static void UsePageFallbackPolicy(EndpointBuilder builder)
-    {
-        builder.Metadata.Remove(PageFallbackChecked.Instance);
-        if (!ConventionAuthorization.AsksForAuthorization(builder.Metadata))
-        {
-            builder.Metadata.Add(PageFallbackChecked.Instance);
-        }
-    }
-
-    private sealed class PageFallbackChecked : IAllowAnonymous
-    {
-        public static readonly PageFallbackChecked Instance = new();
     }
 
     internal async ValueTask<(IReadOnlyList<FileMetadataPayload>? Files, bool Complete)> ForPageAsync(PageRoute page, HttpContext http,
@@ -309,30 +259,22 @@ internal sealed class GeneratedSocialImages(
     internal bool IsServedAt(string url) => Current.SelectMany(RoutesFor).Any(route =>
         route.PagePathFor(PathString.FromUriComponent(url)) is not null);
 
-    // Before output caching, so neither an alternative spelling nor a request that failed authorization can get a hit.
+    internal sealed record PreparedRequest(Endpoint Endpoint, PathString PathBase, PathString Path, bool Private)
+    {
+        internal bool Loaded { get; set; }
+        internal PageResult? Result { get; set; }
+    }
+
+    // Check address spelling before the app's auth and cache middleware. Authorization itself is left to the app.
     internal static async Task PrepareAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.Features.Get<GeneratedImagePageProbe>() is { } probe)
-        {
-            if (probe.OwnsPage(http))
-            {
-                await next(http);
-            }
-            else
-            {
-                http.Response.StatusCode = StatusCodes.Status404NotFound;
-            }
-
-            return;
-        }
-
         if (http.GetEndpoint() is not { } endpoint || endpoint.Metadata.GetMetadata<ImageRoute>() is not { } image)
         {
             await next(http);
             return;
         }
 
-        if (http.Request.QueryString.HasValue || image.PagePathBelowImage(http.Request.Path) is not { } pagePath
+        if (http.Request.QueryString.HasValue || image.PagePathFor(http.Request.Path, out var values) is not { } pagePath
             || !MetadataFiles.IsPlainRequest(http, pagePath.TrimEnd('/') + "/" + image.Name))
         {
             http.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -340,19 +282,21 @@ internal sealed class GeneratedSocialImages(
             return;
         }
 
-        var (status, privatePage) = await GeneratedImagePagePipeline.CheckAsync(http, pagePath, image);
-        if (status != StatusCodes.Status200OK)
+        if (image.HasCatchAll)
         {
-            http.Response.StatusCode = status;
-            NoStore.Force(http, "private, no-store");
-            return;
+            var name = image.Page.Parameters[^1].Name;
+            http.Request.RouteValues.Remove("netjes-image-path");
+            if (values![name] is string[] { Length: > 0 } segments)
+            {
+                http.Request.RouteValues[name] = string.Join('/', segments);
+            }
         }
 
-        http.Items[PageChecked] = CheckedAddress.From(http);
-        if (privatePage || ConventionAuthorization.AsksForAuthorization(endpoint.Metadata))
-        {
-            http.Items[PrivateImage] = true;
-        }
+        var hasPolicy = ConventionAuthorization.AsksForAuthorization(endpoint.Metadata)
+            || endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null
+            && http.RequestServices.GetService<IAuthorizationPolicyProvider>() is { } provider
+            && await provider.GetFallbackPolicyAsync() is not null;
+        http.Features.Set(new PreparedRequest(endpoint, http.Request.PathBase, http.Request.Path, hasPolicy || HasCredentials(http)));
 
         if (IsPrivate(http))
         {
@@ -371,24 +315,17 @@ internal sealed class GeneratedSocialImages(
         await next(http);
     }
 
-    private static readonly object PageChecked = new();
-    private static readonly object PrivateImage = new();
+    private static bool IsPrepared(HttpContext http) =>
+        http.Features.Get<PreparedRequest>() is { } prepared && prepared.Endpoint == http.GetEndpoint()
+        && string.Equals(prepared.PathBase.Value, http.Request.PathBase.Value, StringComparison.Ordinal)
+        && string.Equals(prepared.Path.Value, http.Request.Path.Value, StringComparison.Ordinal)
+        && !http.Request.QueryString.HasValue;
 
-    private readonly record struct CheckedAddress(Endpoint? Endpoint, string? PathBase, string? Path, QueryString Query)
+    internal static bool CanUseSharedCache(HttpContext http) => IsPrepared(http) && !IsPrivate(http);
+
+    internal static bool RequirePreparedRequest(HttpContext http)
     {
-        internal static CheckedAddress From(HttpContext http) =>
-            new(http.GetEndpoint(), http.Request.PathBase.Value, http.Request.Path.Value, http.Request.QueryString);
-    }
-
-    private static bool HasCheckedPage(HttpContext http) =>
-        http.Items.TryGetValue(PageChecked, out var value) && value is CheckedAddress address && address == CheckedAddress.From(http);
-
-    internal static bool CanUseSharedCache(HttpContext http) => HasCheckedPage(http) && !IsPrivate(http);
-
-    // Nothing may run an image loader or generator if routing skipped the page check middleware.
-    internal static bool RequirePageCheck(HttpContext http)
-    {
-        if (HasCheckedPage(http))
+        if (IsPrepared(http))
         {
             return true;
         }
@@ -398,19 +335,19 @@ internal sealed class GeneratedSocialImages(
         return false;
     }
 
-    internal static bool IsPrivate(HttpContext http) => http.Items.ContainsKey(PrivateImage)
-        || http.Request.Headers.ContainsKey(HeaderNames.Cookie) || http.Request.Headers.ContainsKey(HeaderNames.Authorization)
+    private static bool IsPrivate(HttpContext http) => http.Features.Get<PreparedRequest>()?.Private == true || HasCredentials(http);
+
+    private static bool HasCredentials(HttpContext http) =>
+        http.Request.Headers.ContainsKey(HeaderNames.Cookie) || http.Request.Headers.ContainsKey(HeaderNames.Authorization)
         || http.User.Identities.Any(identity => identity.IsAuthenticated);
+
+    internal static bool CanRender(PageResult? result) =>
+        result is { ResultKind: PageResult.Kind.Props, StatusCode: null or StatusCodes.Status200OK };
 
     internal async Task ExecuteAsync(HttpContext http, Generator image, PageResult result)
     {
-        if (!RequirePageCheck(http))
-        {
-            return;
-        }
-
         NoStore.Force(http, "private, no-store");
-        if (result.ResultKind != PageResult.Kind.Props || result.StatusCode is { } status && status != StatusCodes.Status200OK)
+        if (!CanRender(result))
         {
             http.Response.StatusCode = result.ResultKind switch
             {
@@ -483,7 +420,7 @@ internal sealed class GeneratedSocialImages(
     internal sealed record Inventory(string Version, string[] Files);
 
     internal sealed record Generator(string File, string Pattern, string Kind, string Folder, string Suffix,
-        bool NeedsSuffix, string[] Parameters, string[] Segments)
+        bool NeedsSuffix, string[] Parameters)
     {
         internal bool AppliesTo(PageRoute page) => Folder.Length == 0
             || page.Folder == Folder || page.Folder.StartsWith(Folder + "/", StringComparison.Ordinal);
@@ -499,16 +436,19 @@ internal sealed class GeneratedSocialImages(
         internal bool HasCatchAll => Page.Parameters.Any(p => p.Kind != RouteParameterKind.Single);
 
         // A catch-all has to stay last in an ASP.NET Core template. A suffix constraint selects just its image;
-        // the page is then matched again without that filename, including the catch-all's own constraints.
+        // PagePathFor checks the concrete path without that filename before the endpoint can answer.
         internal string Template => HasCatchAll
             ? Page.Template[..Page.Template.LastIndexOf('/')] + "/{**netjes-image-path:regex((^|/)" + Regex.Escape(Name) + "$)}"
             : Page.Template.TrimEnd('/') + "/" + Name;
 
-        internal string? PagePathFor(PathString path)
+        internal string? PagePathFor(PathString path) => PagePathFor(path, out _);
+
+        internal string? PagePathFor(PathString path, out Dictionary<string, object?>? values)
         {
+            values = null;
             var parts = (path.Value ?? "").Split('/');
             if (PagePathBelowImage(path) is not { } page
-                || SlotPattern.ParamsFor(_parts, parts[1..^1]) is not { } values
+                || (values = SlotPattern.ParamsFor(_parts, parts[1..^1])) is null
                 || Url(values) is not { } url || PathString.FromUriComponent(url).Value != path.Value)
             {
                 return null;
@@ -517,7 +457,7 @@ internal sealed class GeneratedSocialImages(
             return page;
         }
 
-        internal string? PagePathBelowImage(PathString path)
+        private string? PagePathBelowImage(PathString path)
         {
             var parts = (path.Value ?? "").Split('/');
             if (parts.Length < 2 || parts[^1] != Name || !parts[1..^1].All(SafePart))

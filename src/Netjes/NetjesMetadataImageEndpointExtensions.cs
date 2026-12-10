@@ -27,7 +27,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         }
 
         var images = endpoints.ServiceProvider.GetRequiredService<GeneratedSocialImages>();
-        var pages = endpoints.ServiceProvider.GetRequiredService<PagesEndpointDataSource>();
+        var imageEndpoints = endpoints.ServiceProvider.GetRequiredService<GeneratedImageEndpoints>();
         var image = images.Require(pattern);
         var name = $"The metadata image loader of {image.File} ({image.Pattern})";
         var type = PagePropsMetadata.UnwrapAwaitable(loader.Method.ReturnType);
@@ -48,25 +48,16 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         }
 
         images.Register(image);
-        var builders = images.RoutesFor(image).Select(route =>
-        {
-            var builder = endpoints.MapMethods(route.Template, [HttpMethods.Get, HttpMethods.Head], loader)
-                .WithDisplayName($"Generated social image {image.Pattern} for {route.Page.Pattern}")
-                .ExcludeFromDescription();
-            builder.Add(endpoint => images.AddConventions(route, endpoint, pages.PageConventions));
-            return (IEndpointConventionBuilder)builder;
-        }).ToArray();
-        var imageEndpoints = new RouteHandlerBuilder(builders);
-        imageEndpoints.Finally(GeneratedSocialImages.UsePageFallbackPolicy);
-        return new RouteHandlerBuilder([new ImageConventions(imageEndpoints)])
+        imageEndpoints.AttachTo(endpoints);
+        var builders = images.RoutesFor(image).Select(route => (IEndpointConventionBuilder)imageEndpoints
+            .MapMethods(route.Template, [HttpMethods.Get, HttpMethods.Head], loader)
+            .WithDisplayName(GeneratedImageEndpoints.DisplayName(route))
+            .WithMetadata(route)
+            .ExcludeFromDescription()).ToArray();
+        return new RouteHandlerBuilder(builders)
             .AddEndpointFilter(EndAborted)
             .AddEndpointFilter(async (invocation, next) =>
             {
-                if (!GeneratedSocialImages.RequirePageCheck(invocation.HttpContext))
-                {
-                    return Results.Empty;
-                }
-
                 var response = await next(invocation);
                 var result = response switch
                 {
@@ -74,20 +65,9 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                     ITypedPageResult typed => typed.Inner,
                     _ => throw new InvalidOperationException($"{name} returned no page result."),
                 };
-                await images.ExecuteAsync(invocation.HttpContext, image, result);
+                invocation.HttpContext.Features.Get<GeneratedSocialImages.PreparedRequest>()!.Result = result;
                 return Results.Empty;
             });
-    }
-
-    private sealed class ImageConventions(RouteHandlerBuilder endpoints) : IEndpointConventionBuilder
-    {
-        public void Add(Action<EndpointBuilder> convention) => endpoints.Add(convention);
-
-        public void Finally(Action<EndpointBuilder> convention) => endpoints.Finally(builder =>
-        {
-            convention(builder);
-            GeneratedSocialImages.UsePageFallbackPolicy(builder);
-        });
     }
 
     private static bool BindsImageInput(

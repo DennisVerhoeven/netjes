@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Primitives;
-using Netjes.Rendering;
 
 namespace Netjes.Routing;
 
@@ -18,8 +17,7 @@ namespace Netjes.Routing;
 /// (<see cref="PageConventions"/>).
 /// </summary>
 internal sealed class PagesEndpointDataSource(
-    IRouteTableProvider routes, PageLoaderRegistry loaders, LayoutLoaderRegistry layouts, RouteSources sources,
-    GeneratedSocialImages generatedImages)
+    IRouteTableProvider routes, PageLoaderRegistry loaders, LayoutLoaderRegistry layouts, RouteSources sources)
     : EndpointDataSource, IEndpointConventionBuilder
 {
     private static readonly HttpMethodMetadata ReadMethods = new([HttpMethods.Get, HttpMethods.Head]);
@@ -81,21 +79,6 @@ internal sealed class PagesEndpointDataSource(
 
             _conventions.ForEach(convention => convention(builder));
             _finallyConventions.ForEach(convention => convention(builder));
-            endpoints.Add(builder.Build());
-        }
-
-        foreach (var route in generatedImages.Current.Where(image => !generatedImages.IsMapped(image)).SelectMany(generatedImages.RoutesFor))
-        {
-            var image = route.Image;
-            var builder = new RouteEndpointBuilder(
-                http => generatedImages.ExecuteAsync(http, image, Page.Props().Inner),
-                RoutePatternFactory.Parse(route.Template), order: 0)
-            {
-                DisplayName = $"Generated social image {image.Pattern} for {route.Page.Pattern}",
-            };
-            builder.Metadata.Add(ReadMethods);
-            generatedImages.AddConventions(route, builder, PageConventions);
-            GeneratedSocialImages.UsePageFallbackPolicy(builder);
             endpoints.Add(builder.Build());
         }
 
