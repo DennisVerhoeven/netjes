@@ -45,7 +45,7 @@ The package adds build targets to the project: `using Netjes` when implicit usin
 
 ## Documentation
 
-Use `AddNetjesImageSource` to let the optimizer read public images from an app's file store. For private files, use `IImageTransformer` inside the app's own permission-checked endpoint. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
+Use `AddNetjesImageSource` to let the optimizer read specific public revisions from an app's file store. For private raster files, use `IImageTransformer` inside the app's own permission-checked endpoint. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
 
 - [Getting started](https://github.com/DennisVerhoeven/netjes/blob/main/docs/getting-started.md)
 - [All guides](https://github.com/DennisVerhoeven/netjes/blob/main/docs/README.md)

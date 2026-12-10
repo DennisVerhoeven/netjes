@@ -26,7 +26,7 @@ builder.Services.AddNetjesSkiaImages(o =>
 ## What it does
 
 - Decodes PNG, JPEG and WebP only, and only bytes that start with the declared format's signature. Output is WebP when the browser accepts it, otherwise JPEG and WebP sources keep their format and PNG stays PNG.
-- Applies EXIF orientation, then cuts to a requested aspect around the source crop and focal point. It decodes large JPEGs at a reduced size when there is no crop.
+- Applies EXIF orientation, then cuts to a requested aspect around the source crop and focal point. An invalid crop is ignored as a whole. It decodes large JPEGs at a reduced size when there is no crop.
 - GIFs (possibly animated) and AVIFs pass through unchanged. Every other format (BMP and ICO, for example), bytes that do not match their declared format, and images that fail to decode are refused, not passed through.
 - Images whose header declares more than `MaxPixels` are refused before decoding (refused like any other image it cannot process), since a small file can claim a huge size.
 - A refused image answers 400 from the endpoint when it is a local file or a registered public source and 502 when it is a remote image (the remote host supplied bad bytes).

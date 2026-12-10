@@ -81,7 +81,7 @@ export default definePage(pages['/blog/[slug]'], function Post({ title, body }) 
 - Caching, streaming and static export have sharp edges: read [references/caching-and-streaming.md](references/caching-and-streaming.md) before using `.CachePage`, `Page.Defer`, `netjes export` or `netjes/service-worker` (offline pages).
 - Shipping: [references/deployment.md](references/deployment.md).
 
-For images from an app's file store, use `AddNetjesImageSource` only for public files. Return a version and cache tags, and configure `Netjes:Images:Aspects` for the cuts the app needs. Private images use `IImageTransformer` after the app's own authorization, outside output caching.
+For images from an app's file store, register `AddNetjesImageSource` with a stable cache namespace and return only public files. Open the exact public revision using an immutable key or conditional read. Configure `Netjes:Images:Aspects` for the cuts the app needs. Private raster images use `IImageTransformer` after the app's own authorization, outside output caching. The transformer does not accept SVG inputs.
 
 ## Commands
 

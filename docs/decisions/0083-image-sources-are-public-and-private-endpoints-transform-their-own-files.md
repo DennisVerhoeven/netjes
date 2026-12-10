@@ -8,11 +8,11 @@ An app's file store is not always `public/` or an HTTP host. Public images in th
 
 ## Decision
 
-An app registers a public source at a path prefix. The longest case-sensitive segment match wins and is given a canonical suffix. Its answer cannot depend on the visitor. The source resolves the public record before a cache lookup. A found record names the version and optional tags and supplies a stream that the optimizer opens only on a miss, within the processing slots and byte limit. A missing record does not use a cached copy. A moved record can redirect to a new URL within the same source, preserving the variant in a short-lived 308.
+An app registers a public source with a path prefix and stable cache namespace. The longest case-sensitive segment match wins and is given a canonical suffix. Its answer cannot depend on the visitor. The source resolves the public record before any cache lookup, within its metadata slot and deadline. A found record names the exact revision and optional tags. On a miss the optimizer requests only that revision within a separate stream slot, deadline and byte limit. An immutable key or conditional read binds the stream to the public decision, and no response reuses a validator when that revision cannot open on a miss. Stream slots stay held until processing finishes, but the shared processing pool is not held during source I/O. A missing record does not use a cached copy. A moved record can redirect to a new URL within the same registration, preserving the variant in a short-lived 308.
 
-The app decides which aspects the endpoint serves. Crop and focal point come from the source, not the public query. For a requested aspect, SkiaSharp fits the largest rectangle within the upright crop and puts its center as close to the focal point as the crop permits. The document advertises the allow-list and whether the processor cuts. Without a server cut, `<Image>` uses CSS to keep the shape.
+The app decides which aspects the endpoint serves. The endpoint validates the transform even on a cache hit. Crop and focal point come from the source, not the public query. For a requested aspect, SkiaSharp fits the largest rectangle within the upright crop and puts its center as close to the focal point as the crop permits. An invalid crop is discarded as a whole. The document advertises the allow-list and whether the processor cuts. Without a server cut, `<Image>` uses CSS to keep the shape.
 
-Private endpoints check permission themselves and can call `IImageTransformer` for the same validation, slots and processor. They never go through the public optimizer and are responsible for their own response headers.
+Private endpoints check permission themselves and can call `IImageTransformer` for the same transform validation, processing slots and processor. It rejects SVG regardless of the optimizer setting. Serving private SVG requires an explicitly sandboxed response path in the app. Private images never go through the public optimizer, and the app sets its own response headers.
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ Private endpoints check permission themselves and can call `IImageTransformer` f
 
 ## Consequences
 
-Copies from registered sources can be reused by the server, keyed by source version and variant. Browsers must revalidate them so they do not get a fresh cache lifetime after a file is withdrawn. Tags let the app remove all its versions and variants from the server's store on change. Static and remote images keep their existing caching rules.
+The server cache key and ETag include the source namespace, revision, request origin and base path, variant and processing-policy version. Separate namespaces isolate stores on a shared cache, and the request origin isolates host-scoped stores. Policy changes, including disabling SVG or changing SkiaSharp's pixel cap, invalidate earlier variants. Browsers must revalidate copies so they do not get a fresh cache lifetime after a file is withdrawn. Tags let the app remove all its versions and variants from the server's store on change. Static and remote images keep their existing caching lifetimes.

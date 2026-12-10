@@ -686,7 +686,7 @@ The headers between the client router and the server, for tests and proxies.
 
 ```csharp
 public static IServiceCollection AddNetjesImageSource(
-    this IServiceCollection services, string prefix, Func<IServiceProvider, IImageSource> factory);
+    this IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, IImageSource> factory);
 
 namespace Netjes.Images;
 
@@ -698,7 +698,7 @@ public interface IImageSource
 public abstract record ImageSourceResult
 {
     public sealed record Found(
-        long Length, Func<CancellationToken, ValueTask<Stream>> OpenReadAsync,
+        long Length, Func<string, CancellationToken, ValueTask<Stream?>> OpenReadAsync,
         string Version, ImageCut? Cut = null, IReadOnlyList<string>? CacheTags = null) : ImageSourceResult;
     public sealed record NotFound : ImageSourceResult;
     public sealed record Moved(string Url) : ImageSourceResult;
@@ -709,7 +709,7 @@ public sealed record ImageCrop(double X, double Y, double Width, double Height);
 public sealed record ImageFocus(double X, double Y);
 ```
 
-Registers a public image source at a canonical, app-relative path prefix. The factory uses the request service scope. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. The endpoint takes ownership of a stream opened through `Found`. Change `Version` when the bytes or framing change. A `Moved` URL stays under the same prefix and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
+Registers a public image source at a canonical, app-relative path prefix. The factory uses the request service scope. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use a distinct `cacheNamespace` for different stores that use the same output cache. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. The endpoint disposes the stream. Change `Version` when the bytes or framing change. Honor the supplied cancellation tokens during resolution, opening and reading. A `Moved` URL must stay with the same registration and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
 
 ### IImageTransformer and its types
 
@@ -732,7 +732,7 @@ public abstract record ImageTransformResult
 }
 ```
 
-Registered by `AddNetjes`. Call it after access to a file is authorized, from an app endpoint outside output caching. It validates the request against `Netjes:Images`, negotiates the format with `Accept` and uses the same limits and processor as the optimizer. It does not set response headers. A `Rejected` result is a bad input or an image the processor refused. `Busy` means the queue is full. See [private images](../guides/images.md#private-images).
+Registered by `AddNetjes`. Call it after access to a file is authorized, from an app endpoint outside output caching. It validates the request against `Netjes:Images`, negotiates the format with `Accept` and uses the same limits and processor as the optimizer. It rejects SVG inputs regardless of `AllowSvg` and does not set response headers. A `Rejected` result is a bad input or an image the processor refused. `Busy` means the queue is full. See [private images](../guides/images.md#private-images).
 
 ### IImageProcessor and its types
 
@@ -743,6 +743,7 @@ public interface IImageProcessor
 {
     IReadOnlyList<string> OutputFormats { get; }
     bool Cuts => false;
+    string CacheVersion => "";
     ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken);
 }
 
@@ -763,6 +764,7 @@ The image endpoint and transformer use the registered `IImageProcessor` (by defa
 - `ImageSource`: the original bytes and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.
 - `ImageTransform`: one of the configured widths (do not upscale past the source), the quality (1 to 100), and an output format from `OutputFormats`, or `null` to keep the source's.
 - `Cuts`: advertise support for `ImageTransform.Aspect` (width divided by height) and `Cut` (fractions of the upright image). The default processor does not cut.
+- `CacheVersion`: a stable version for registered-source cache keys and ETags. Change it when processor settings or behavior change without a new assembly version. SkiaSharp includes its pixel cap.
 - `ProcessedImage`: the bytes to send and their media type.
 - `ImageRejectedException`: throw it to refuse an image (too many pixels, say); the endpoint answers with its message, 400 for a local or registered image and 502 for a remote one.
 - `PassThroughImageProcessor`: the default, which serves images unchanged (but cached).
@@ -778,6 +780,7 @@ public sealed class SkiaImageProcessor : IImageProcessor
     public SkiaImageProcessor(SkiaImageOptions options);
     public SkiaImageProcessor();
     public bool Cuts { get; }
+    public string CacheVersion { get; }
 }
 ```
 
