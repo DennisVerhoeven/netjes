@@ -79,13 +79,16 @@ internal sealed class PageRenderer(
             return;
         }
 
+        if (http.Features.Get<GeneratedImagePageProbe>() is { } probe)
+        {
+            probe.RecordPage(http, pattern, status);
+            return;
+        }
+
         await RenderAsync(http, route.Pattern, route.File, null, loaded.Segments, props, status, ParamsFor(http, route), queries, metadata);
     }
 
     private sealed record LoadedSegments(List<SegmentPayload> Segments, PageResult? Stop, int StoppedAt);
-
-    internal async Task<bool> ImagePageExistsAsync(HttpContext http, string pattern) =>
-        routes.Current.Find(pattern) is { } route && (await LoadSegmentsAsync(http, route.Segments, route)).Stop is null;
 
     /// <summary>
     /// Runs the layout loaders of <paramref name="segments"/>, outermost first, stopping at the first that does not
@@ -137,7 +140,10 @@ internal sealed class PageRenderer(
                         return new LoadedSegments(loaded, result, i);
                     }
 
-                    result.AddCacheTags(http);
+                    if (!GeneratedImagePageProbe.IsActive(http))
+                    {
+                        result.AddCacheTags(http);
+                    }
                     // Of a layout loader's metadata only the lang is used: the head's tags are the page's.
                     payload = payload with { Props = result.ResultProps ?? NoProps, Key = key, Lang = result.ResultMetadata?.Lang };
                 }
@@ -196,8 +202,13 @@ internal sealed class PageRenderer(
     };
 
     /// <summary>The nearest not-found boundary of the request's page, else the root one, else the built-in page.</summary>
-    public async Task RenderNotFoundAsync(HttpContext http) =>
-        await RenderBoundaryAsync(http, Boundary.NotFound, StatusCodes.Status404NotFound, props: null, await RefusedSegmentAsync(http));
+    public async Task RenderNotFoundAsync(HttpContext http)
+    {
+        if (!SetProbeStatus(http, StatusCodes.Status404NotFound))
+        {
+            await RenderBoundaryAsync(http, Boundary.NotFound, StatusCodes.Status404NotFound, props: null, await RefusedSegmentAsync(http));
+        }
+    }
 
     public async Task RenderErrorAsync(HttpContext http, Exception exception)
     {
@@ -230,6 +241,11 @@ internal sealed class PageRenderer(
     /// </param>
     public async Task RenderStatusAsync(HttpContext http, int status, bool denied = false)
     {
+        if (SetProbeStatus(http, status))
+        {
+            return;
+        }
+
         var limit = denied ? await FirstDeniedSegmentAsync(http, RouteOf(http)?.Segments ?? []) : await RefusedSegmentAsync(http);
         var boundary = status switch
         {
@@ -374,6 +390,11 @@ internal sealed class PageRenderer(
     private async Task RenderBoundaryAsync(
         HttpContext http, Boundary boundary, int status, object? props, int? limit = null, bool includeLimit = false)
     {
+        if (SetProbeStatus(http, status))
+        {
+            return;
+        }
+
         var table = routes.Current;
         var route = RouteOf(http);
         var parameters = route is null ? NoParams : ParamsFor(http, route);
@@ -553,6 +574,15 @@ internal sealed class PageRenderer(
     /// </summary>
     internal async Task RedirectToAsync(HttpContext http, string location, bool permanent)
     {
+        var isRead = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
+        var status = !isRead ? StatusCodes.Status303SeeOther
+            : permanent ? StatusCodes.Status308PermanentRedirect : StatusCodes.Status307TemporaryRedirect;
+        if (SetProbeStatus(http, status))
+        {
+            http.Response.Headers.Location = location;
+            return;
+        }
+
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         if (http.RequestServices.GetService<IDraftMode>()?.IsEnabled ?? false)
         {
@@ -567,10 +597,7 @@ internal sealed class PageRenderer(
             return;
         }
 
-        var isRead = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
-        http.Response.StatusCode = !isRead
-            ? StatusCodes.Status303SeeOther
-            : permanent ? StatusCodes.Status308PermanentRedirect : StatusCodes.Status307TemporaryRedirect;
+        http.Response.StatusCode = status;
         http.Response.Headers.Location = location;
         if (context.Command is { Name: "export" })
         {
@@ -580,6 +607,17 @@ internal sealed class PageRenderer(
     }
 
     internal const string ExportRedirectHeader = "X-Netjes-Export-Redirect";
+
+    private static bool SetProbeStatus(HttpContext http, int status)
+    {
+        if (http.Features.Get<GeneratedImagePageProbe>() is not { } probe)
+        {
+            return false;
+        }
+
+        probe.RecordNoPage(http, status);
+        return true;
+    }
 
     private async Task RenderAsync(
         HttpContext http,

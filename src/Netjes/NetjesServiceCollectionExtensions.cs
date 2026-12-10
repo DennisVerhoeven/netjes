@@ -58,6 +58,9 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<OfflinePages>();
         services.TryAddSingleton<MetadataFiles>();
         services.TryAddSingleton<GeneratedSocialImages>();
+        GeneratedImagePagePipeline.Register(services);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.AspNetCore.Routing.MatcherPolicy, CatchAllImagePrecedence>());
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();

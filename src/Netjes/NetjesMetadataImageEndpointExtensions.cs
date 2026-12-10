@@ -51,7 +51,6 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         var builders = images.RoutesFor(image).Select(route =>
         {
             var builder = endpoints.MapMethods(route.Template, [HttpMethods.Get, HttpMethods.Head], loader)
-                .WithOrder(route.Order)
                 .WithDisplayName($"Generated social image {image.Pattern} for {route.Page.Pattern}")
                 .ExcludeFromDescription();
             builder.Add(endpoint => images.AddConventions(route, endpoint, pages.PageConventions));
@@ -63,6 +62,11 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             .AddEndpointFilter(EndAborted)
             .AddEndpointFilter(async (invocation, next) =>
             {
+                if (!GeneratedSocialImages.RequirePageCheck(invocation.HttpContext))
+                {
+                    return Results.Empty;
+                }
+
                 var response = await next(invocation);
                 var result = response switch
                 {

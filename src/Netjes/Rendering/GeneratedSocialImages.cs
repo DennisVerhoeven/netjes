@@ -4,22 +4,18 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Json;
-using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 using Netjes.Routing;
 using Netjes.Sidecar;
@@ -314,8 +310,22 @@ internal sealed class GeneratedSocialImages(
         route.PagePathFor(PathString.FromUriComponent(url)) is not null);
 
     // Before output caching, so neither an alternative spelling nor a request that failed authorization can get a hit.
-    internal static async Task PrepareAsync(HttpContext http, RequestDelegate next, RouteProbe routing)
+    internal static async Task PrepareAsync(HttpContext http, RequestDelegate next)
     {
+        if (http.Features.Get<GeneratedImagePageProbe>() is { } probe)
+        {
+            if (probe.OwnsPage(http))
+            {
+                await next(http);
+            }
+            else
+            {
+                http.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
+
+            return;
+        }
+
         if (http.GetEndpoint() is not { } endpoint || endpoint.Metadata.GetMetadata<ImageRoute>() is not { } image)
         {
             await next(http);
@@ -330,7 +340,7 @@ internal sealed class GeneratedSocialImages(
             return;
         }
 
-        var (status, privatePage) = await CheckPageAsync(http, routing, pagePath, image);
+        var (status, privatePage) = await GeneratedImagePagePipeline.CheckAsync(http, pagePath, image);
         if (status != StatusCodes.Status200OK)
         {
             http.Response.StatusCode = status;
@@ -338,6 +348,7 @@ internal sealed class GeneratedSocialImages(
             return;
         }
 
+        http.Items[PageChecked] = CheckedAddress.From(http);
         if (privatePage || ConventionAuthorization.AsksForAuthorization(endpoint.Metadata))
         {
             http.Items[PrivateImage] = true;
@@ -360,181 +371,32 @@ internal sealed class GeneratedSocialImages(
         await next(http);
     }
 
-    // Use real routing (including app endpoints, host and constraints) and real loader binding and filters. Keep
-    // the same request scope for authentication and scoped services, but discard the probe's response and items.
-    private static async Task<(int Status, bool Private)> CheckPageAsync(
-        HttpContext http, RouteProbe routing, string pagePath, ImageRoute image)
-    {
-        var features = http.Features;
-        var request = features.GetRequiredFeature<IHttpRequestFeature>();
-        var (method, path, rawTarget, headers, endpoint, values, items, user) =
-            (request.Method, request.Path, request.RawTarget, request.Headers, http.GetEndpoint(), http.Request.RouteValues, http.Items, http.User);
-        var response = features.Get<IHttpResponseFeature>();
-        var body = features.Get<IHttpResponseBodyFeature>();
-        var outputCache = features.Get<IOutputCacheFeature>();
-        var pass = features.Get<NotFoundHandlers.Pass>();
-        var locale = features.Get<UnprefixedLocaleFeature>();
-        var culture = features.Get<IRequestCultureFeature>();
-        var probeResponse = new HttpResponseFeature();
-        request.Method = HttpMethods.Get;
-        request.Path = PathString.FromUriComponent(pagePath).Value!;
-        request.RawTarget = http.Request.PathBase.ToUriComponent() + pagePath;
-        request.Headers = new HeaderDictionary(new Dictionary<string, StringValues>(headers, StringComparer.OrdinalIgnoreCase));
-        request.Headers.Remove(NetjesHeaders.Data);
-        request.Headers.Remove(NetjesHeaders.Segments);
-        // ASP.NET Core's items dictionary returns null for a missing key, unlike Dictionary's indexer.
-        http.Items = new ItemsFeature().Items;
-        foreach (var (key, value) in items)
-        {
-            http.Items[key] = value;
-        }
-        features.Set<IHttpResponseFeature>(probeResponse);
-        features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(Stream.Null));
-        features.Set<IOutputCacheFeature>(null);
-        features.Set<NotFoundHandlers.Pass>(null);
-        features.Set<UnprefixedLocaleFeature>(null);
-        try
-        {
-            if (await routing.MatchAsync(http, request.Path, matchShortCircuits: true) is not { Endpoint: { } page } match
-                || page.Metadata.GetMetadata<PageRouteMetadata>()?.Pattern is not { } pattern || page.RequestDelegate is null
-                || http.RequestServices.GetRequiredService<IRouteTableProvider>().Current.Find(pattern) is not { IsFromTheApp: true } owner
-                || !image.Image.AppliesTo(owner)
-                || image.Image.At(owner).PagePathFor(new PathString(path)) != pagePath)
-            {
-                return (StatusCodes.Status404NotFound, true);
-            }
-
-            http.SetEndpoint(page);
-            http.Request.RouteValues = match.Values;
-            if (http.RequestServices.GetService<LocalizationMarker>()?.Routing is { } localization)
-            {
-                if (!await UsePageLocaleAsync(http, routing, localization, page))
-                {
-                    return (StatusCodes.Status404NotFound, true);
-                }
-
-                var services = http.RequestServices;
-                (int Status, bool Private) result = (StatusCodes.Status404NotFound, true);
-                await new RequestLocalizationMiddleware(
-                    async context => result = await AuthorizeAndLoadPageAsync(context, page, pattern),
-                    services.GetRequiredService<IOptions<RequestLocalizationOptions>>(),
-                    services.GetRequiredService<ILoggerFactory>()).Invoke(http);
-                return result;
-            }
-
-            return await AuthorizeAndLoadPageAsync(http, page, pattern);
-        }
-        finally
-        {
-            (request.Method, request.Path, request.RawTarget, request.Headers) = (method, path, rawTarget, headers);
-            http.SetEndpoint(endpoint);
-            http.Request.RouteValues = values;
-            http.Items = items;
-            http.User = user;
-            features.Set(response);
-            features.Set(body);
-            features.Set(outputCache);
-            features.Set(pass);
-            features.Set(locale);
-            features.Set(culture);
-            features.Set<PageCheck>(null);
-        }
-    }
-
-    private static async Task<bool> UsePageLocaleAsync(HttpContext http, RouteProbe routing, LocaleRouting localization, Endpoint page)
-    {
-        // Images retain their locale segment, but the default locale's page may actually answer the unprefixed URL.
-        if (await localization.RedirectForAsync(http) is { } redirect)
-        {
-            if (!redirect.Permanent)
-            {
-                return false;
-            }
-
-            var canonical = PathString.FromUriComponent(redirect.Location);
-            if (http.Request.PathBase.HasValue && !canonical.StartsWithSegments(http.Request.PathBase, out canonical))
-            {
-                return false;
-            }
-
-            http.Request.Path = canonical;
-            http.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = redirect.Location;
-            if (await routing.MatchAsync(http, canonical.Value!, matchShortCircuits: true) is not { } match)
-            {
-                return false;
-            }
-
-            http.SetEndpoint(match.Endpoint);
-            http.Request.RouteValues = match.Values;
-            if (await localization.RedirectForAsync(http) is not null)
-            {
-                return false;
-            }
-        }
-
-        if (http.GetEndpoint() != page)
-        {
-            return false;
-        }
-
-        var options = http.RequestServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value;
-        if (http.Request.RouteValues.TryGetValue(options.RouteParameter, out var value) && value is string locale)
-        {
-            var configured = options.SupportedCultures.FirstOrDefault(c => string.Equals(c, locale, StringComparison.OrdinalIgnoreCase));
-            if (configured is null)
-            {
-                return false;
-            }
-
-            http.Request.RouteValues[options.RouteParameter] = configured;
-        }
-
-        return true;
-    }
-
-    private static async Task<(int Status, bool Private)> AuthorizeAndLoadPageAsync(HttpContext http, Endpoint page, string pattern)
-    {
-        if (http.RequestServices.GetService<IAuthenticationSchemeProvider>() is { } schemes
-            && await schemes.GetDefaultAuthenticateSchemeAsync() is { } scheme
-            && await http.AuthenticateAsync(scheme.Name) is { Succeeded: true, Principal: ClaimsPrincipal principal })
-        {
-            http.User = principal;
-        }
-
-        var fallback = http.RequestServices.GetService<IAuthorizationPolicyProvider>() is { } provider
-            && await provider.GetFallbackPolicyAsync() is not null;
-        var protectedPage = page.Metadata.GetMetadata<IAllowAnonymous>() is null
-            && (fallback || ConventionAuthorization.AsksForAuthorization(page.Metadata));
-        if (protectedPage && !await ConventionAuthorization.AuthorizesAsync(http, page.Metadata, restoreUser: false))
-        {
-            return (http.User.Identities.Any(identity => identity.IsAuthenticated)
-                ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized, true);
-        }
-
-        var probe = new PageCheck(pattern);
-        http.Features.Set(probe);
-        await page.RequestDelegate!(http);
-        http.RequestAborted.ThrowIfCancellationRequested();
-        return (probe.Exists && http.Response.StatusCode == StatusCodes.Status200OK
-                ? StatusCodes.Status200OK : StatusCodes.Status404NotFound,
-            protectedPage || IsPrivate(http) || http.Response.Headers.ContainsKey(HeaderNames.SetCookie));
-    }
-
-    internal sealed class PageCheck(string pattern)
-    {
-        public bool Exists { get; private set; }
-
-        public async Task RecordAsync(HttpContext http, PageResult result, string? renderedPattern)
-        {
-            if ((renderedPattern is null || renderedPattern == pattern) && result.ResultKind == PageResult.Kind.Props
-                && result.StatusCode is null or StatusCodes.Status200OK)
-            {
-                Exists = await http.RequestServices.GetRequiredService<PageRenderer>().ImagePageExistsAsync(http, pattern);
-            }
-        }
-    }
-
+    private static readonly object PageChecked = new();
     private static readonly object PrivateImage = new();
+
+    private readonly record struct CheckedAddress(Endpoint? Endpoint, string? PathBase, string? Path, QueryString Query)
+    {
+        internal static CheckedAddress From(HttpContext http) =>
+            new(http.GetEndpoint(), http.Request.PathBase.Value, http.Request.Path.Value, http.Request.QueryString);
+    }
+
+    private static bool HasCheckedPage(HttpContext http) =>
+        http.Items.TryGetValue(PageChecked, out var value) && value is CheckedAddress address && address == CheckedAddress.From(http);
+
+    internal static bool CanUseSharedCache(HttpContext http) => HasCheckedPage(http) && !IsPrivate(http);
+
+    // Nothing may run an image loader or generator if routing skipped the page check middleware.
+    internal static bool RequirePageCheck(HttpContext http)
+    {
+        if (HasCheckedPage(http))
+        {
+            return true;
+        }
+
+        http.Response.StatusCode = StatusCodes.Status404NotFound;
+        NoStore.Force(http, "private, no-store");
+        return false;
+    }
 
     internal static bool IsPrivate(HttpContext http) => http.Items.ContainsKey(PrivateImage)
         || http.Request.Headers.ContainsKey(HeaderNames.Cookie) || http.Request.Headers.ContainsKey(HeaderNames.Authorization)
@@ -542,6 +404,11 @@ internal sealed class GeneratedSocialImages(
 
     internal async Task ExecuteAsync(HttpContext http, Generator image, PageResult result)
     {
+        if (!RequirePageCheck(http))
+        {
+            return;
+        }
+
         NoStore.Force(http, "private, no-store");
         if (result.ResultKind != PageResult.Kind.Props || result.StatusCode is { } status && status != StatusCodes.Status200OK)
         {
@@ -589,7 +456,7 @@ internal sealed class GeneratedSocialImages(
 
         result.AddCacheTags(http);
         var duration = http.GetEndpoint()?.Metadata.GetMetadata<CachedPageMetadata>()?.Duration;
-        var publicImage = !IsPrivate(http) && !environment.IsDevelopment()
+        var publicImage = CanUseSharedCache(http) && !environment.IsDevelopment()
             && http.RequestServices.GetService<IDraftMode>()?.IsEnabled != true
             && PageCachePolicy.Applied(http) && !http.Response.Headers.ContainsKey(HeaderNames.SetCookie)
             && http.Features.Get<IOutputCacheFeature>() is { Context.AllowCacheStorage: true }
@@ -629,11 +496,7 @@ internal sealed class GeneratedSocialImages(
     {
         private readonly string[] _parts = Page.Pattern.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
-        private bool HasCatchAll => Page.Parameters.Any(p => p.Kind != RouteParameterKind.Single);
-
-        // A constrained image catch-all must rank above a page's own constrained catch-all. The URL is checked
-        // against the page that wins routing after the image filename is removed, not against this endpoint's page.
-        internal int Order => HasCatchAll ? -1 : 0;
+        internal bool HasCatchAll => Page.Parameters.Any(p => p.Kind != RouteParameterKind.Single);
 
         // A catch-all has to stay last in an ASP.NET Core template. A suffix constraint selects just its image;
         // the page is then matched again without that filename, including the catch-all's own constraints.

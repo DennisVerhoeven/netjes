@@ -1,15 +1,19 @@
 using System.Net;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Hosting;
@@ -17,6 +21,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Netjes.Export;
 using Netjes.Rendering;
 using Netjes.Sidecar;
@@ -27,6 +33,170 @@ namespace Netjes.Tests.Endpoints;
 
 public class GeneratedSocialImageTests
 {
+    public class PipelineAccess
+    {
+        private const string PageUrl = "/posts/welcome";
+
+        [Fact]
+        public async Task CachedImage_RechecksPageOnlyMiddlewareBeforeServingAHit()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var deny = false;
+            var imageLoads = 0;
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapMetadataImageLoader("/posts/[slug]/opengraph-image", () =>
+                    Page.Props(new ImageProps((++imageLoads).ToString(CultureInfo.InvariantCulture))))
+                    .CachePage(TimeSpan.FromMinutes(5));
+            }, beforeNetjes: app => app.Use(async (http, next) =>
+            {
+                var requests = http.RequestServices.GetRequiredService<IHttpContextAccessor>();
+                Assert.Same(http, requests.HttpContext);
+                if (deny && http.Request.Path == PageUrl)
+                {
+                    http.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                await next(http);
+                Assert.Same(http, requests.HttpContext);
+            }));
+            using var client = app.CreateClient();
+            using var first = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.True(first.Headers.CacheControl?.Public);
+            using var cached = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, cached.StatusCode);
+            Assert.Equal(1, imageLoads);
+
+            deny = true;
+            using var page = await client.GetAsync(PageUrl, ct);
+            Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
+            using var denied = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            Assert.True(denied.Headers.CacheControl?.NoStore);
+            Assert.Equal(1, imageLoads);
+        }
+
+        [Fact]
+        public async Task ImagePolicy_DoesNotReuseAuthenticationFromThePagePath()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var policy = new AuthorizationPolicyBuilder("PageOnly").RequireAuthenticatedUser().Build();
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/[slug]", () => Page.Props()).RequireAuthorization(policy);
+                endpoints.MapMetadataImageLoader("/posts/[slug]/opengraph-image", () => Page.Props()).RequireAuthorization(policy);
+            }, services => services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, PageOnlyAuthentication>("PageOnly", _ => { }));
+
+            using var client = app.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", "test");
+            using var page = await client.GetAsync(PageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+            using var image = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, image.StatusCode);
+            Assert.True(image.Headers.CacheControl?.NoStore);
+        }
+
+        [Fact]
+        public async Task AnonymousPage_ProbeAuthenticatesPolicySchemesBeforeRunningTheLoader()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var policy = new AuthorizationPolicyBuilder("PageOnly").RequireAuthenticatedUser().Build();
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/[slug]", (ClaimsPrincipal user) =>
+                    user.Identity?.IsAuthenticated == true ? Page.NotFound() : Page.Props())
+                    .RequireAuthorization(policy).AllowAnonymous();
+            }, services => services.AddAuthentication()
+                .AddScheme<AuthenticationSchemeOptions, PageOnlyAuthentication>("PageOnly", _ => { })
+                // With two schemes and no default, only the page policy asks for PageOnly.
+                .AddScheme<AuthenticationSchemeOptions, PageOnlyAuthentication>("Other", _ => { }));
+
+            using var client = app.CreateClient();
+            using var anonymous = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", "test");
+            using var page = await client.GetAsync(PageUrl, ct);
+            Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
+            using var image = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.NotFound, image.StatusCode);
+            Assert.True(image.Headers.CacheControl?.NoStore);
+        }
+
+        [Fact]
+        public async Task InheritedCatchAllImage_YieldsToAnExactAppEndpoint()
+        {
+            var url = "/welcome/details/a/b/" + GeneratedName("[slug]", "opengraph-image");
+            await using var app = await TestApp.StartAsync([], environment: "Production",
+                prepareRoot: root => WriteBuild(root, ["[slug]/details/[...rest]/page.tsx"], ["[slug]/opengraph-image.tsx"]),
+                sidecar: "generated-images-sidecar.mjs",
+                map: app => app.MapGet(url, () => "app endpoint"));
+
+            using var response = await app.GetDocumentAsync(url);
+            Assert.Equal("app endpoint", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            using var image = await app.GetDocumentAsync("/welcome/details/a/c/" + GeneratedName("[slug]", "opengraph-image"));
+            Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+            Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+            Assert.DoesNotContain(app.Logs, entry => entry.Message.Contains("AmbiguousMatchException", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task ShortCircuitedImage_CannotSkipTheOwningPageCheck()
+        {
+            var ran = false;
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/[slug]", () => Page.NotFound());
+                endpoints.MapMetadataImageLoader("/posts/[slug]/opengraph-image", () =>
+                {
+                    ran = true;
+                    return Page.Props();
+                }).ShortCircuit();
+            });
+            using var client = app.CreateClient();
+            using var image = await client.GetAsync(ImageUrl, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, image.StatusCode);
+            Assert.True(image.Headers.CacheControl?.NoStore);
+            Assert.False(ran);
+        }
+
+        [Fact]
+        public async Task PageProbe_ReplaysThePathBaseMiddlewareUnderAForwardedPrefix()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var app = new ImageApp(endpoints => endpoints.MapPageLoader("/posts/[slug]", (HttpContext http) =>
+                http.Request.PathBase == "/proxy/app" && http.Request.Path == PageUrl
+                    ? Page.Props() : Page.NotFound()),
+                beforeNetjes: app => app.UseForwardedHeaders(new ForwardedHeadersOptions
+                {
+                    ForwardedHeaders = ForwardedHeaders.XForwardedPrefix,
+                }).UsePathBase("/app"));
+            using var client = app.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Forwarded-Prefix", "/proxy");
+            using var page = await client.GetAsync("/app" + PageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+            using var image = await client.GetAsync("/app" + ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+            Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+        }
+
+        private sealed class PageOnlyAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger,
+            UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+        {
+            protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+            {
+                if (Request.Path != PageUrl || Request.Headers.Authorization != "Bearer test")
+                {
+                    return Task.FromResult(AuthenticateResult.NoResult());
+                }
+
+                var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "reader")], Scheme.Name));
+                return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(user, Scheme.Name)));
+            }
+        }
+    }
+
     public class ImageDescriptions
     {
         [Fact]
@@ -411,7 +581,14 @@ public class GeneratedSocialImageTests
     {
         await using var app = new ImageApp(endpoints => endpoints
             .MapPageLoader("/posts/[slug]", () => Page.Props())
-            .RequireAuthorization());
+            .RequireAuthorization(), services => services.AddAuthentication().AddCookie(options =>
+            {
+                options.Events.OnRedirectToLogin = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return Task.CompletedTask;
+                };
+            }));
         using var client = app.CreateClient();
 
         using var privateImage = await client.GetAsync(ImageUrl, TestContext.Current.CancellationToken);
@@ -458,7 +635,7 @@ public class GeneratedSocialImageTests
     }
 
     private sealed class ImageApp(Action<IEndpointRouteBuilder> map, Action<IServiceCollection>? customize = null,
-        Action<string>? prepare = null) : WebApplicationFactory<ImageApp>
+        Action<string>? prepare = null, Action<IApplicationBuilder>? beforeNetjes = null) : WebApplicationFactory<ImageApp>
     {
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("netjes-image-test-");
 
@@ -479,6 +656,7 @@ public class GeneratedSocialImageTests
                 })
                 .Configure(app =>
                 {
+                    beforeNetjes?.Invoke(app);
                     app.UseNetjes();
                     app.UseAuthorization();
                     app.UseAntiforgery();

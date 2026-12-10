@@ -89,7 +89,7 @@ internal sealed class PagesEndpointDataSource(
             var image = route.Image;
             var builder = new RouteEndpointBuilder(
                 http => generatedImages.ExecuteAsync(http, image, Page.Props().Inner),
-                RoutePatternFactory.Parse(route.Template), route.Order)
+                RoutePatternFactory.Parse(route.Template), order: 0)
             {
                 DisplayName = $"Generated social image {image.Pattern} for {route.Page.Pattern}",
             };

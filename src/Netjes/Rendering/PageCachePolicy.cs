@@ -33,7 +33,8 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 {
     private const string AppliedKey = "Netjes.PageCacheRules";
     private const string BeforeRoutingKey = "Netjes.PageCacheBeforeRouting";
-    private const string PrivateSocialImage = "netjes-social-image-private";
+    private const string UncacheableSocialImage = "netjes-social-image-uncacheable";
+    private const string SocialImagePageProbe = "netjes-social-image-page-probe";
     private const string DevelopmentKey = "Netjes.PageCacheDevelopment";
 
     private int _toldOfDevelopment;
@@ -53,6 +54,12 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        if (GeneratedImagePageProbe.IsActive(http))
+        {
+            CacheBypass.Apply(context, SocialImagePageProbe);
+            return;
+        }
+
         overlap.BeginRender(context);
         PageCacheTags.For(http)?.Begin(context);
 
@@ -63,9 +70,9 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
         }
 
         if (endpoint.Metadata.GetMetadata<GeneratedSocialImages.Generator>() is not null
-            && GeneratedSocialImages.IsPrivate(http))
+            && !GeneratedSocialImages.CanUseSharedCache(http))
         {
-            CacheBypass.Apply(context, PrivateSocialImage);
+            CacheBypass.Apply(context, UncacheableSocialImage);
         }
 
         if (endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is null && endpoint.Metadata.GetMetadata<CachedPageMetadata>() is null)
@@ -108,9 +115,15 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        if (GeneratedImagePageProbe.IsActive(http))
+        {
+            context.AllowCacheStorage = false;
+            return;
+        }
+
         if (http.GetEndpoint()?.Metadata.GetMetadata<GeneratedSocialImages.Generator>() is not null
-            && (!Applied(http) || GeneratedSocialImages.IsPrivate(http)
-                || CacheBypass.Applied(context, PrivateSocialImage)))
+            && (!Applied(http) || !GeneratedSocialImages.CanUseSharedCache(http)
+                || CacheBypass.Applied(context, UncacheableSocialImage)))
         {
             context.AllowCacheStorage = false;
         }

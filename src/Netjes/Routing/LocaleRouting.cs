@@ -112,6 +112,11 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     {
         if (await RedirectForAsync(http) is { } redirect)
         {
+            if (redirect.Permanent && http.Features.Get<GeneratedImagePageProbe>() is { } probe)
+            {
+                probe.CanonicalPath = redirect.Location;
+            }
+
             await http.RequestServices.GetRequiredService<PageRenderer>().RedirectToAsync(http, redirect.Location, redirect.Permanent);
         }
         else

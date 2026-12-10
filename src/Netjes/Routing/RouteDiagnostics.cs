@@ -472,6 +472,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         Methods(a).Intersect(Methods(b), StringComparer.OrdinalIgnoreCase).Any()
         && a.Order == b.Order
         && a.RoutePattern.InboundPrecedence == b.RoutePattern.InboundPrecedence
+        && Netjes.Rendering.CatchAllImagePrecedence.Compare(a, b) == 0
         && SameLiterals(a.RoutePattern, b.RoutePattern)
         && Meet(a.Metadata.GetMetadata<IHostMetadata>()?.Hosts, b.Metadata.GetMetadata<IHostMetadata>()?.Hosts)
         && ListsContentTypes(a) == ListsContentTypes(b);
