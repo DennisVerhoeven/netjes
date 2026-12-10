@@ -84,41 +84,97 @@ async function metadataFiles(dir) {
 
 /** Social images and their optional alt text, relative to the app directory. */
 const SOCIAL_FILE = /^(?:opengraph-image|twitter-image)\.(?:png|jpg|jpeg|gif|alt\.txt)$/;
+const MOUNTED_SOCIAL_DIR = '.vite/social-images';
 
-/** @param {string} root @returns {Promise<string[]>} */
-async function socialFiles(root) {
-  /** @param {string} folder @returns {Promise<string[]>} */
+/** @param {string} name */
+const socialFolder = (name) => !/^[_@.]|[:\\]/.test(name) && name !== 'node_modules';
+
+/**
+ * The app's own page folders and their ancestors, from the same manifest the server reads.
+ * @param {{ type: 'asset', source: string | Uint8Array } | { type: 'chunk' } | undefined} manifest
+ * @param {string} appDir
+ */
+function socialRouteFolders(manifest, appDir) {
+  /** @type {Set<string>} */
+  const folders = new Set();
+  if (manifest?.type !== 'asset') return folders;
+  const json = typeof manifest.source === 'string' ? manifest.source : new TextDecoder().decode(manifest.source);
+  const entries = /** @type {Record<string, { src?: string }>} */ (JSON.parse(json));
+  const prefix = `${appDir}/`;
+  for (const { src } of Object.values(entries)) {
+    if (!src?.startsWith(prefix)) continue;
+    const parts = src.slice(prefix.length).split('/');
+    const file = parts.pop() ?? '';
+    if (!CONVENTION_EXTENSIONS.some((ext) => file === `page${ext}`)
+      || parts.some((part) => part.startsWith('_') || (part.startsWith('@') && part.length > 1))) continue;
+    folders.add('');
+    let folder = '';
+    for (const part of parts) {
+      if (!socialFolder(part)) break;
+      folder = folder ? `${folder}/${part}` : part;
+      folders.add(folder);
+    }
+  }
+  return folders;
+}
+
+/**
+ * Routes that only a mounted package contributes are not known to Vite. Keep their possible files separate until
+ * the server can check them against the merged route tree.
+ * @param {string} root @param {ReadonlySet<string>} folders @param {boolean} hasPackages
+ */
+async function socialFiles(root, folders, hasPackages) {
+  /** @type {string[]} */
+  const routed = [];
+  /** @type {string[]} */
+  const candidates = [];
+  /** @param {string} folder @returns {Promise<void>} */
   async function visit(folder) {
+    const isRouted = folders.has(folder);
+    if (!isRouted && !hasPackages) return;
     const entries = await readdir(path.join(root, folder), { withFileTypes: true }).catch(() => []);
-    const files = await Promise.all(entries.map(async (entry) => {
+    await Promise.all(entries.map(async (entry) => {
       const name = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (/^[_@.]|[:\\]/.test(entry.name) || entry.name === 'node_modules') return [];
-        return visit(name);
+        if (socialFolder(entry.name)) await visit(name);
+      } else if (SOCIAL_FILE.test(entry.name) && (entry.isFile()
+        || (entry.isSymbolicLink() && (await stat(path.join(root, name)).catch(() => null))?.isFile()))) {
+        (isRouted ? routed : candidates).push(name);
       }
-      if (!SOCIAL_FILE.test(entry.name)) return [];
-      if (entry.isFile()) return [name];
-      if (entry.isSymbolicLink() && (await stat(path.join(root, name)).catch(() => null))?.isFile()) return [name];
-      return [];
     }));
-    return files.flat();
   }
-  return (await visit('')).sort();
+  await visit('');
+  return { routed: routed.sort(), candidates: candidates.sort() };
 }
 
 /** A path spelling that could name the same file on Windows or macOS. @param {string} part */
 const portablePart = (part) => part.normalize('NFC').replace(/[ .]+$/, '').toLowerCase();
 
-/** @param {string} publicDir @param {string[]} sources */
-async function socialCollision(publicDir, sources) {
-  if (sources.length === 0) return null;
-  const entries = await readdir(publicDir, { recursive: true, withFileTypes: true }).catch(() => []);
+/**
+ * Walk by the public names Vite copies, including through directory links.
+ * @param {string} dir @param {string} outDir @param {string} folder
+ * @returns {AsyncGenerator<string>}
+ */
+async function* publicEntries(dir, outDir, folder = '') {
+  for (const entry of await readdir(path.join(dir, folder), { withFileTypes: true })) {
+    const file = folder ? `${folder}/${entry.name}` : entry.name;
+    const source = path.join(dir, file);
+    if (source === outDir) continue;
+    yield file;
+    if (entry.isDirectory() || (entry.isSymbolicLink() && (await stat(source)).isDirectory())) {
+      yield* publicEntries(dir, outDir, file);
+    }
+  }
+}
+
+/** @param {string} publicDir @param {string} outDir @param {string[]} sources @param {string[]} candidates */
+async function socialCollision(publicDir, outDir, sources, candidates) {
+  if ((sources.length === 0 && candidates.length === 0) || !existsSync(publicDir)) return null;
   /** @type {Map<string, string[]>} */
   const byName = new Map();
   /** @type {Map<string, string>} */
   const byPath = new Map();
-  for (const entry of entries) {
-    const file = normalizePath(path.relative(publicDir, path.join(entry.parentPath, entry.name)));
+  for await (const file of publicEntries(publicDir, outDir)) {
     const parts = file.split('/').map(portablePart);
     const name = parts.at(-1) ?? '';
     const matching = byName.get(name) ?? [];
@@ -149,6 +205,11 @@ async function socialCollision(publicDir, sources) {
         return { source, publicFile: candidate };
       }
     }
+  }
+  for (const source of candidates) {
+    // Not a public URL, but still a build destination that must not overwrite Vite's copy.
+    const staged = byPath.get(`${MOUNTED_SOCIAL_DIR}/${source}`.split('/').map(portablePart).join('/'));
+    if (staged) return { source, publicFile: staged, privatePath: true };
   }
   return null;
 }
@@ -539,23 +600,8 @@ export default function netjes(options = {}) {
         this.error(`'${handler}': route handlers are C# in Netjes. Map a minimal API endpoint instead (app.MapGet, app.MapPost, ...).`);
       }
       if (isSsrBuild) return;
-      const social = await socialFiles(path.join(rootDir, appDir));
-      for (const name of social) {
-        if (name.endsWith('.alt.txt')) continue;
-        const limit = path.basename(name).startsWith('opengraph-image.') ? 8 : 5;
-        if ((await stat(path.join(rootDir, appDir, name))).size > limit * 1024 * 1024) {
-          this.error(`netjes: ${name} exceeds the ${limit} MB limit for social images.`);
-        }
-      }
       // The client build copies public/ and the metadata files into one folder: the same name in both would be one file.
       if (!publicDir) return;
-      const collision = await socialCollision(publicDir, social);
-      if (collision) {
-        const publicFile = normalizePath(path.relative(rootDir, path.join(publicDir, collision.publicFile)));
-        this.error(
-          `netjes: ${publicFile} and ${appDir}/${collision.source} are both served at /${collision.publicFile}. Keep one.`,
-        );
-      }
       for (const name of await metadataFiles(path.join(rootDir, appDir))) {
         if (!existsSync(path.join(publicDir, name))) continue;
         const where = (/** @type {string} */ dir) => normalizePath(path.relative(rootDir, path.join(dir, name)));
@@ -630,7 +676,7 @@ export default function netjes(options = {}) {
         `export const packages = ${JSON.stringify(packages.map(({ name, pages }) => ({ name, pages })))};\n`
       );
     },
-    async writeBundle() {
+    async writeBundle(_options, bundle) {
       if (isSsrBuild) {
         await mkdir(outDir, { recursive: true });
         await copyFile(SIDECAR, path.join(outDir, 'netjes-sidecar.mjs'));
@@ -638,14 +684,38 @@ export default function netjes(options = {}) {
       }
       // The metadata files at the root of the app directory, served at the site root from the client build, and the
       // list of them the .NET app links: not every file in dist/client, which also holds what Vite copied from public/.
-      const metadata = [...await metadataFiles(path.join(rootDir, appDir)), ...await socialFiles(path.join(rootDir, appDir))];
-      if (metadata.length > 0) {
-        await Promise.all(metadata.map(async (name) => {
-          await mkdir(path.dirname(path.join(outDir, name)), { recursive: true });
-          await copyFile(path.join(rootDir, appDir, name), path.join(outDir, name));
-        }));
+      const appRoot = path.join(rootDir, appDir);
+      const folders = socialRouteFolders(bundle['.vite/manifest.json'], appDir);
+      const { routed, candidates } = await socialFiles(appRoot, folders, packages.length > 0);
+      for (const name of routed) {
+        if (name.endsWith('.alt.txt')) continue;
+        const limit = path.basename(name).startsWith('opengraph-image.') ? 8 : 5;
+        if ((await stat(path.join(appRoot, name))).size > limit * 1024 * 1024) {
+          this.error(`netjes: ${name} exceeds the ${limit} MB limit for social images.`);
+        }
+      }
+      if (publicDir && resolvedConfig.build.copyPublicDir) {
+        const collision = await socialCollision(publicDir, outDir, routed, candidates);
+        if (collision) {
+          const publicFile = normalizePath(path.relative(rootDir, path.join(publicDir, collision.publicFile)));
+          const reason = collision.privatePath ? 'would write the same private build file' : `are both served at /${collision.publicFile}`;
+          this.error(`netjes: ${publicFile} and ${appDir}/${collision.source} ${reason}. Keep one.`);
+        }
+      }
+      const metadata = [...await metadataFiles(appRoot), ...routed];
+      if (metadata.length > 0 || candidates.length > 0) {
+        /** @param {string} name @param {string} target */
+        async function copyMetadata(name, target) {
+          await mkdir(path.dirname(target), { recursive: true });
+          await copyFile(path.join(appRoot, name), target);
+        }
+        await Promise.all([
+          ...metadata.map((name) => copyMetadata(name, path.join(outDir, name))),
+          ...candidates.map((name) => copyMetadata(name, path.join(outDir, MOUNTED_SOCIAL_DIR, name))),
+        ]);
         await mkdir(path.join(outDir, '.vite'), { recursive: true });
-        await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify({ files: metadata }, null, 2)}\n`);
+        const inventory = { files: metadata, ...(candidates.length > 0 ? { mountedSocialImages: candidates } : {}) };
+        await writeFile(path.join(outDir, '.vite', 'metadata-files.json'), `${JSON.stringify(inventory, null, 2)}\n`);
       }
       // netjes export requests each page under it, so app.UsePathBase sees the base path the assets were built for.
       if (basePath) {

@@ -53,11 +53,18 @@ internal sealed partial class MetadataFiles(NetjesContext context, IRouteTablePr
     };
 
     /// <summary>The metadata file names in the app directory's root, in ordinal order (development).</summary>
-    public static IReadOnlyList<string> NamesIn(string directory) =>
-        System.IO.Directory.Exists(directory)
-            ? [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
-                .Where(name => FileBehind(Path.Combine(directory, name)) is not null).Order(StringComparer.Ordinal)]
-            : [];
+    public static IReadOnlyList<string> NamesIn(string directory)
+    {
+        try
+        {
+            return [.. System.IO.Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().Where(IsName)
+                .Where(name => FileBehind(Path.Combine(directory, name)) is not null).Order(StringComparer.Ordinal)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// The file a path names, through any links, as the build reads it: null for a link that leads nowhere or to a folder.
@@ -146,7 +153,7 @@ internal sealed partial class MetadataFiles(NetjesContext context, IRouteTablePr
         Ordered([.. BuildNames(context).Where(IsName).Distinct(StringComparer.Ordinal)
             .Select(name => Read(context.ClientDist, name)).OfType<MetadataFile>()]);
 
-    internal static List<string> BuildNames(NetjesContext context)
+    internal static List<string> BuildNames(NetjesContext context, string property = "files")
     {
         var list = Path.Combine(context.ClientDist, ".vite", ListFile);
         if (!File.Exists(list))
@@ -158,7 +165,7 @@ internal sealed partial class MetadataFiles(NetjesContext context, IRouteTablePr
         {
             using var json = JsonDocument.Parse(File.ReadAllText(list));
             return json.RootElement.ValueKind == JsonValueKind.Object
-                && json.RootElement.TryGetProperty("files", out var listed)
+                && json.RootElement.TryGetProperty(property, out var listed)
                 && listed.ValueKind == JsonValueKind.Array
                 ? [.. listed.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
                 : [];

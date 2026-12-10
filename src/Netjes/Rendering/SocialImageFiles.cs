@@ -16,6 +16,8 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
 {
     private readonly Lazy<ILookup<string, string>> _build = new(() => MetadataFiles.BuildNames(context)
         .Distinct(StringComparer.Ordinal).Where(IsBuildName).ToLookup(FolderOf, StringComparer.Ordinal));
+    private readonly Lazy<ILookup<string, string>> _mountedBuild = new(() => MetadataFiles.BuildNames(context, "mountedSocialImages")
+        .Distinct(StringComparer.Ordinal).Where(IsBuildName).ToLookup(FolderOf, StringComparer.Ordinal));
     private HashSet<string>? _buildSources;
     private readonly ConditionalWeakTable<RouteTable, Folder[]> _folders = new();
     private readonly ConcurrentDictionary<string, (DateTime Modified, long Length, ImageInfo Image)> _images = new(StringComparer.Ordinal);
@@ -62,12 +64,14 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
             }
             else if (part != ".")
             {
-                parts.Add(part.Normalize(NormalizationForm.FormC).TrimEnd(' ', '.'));
+                parts.Add(PortablePart(part));
             }
         }
 
         return string.Join('/', parts);
     }
+
+    private static string PortablePart(string part) => part.Normalize(NormalizationForm.FormC).TrimEnd(' ', '.');
 
     private static bool IsBuildName(string path)
     {
@@ -148,35 +152,111 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         }
     }
 
+    private Folder[] RouteFolders() => _folders.GetValue(routes.Current, table =>
+        [.. table.Pages.SelectMany(FoldersFor).Distinct(StringComparer.Ordinal).Select(Folder.From)]);
+
+    internal RequestDelegate Middleware(RequestDelegate next)
+    {
+        CheckMountedBuild();
+        return http => ServeAsync(http, next);
+    }
+
+    // Vite does not know where the app mounts packages. At startup, with the final routes available, check only the
+    // staged files those mounts actually contribute. Vite has already copied public/ without risking an overwrite.
+    private void CheckMountedBuild()
+    {
+        if (context.ScansPageFiles || _mountedBuild.Value.Count == 0)
+        {
+            return;
+        }
+
+        var files = RouteFolders().SelectMany(folder => _mountedBuild.Value[folder.Relative].Select(source => (folder, source))).ToArray();
+        if (files.Length == 0)
+        {
+            return;
+        }
+
+        var builtPaths = Directory.EnumerateFileSystemEntries(context.ClientDist, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(context.ClientDist, path).Replace(Path.DirectorySeparatorChar, '/'))
+            .Where(path => path.Split('/', 2)[0] != ".vite" && !IsBuildSource(path))
+            .ToLookup(path => PortablePart(Path.GetFileName(path)), StringComparer.OrdinalIgnoreCase);
+        foreach (var (folder, source) in files)
+        {
+            var name = Path.GetFileName(source);
+            var label = $"{context.AppDirectory}/{source}";
+            var limit = LimitMiB(name);
+            if (IsImageName(name) && MetadataFiles.FileBehind(Path.Combine(MountedBuildRoot, source)) is { } info
+                && info.Length > limit * 1024 * 1024)
+            {
+                throw new NetjesStartupException($"{label} exceeds the {limit} MiB limit for social images.");
+            }
+
+            var portableSource = PortablePath(source);
+            var conflict = builtPaths[name].FirstOrDefault(path =>
+                string.Equals(PortablePath(path), portableSource, StringComparison.OrdinalIgnoreCase));
+            if (conflict is null && IsImageName(name))
+            {
+                var pattern = folder.Pattern.Select(PortablePart).ToArray();
+                conflict = builtPaths[folder.NameFor(name)].FirstOrDefault(path =>
+                    SlotPattern.ParamsFor(pattern, PortablePath(path).Split('/')[..^1]) is not null);
+            }
+
+            if (conflict is not null)
+            {
+                var client = Path.GetRelativePath(context.Root, context.ClientDist).Replace(Path.DirectorySeparatorChar, '/');
+                throw new NetjesStartupException($"{label} conflicts with {client}/{conflict}. Remove or rename one.");
+            }
+        }
+    }
+
+    private string MountedBuildRoot => Path.Combine(context.ClientDist, ".vite", "social-images");
+
+    private string ImagePath(Folder folder, string name)
+    {
+        var relative = folder.Relative.Length == 0 ? name : $"{folder.Relative}/{name}";
+        var root = !context.ScansPageFiles && _mountedBuild.Value[folder.Relative].Contains(relative, StringComparer.Ordinal)
+            ? MountedBuildRoot
+            : Root;
+        return Path.Combine(root, folder.Relative, name);
+    }
+
     private IEnumerable<string> NamesIn(Folder folder)
     {
         if (!context.ScansPageFiles)
         {
-            return _build.Value[folder.Relative].Select(Path.GetFileName).OfType<string>();
+            return _build.Value[folder.Relative].Concat(_mountedBuild.Value[folder.Relative]).Select(Path.GetFileName).OfType<string>();
         }
 
-        // Match the build: do not walk through a linked folder. A file may itself be a link, as for the root icons.
-        var directory = Root;
-        foreach (var part in folder.Relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        try
         {
-            directory = Path.Combine(directory, part);
-            if (new DirectoryInfo(directory) is not { Exists: true, LinkTarget: null })
+            // Match the build: do not walk through a linked folder. A file itself may be a link.
+            var directory = Root;
+            foreach (var part in folder.Relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
-                return [];
+                directory = Path.Combine(directory, part);
+                if (new DirectoryInfo(directory) is not { Exists: true, LinkTarget: null })
+                {
+                    return [];
+                }
             }
-        }
 
-        return Directory.Exists(directory)
-            ? Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>()
-            : [];
+            // Read the names here, while errors from enumeration can still be handled.
+            return [.. Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>()];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     private sealed record ImageInfo(string File, string Type, string Hash, int? Width, int? Height);
 
+    private static int LimitMiB(string name) => name.StartsWith("opengraph-image.", StringComparison.Ordinal) ? 8 : 5;
+
     private ImageInfo? ReadImage(Folder folder, string name)
     {
-        var path = Path.Combine(Root, folder.Relative, name);
-        var limit = (name.StartsWith("opengraph-image.", StringComparison.Ordinal) ? 8 : 5) * 1024 * 1024;
+        var path = ImagePath(folder, name);
+        var limit = LimitMiB(name) * 1024 * 1024;
         try
         {
             if (MetadataFiles.FileBehind(path) is not { } info || info.Length == 0 || info.Length > limit)
@@ -217,7 +297,7 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
 
         try
         {
-            var path = Path.Combine(Root, folder.Relative, alt);
+            var path = ImagePath(folder, alt);
             if (MetadataFiles.FileBehind(path) is not { Length: > 0 and <= 65536 } info)
             {
                 return null;
@@ -267,19 +347,31 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
         return list.Count == 0 ? null : list;
     }
 
-    internal async Task ServeAsync(HttpContext http, RequestDelegate next)
+    private async Task ServeAsync(HttpContext http, RequestDelegate next)
     {
         var request = http.Request;
-        var path = request.Path.Value ?? "";
+        if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+            && ImageAt(request.Path.Value ?? "", expected => MetadataFiles.IsPlainRequest(http, expected)) is { } image)
+        {
+            await Results.File(image.File, image.Type, entityTag: new EntityTagHeaderValue($"\"{image.Hash}\""),
+                enableRangeProcessing: true).ExecuteAsync(http);
+            return;
+        }
+
+        await next(http);
+    }
+
+    internal bool IsServedAt(string url) =>
+        ImageAt(PathString.FromUriComponent(url).Value ?? "", expected => expected == url) is not null;
+
+    private ImageInfo? ImageAt(string path, Func<string, bool> isPlainRequest)
+    {
         var index = path.LastIndexOf('/');
-        if (index >= 0 && PublicName().IsMatch(path[(index + 1)..])
-            && (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)))
+        if (index >= 0 && PublicName().IsMatch(path[(index + 1)..]))
         {
             var name = path[(index + 1)..];
             var url = path[..index].Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var folders = _folders.GetValue(routes.Current, table =>
-                [.. table.Pages.SelectMany(FoldersFor).Prepend("").Distinct(StringComparer.Ordinal).Select(Folder.From)]);
-            foreach (var folder in folders)
+            foreach (var folder in RouteFolders())
             {
                 var suffix = folder.Suffix;
                 var stem = Path.GetFileNameWithoutExtension(name);
@@ -292,18 +384,16 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
                 if (IsImageName(source) && SlotPattern.ParamsFor(folder.Pattern, url) is { } values
                     && folder.PathFor(source, values) is { } expected
                     && PathString.FromUriComponent(expected).Value == path
-                    && MetadataFiles.IsPlainRequest(http, expected)
+                    && isPlainRequest(expected)
                     && NamesIn(folder).Contains(source, StringComparer.Ordinal)
                     && ReadImage(folder, source) is { } image)
                 {
-                    await Results.File(image.File, image.Type, entityTag: new EntityTagHeaderValue($"\"{image.Hash}\""),
-                        enableRangeProcessing: true).ExecuteAsync(http);
-                    return;
+                    return image;
                 }
             }
         }
 
-        await next(http);
+        return null;
     }
 
     internal IEnumerable<(string Url, string Type)> ForExport(PageRoute page, LocaleRouteEntry entry)

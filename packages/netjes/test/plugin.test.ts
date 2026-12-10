@@ -994,6 +994,39 @@ describe('vite build with page packages', () => {
 
   const readJson = async (file: string) => JSON.parse(await readFile(path.join(app.root, file), 'utf8')) as unknown;
 
+  it('keeps possible mount images separate from public files until route folders are known', async () => {
+    await app.write('app/help/opengraph-image.png', 'mount image');
+    await app.write('app/components/twitter-image.jpg', 'x'.repeat(5 * 1024 * 1024 + 1));
+    await app.write('public/components/twitter-image.jpg', 'public image');
+    try {
+      await buildWith([INSTALLED]);
+      expect(await readJson('dist/client/.vite/metadata-files.json')).toEqual({
+        files: [],
+        mountedSocialImages: ['components/twitter-image.jpg', 'help/opengraph-image.png'],
+      });
+      expect(await readFile(path.join(app.root, 'dist/client/.vite/social-images/help/opengraph-image.png'), 'utf8'))
+        .toBe('mount image');
+      expect(await readFile(path.join(app.root, 'dist/client/components/twitter-image.jpg'), 'utf8'))
+        .toBe('public image');
+    } finally {
+      for (const dir of ['app/help', 'app/components', 'public/components']) {
+        await rm(path.join(app.root, dir), { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('rejects a public file at the private backing path of a possible mount image', async () => {
+    const staged = '.vite/social-images/help/opengraph-image.png';
+    await app.write('app/help/opengraph-image.png', 'mount image');
+    await app.write(`public/${staged}`, 'public image');
+    try {
+      await expect(buildWith([INSTALLED])).rejects.toThrow(`public/${staged} and app/help/opengraph-image.png`);
+    } finally {
+      await rm(path.join(app.root, 'app/help'), { recursive: true });
+      await rm(path.join(app.root, 'public/.vite'), { recursive: true });
+    }
+  });
+
   it('records each package in dist/client/.vite/netjes.json, with the manifest key of each of its files', async () => {
     await buildWith([INSTALLED, LINKED]);
 
@@ -1196,6 +1229,7 @@ describe('vite build with metadata files', () => {
 
   it('keeps social alt text in the build inventory and ignores private and slot files', async () => {
     await buildWithFiles({
+      'app/blog/posts/page.tsx': 'export default function Posts() { return null; }',
       'app/blog/twitter-image.gif': 'image',
       'app/blog/twitter-image.alt.txt': 'A landscape',
       'app/_draft/opengraph-image.png': 'private',
@@ -1206,7 +1240,21 @@ describe('vite build with metadata files', () => {
     });
   });
 
-  it('rejects a public file at the grouped image URL as well as its build path', async () => {
+  it('ignores social files outside page routes without reserving their public URLs', async () => {
+    await buildWithFiles({
+      'app/components/layout.tsx': 'export default function Layout() { return null; }',
+      'app/components/twitter-image.jpg': 'x'.repeat(5 * 1024 * 1024 + 1),
+      'app/components/opengraph-image.png': 'unrelated image',
+      'public/components/opengraph-image.png': 'public image',
+    }, async (root) => {
+      const client = path.join(root, 'dist/client');
+      expect(await readdir(path.join(client, '.vite'))).toEqual(['manifest.json']);
+      expect(await readdir(path.join(client, 'components'))).toEqual(['opengraph-image.png']);
+      expect(await readFile(path.join(client, 'components/opengraph-image.png'), 'utf8')).toBe('public image');
+    });
+  });
+
+  it('rejects a public file at the grouped image URL', async () => {
     const folderHash = createHash('sha256').update('(site)/blog').digest('hex').slice(0, 12);
     await expect(buildWithFiles({
       'app/(site)/blog/page.tsx': 'export default function Blog() { return null; }',
@@ -1215,21 +1263,47 @@ describe('vite build with metadata files', () => {
     })).rejects.toThrow(/both served at/);
   });
 
+  it('rejects a public file at the grouped image build path alone', async () => {
+    await expect(buildWithFiles({
+      'app/(site)/blog/page.tsx': 'export default function Blog() { return null; }',
+      'app/(site)/blog/opengraph-image.png': 'image',
+      'public/(site)/blog/opengraph-image.png': 'public image',
+    })).rejects.toThrow('public/(site)/blog/opengraph-image.png and app/(site)/blog/opengraph-image.png');
+  });
+
   it('rejects an oversized Open Graph image', async () => {
     await expect(buildWithFiles({ 'app/opengraph-image.png': 'x'.repeat(8 * 1024 * 1024 + 1) }))
       .rejects.toThrow(/opengraph-image.*8 MB/);
   });
 
   it('rejects an oversized Twitter image', async () => {
-    await expect(buildWithFiles({ 'app/blog/twitter-image.jpg': 'x'.repeat(5 * 1024 * 1024 + 1) }))
-      .rejects.toThrow(/twitter-image.*5 MB/);
+    await expect(buildWithFiles({
+      'app/blog/page.tsx': 'export default function Blog() { return null; }',
+      'app/blog/twitter-image.jpg': 'x'.repeat(5 * 1024 * 1024 + 1),
+    })).rejects.toThrow(/twitter-image.*5 MB/);
   });
 
   it('rejects a social image that would overwrite a public file', async () => {
     await expect(buildWithFiles({
+      'app/blog/page.tsx': 'export default function Blog() { return null; }',
       'app/blog/opengraph-image.png': 'image',
       'public/blog/opengraph-image.png': 'public image',
     })).rejects.toThrow(/both served at/);
+  });
+
+  it('rejects a social image that would overwrite a public file in a linked directory', async () => {
+    await expect(buildWithFiles({
+      'app/blog/page.tsx': 'export default function Blog() { return null; }',
+      'app/blog/opengraph-image.png': 'image',
+      'shared/opengraph-image.png': 'public image',
+    }, async () => {}, {
+      before: async (root) => {
+        await mkdir(path.join(root, 'public'));
+        await symlink(path.join(root, 'shared'), path.join(root, 'public/blog'),
+          process.platform === 'win32' ? 'junction' : 'dir');
+        return true;
+      },
+    })).rejects.toThrow(/public\/blog\/opengraph-image\.png and app\/blog\/opengraph-image\.png/);
   });
 
   it('copies the metadata files at the root of app/ into the client build, and lists them', async () => {

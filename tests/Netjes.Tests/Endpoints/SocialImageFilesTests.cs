@@ -1,12 +1,16 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Primitives;
 using Netjes.Export;
 using Netjes.Rendering;
+using Netjes.Routing;
 using Netjes.TypeGen;
 using Netjes.Tests.Rendering;
 
@@ -197,6 +201,158 @@ public class SocialImageFilesTests
         }
 
         Assert.False(Directory.Exists(Path.Combine(output, "(news)")));
+    }
+
+    public class ExportCollisions
+    {
+        [Fact]
+        public async Task IncludedEndpoint_AtAnExcludedPagesImageUrl_FailsBeforeWriting()
+        {
+            var hash = Convert.ToHexStringLower(SHA256.HashData("(news)/blog/[slug]"u8))[..12];
+            var url = $"/blog/not-exported/opengraph-image-{hash}.png";
+            int? exitCode = null;
+            await using var app = await TestApp.StartAsync(
+                [],
+                environment: "Production",
+                prepareRoot: WriteBuild,
+                configure: options => options.Command = new NetjesCommandOptions { Name = "export", Output = "out" },
+                map: app =>
+                {
+                    app.MapPageLoader("/blog/[slug]", () => Page.Props()).ExcludeFromExport();
+                    app.MapGet(url, () => Results.Text("endpoint response")).IncludeInExport();
+                },
+                services: services =>
+                {
+                    services.AddSingleton(new CommandExit(code => exitCode = code));
+                    services.AddSingleton(sp => new ExportClient(() => ((TestServer)sp.GetRequiredService<IServer>()).CreateClient()));
+                });
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains(app.Logs, log => log.Message.Contains($"GET {url}", StringComparison.Ordinal)
+                && log.Message.Contains("social image", StringComparison.Ordinal));
+            Assert.False(Directory.Exists(Path.Combine(app.Root, "out")));
+        }
+    }
+
+    public class DirectoryReadFailures
+    {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task UnreadableImageFolder_DoesNotFailPageOrImageRequests(bool atRoot)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Skip("Requires Unix directory permissions.");
+                return;
+            }
+
+            const string page = "app/blog/page.tsx";
+            var url = atRoot ? "/opengraph-image.png" : "/blog/opengraph-image.png";
+            await using var app = await TestApp.StartAsync([page],
+                services: services => services.AddSingleton<IRouteTableProvider>(new FixedRoutes(RouteTable.Build([page]))),
+                prepareRoot: root => WriteImage(root, "app" + url));
+            var folder = atRoot ? Path.Combine(app.Root, "app") : Path.Combine(app.Root, "app", "blog");
+            var mode = File.GetUnixFileMode(folder);
+            try
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserExecute);
+                Assert.SkipUnless(Record.Exception(() => Directory.GetFiles(folder)) is UnauthorizedAccessException,
+                    "The test process can read directories without permission.");
+
+                using var pageResponse = await app.GetDocumentAsync("/blog");
+                Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
+                Assert.Null(app.Renderer.LastPayload["fileMetadata"]);
+                using var image = await app.GetDocumentAsync(url);
+                Assert.Equal(HttpStatusCode.NotFound, image.StatusCode);
+            }
+            finally
+            {
+                File.SetUnixFileMode(folder, mode);
+            }
+        }
+
+        private sealed class FixedRoutes(RouteTable table) : IRouteTableProvider
+        {
+            public RouteTable Current => table;
+            public IChangeToken GetChangeToken() => NullChangeToken.Singleton;
+        }
+    }
+
+    public class MountedBuildImages
+    {
+        [Fact]
+        public async Task Production_UsesOnlyCandidatesInTheMountedRouteTree()
+        {
+            await using var app = await TestApp.StartAsync([], environment: "Production",
+                prepareRoot: root =>
+                {
+                    WriteMountedBuild(root);
+                    var client = Path.Combine(root, "dist", "client");
+                    Directory.CreateDirectory(Path.Combine(client, "extras"));
+                    File.WriteAllText(Path.Combine(client, "extras", "twitter-image.jpg"), "public image");
+                },
+                map: app => app.MapPagePackage(TestPagePackage.Descriptor, "/(site)/help"));
+
+            var payload = await app.GetDataJsonAsync("/help");
+            var entry = Assert.Single(Assert.IsType<System.Text.Json.Nodes.JsonArray>(payload["fileMetadata"]));
+            Assert.Equal("app/(site)/help", (string?)entry!["segment"]);
+            var url = Assert.IsType<string>((string?)entry["openGraph"]!["url"]);
+            using var image = await app.GetDocumentAsync(url);
+            Assert.Equal(ImageHeaderTests.Png(1200, 630), await image.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+            using var publicImage = await app.GetDocumentAsync("/extras/twitter-image.jpg");
+            Assert.Equal("public image", await publicImage.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            using var source = await app.GetDocumentAsync("/.vite/social-images/(site)/help/opengraph-image.png");
+            Assert.Equal(HttpStatusCode.NotFound, source.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Production_RejectsAnOversizedOrCollidingImageAtAMountedPage(bool oversized)
+        {
+            const string folder = "(site)/help";
+            var ex = await Assert.ThrowsAsync<NetjesStartupException>(() => TestApp.StartAsync([], environment: "Production",
+                prepareRoot: root =>
+                {
+                    WriteMountedBuild(root);
+                    var client = Path.Combine(root, "dist", "client");
+                    if (oversized)
+                    {
+                        using var image = File.OpenWrite(Path.Combine(client, ".vite", "social-images", folder, "opengraph-image.png"));
+                        image.SetLength(8 * 1024 * 1024 + 1);
+                    }
+                    else
+                    {
+                        var hash = Convert.ToHexStringLower(SHA256.HashData("(site)/help"u8))[..12];
+                        WriteImage(client, $"help/opengraph-image-{hash}.png");
+                    }
+                },
+                map: app => app.MapPagePackage(TestPagePackage.Descriptor, "/" + folder)));
+
+            Assert.Contains("app/(site)/help/opengraph-image.png", ex.Message);
+            Assert.Contains(oversized ? "8 MiB" : "conflicts", ex.Message);
+        }
+
+        private static void WriteMountedBuild(string root)
+        {
+            TestPagePackage.WriteBuild(root, ["app/page.tsx"], [new(TestPagePackage.Descriptor.Name, ["page.tsx"])]);
+            var client = Path.Combine(root, "dist", "client");
+            const string file = "(site)/help/opengraph-image.png";
+            const string unused = "extras/twitter-image.jpg";
+            WriteImage(client, ".vite/social-images/" + file);
+            WriteImage(client, ".vite/social-images/" + unused);
+            using (var image = File.OpenWrite(Path.Combine(client, ".vite", "social-images", unused)))
+            {
+                image.SetLength(5 * 1024 * 1024 + 1);
+            }
+
+            File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"), JsonSerializer.Serialize(new
+            {
+                files = Array.Empty<string>(),
+                mountedSocialImages = new[] { file, unused },
+            }));
+        }
     }
 
     private static void WriteBuild(string root)

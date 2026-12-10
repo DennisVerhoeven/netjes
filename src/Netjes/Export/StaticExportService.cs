@@ -162,6 +162,17 @@ internal sealed class StaticExportService(
                 .Concat(images.Select(image => (image.Url, Name: $"the social image {image.Url}", IsEndpoint: false))).ToArray(),
             social));
         problems.AddRange(CollisionProblems(files));
+        var imageUrls = images.Select(image => image.Url).ToHashSet(StringComparer.Ordinal);
+        foreach (var file in endpointFiles)
+        {
+            // Even a page left out of the export can have an image that answers this request before routing.
+            if (!imageUrls.Contains(file.Url) && social.IsServedAt(file.Url))
+            {
+                problems.Add($"the endpoint {file.Route} cannot answer {file.Url} because the server serves a social image there. " +
+                    "Give one of them another path or exclude the endpoint with .ExcludeFromExport().");
+            }
+        }
+
         problems.AddRange(DeviceNameProblems(files));
         problems.AddRange(OutputProblems(output));
 

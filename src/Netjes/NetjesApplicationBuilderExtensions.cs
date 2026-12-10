@@ -68,7 +68,7 @@ public static class NetjesApplicationBuilderExtensions
         // scope is set after the response-start callbacks of everything that runs later.
         app.Use(app.ApplicationServices.GetRequiredService<OfflinePages>().InvokeAsync);
         var socialImages = app.ApplicationServices.GetRequiredService<MetadataFiles>().SocialImages;
-        app.Use(socialImages.ServeAsync);
+        app.Use(socialImages.Middleware);
         // Commands like `netjes generate` run before any build, so they need no manifest either.
         if (context.ScansPageFiles)
         {
