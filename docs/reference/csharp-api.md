@@ -540,7 +540,7 @@ public interface IPageCache
 }
 ```
 
-Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, the default service skips a matching render's store write if eviction got there first, or waits for the write to finish before evicting. Without output caching both methods do nothing. Inject it.
+Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, if an eviction overlaps a matching render before its store write starts, the response is neither stored nor reused for waiting requests. If the write already started, the default service waits for it to finish before evicting. Without output caching both methods do nothing. Inject it.
 
 ### IDraftMode
 

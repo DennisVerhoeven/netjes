@@ -63,7 +63,7 @@ Outside the Development environment, the output cache stores a page's response w
 - its query string is not one the page's `CacheQueryKeys` leaves out ([below](#query-strings-a-page-does-not-read)),
 - and its visitor did not leave before it was sent.
 
-Identical requests that arrive while a page renders wait for that render, and the output cache hands each of them what it sent. A visitor who leaves while the loader runs or while the page streams a `Page.Defer` value ends only their own request: it ends without an error and is not stored, and each request that waited renders the page for itself. So a loader and its deferred work can take `RequestAborted`.
+Identical requests that arrive while a page renders wait for that render. The output cache shares the result only if the render remains eligible for caching. If a visitor leaves while the loader runs or while the page streams a `Page.Defer` value, only their request ends. It ends without an error, nothing is stored, and the waiting requests render for themselves. So a loader and its deferred work can take `RequestAborted`.
 
 A render that is not stored is one visitor's page, and gets the default `no-store, private`, as does every output-cached page in the Development environment. Netjes judges that when the response starts: a refusal the output cache makes later, such as for a body over its `MaximumBodySize`, leaves the response without `Cache-Control`. Stored responses carry no `Cache-Control` of their own.
 
@@ -266,7 +266,7 @@ app.MapPost("/webhooks/cms", async (CmsEvent change, IPageCache cache) =>
 }).RequireAuthorization("cms");
 ```
 
-Without output caching both do nothing. Evict after committing the change. The default `IPageCache` checks a render's final tags before writing to the store. If an eviction of one of those tags overlapped the render, Netjes skips the write. Requests sharing that render can still receive its response. If the write has already started, eviction waits for it to finish before removing the entry. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
+Without output caching both do nothing. Evict after committing the change. Before the output cache writes a response, Netjes checks the final tags for evictions since the render began. If a tag was evicted, the response still goes to its original caller, but it is neither stored nor reused by requests waiting on that render. Those requests render for themselves. If the write has already started, eviction waits for it to finish before removing the entry. With several instances, eviction reaches the others only through a store they share (see [deployment](deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
 
 ## Draft mode
 
