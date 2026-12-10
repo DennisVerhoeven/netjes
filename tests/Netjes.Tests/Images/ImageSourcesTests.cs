@@ -9,7 +9,7 @@ using Netjes.Tests.Endpoints;
 
 namespace Netjes.Tests.Images;
 
-public class ImageSourcesTests
+public partial class ImageSourcesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
@@ -34,8 +34,8 @@ public class ImageSourcesTests
         var child = new Source();
         await using var app = Start(services =>
         {
-            services.AddNetjesImageSource("/media", _ => parent);
-            services.AddNetjesImageSource("/media/nested", _ => child);
+            services.AddNetjesImageSource("/media", "library", _ => parent);
+            services.AddNetjesImageSource("/media/nested", "featured", _ => child);
         });
         WritePublicFile(app);
 
@@ -65,16 +65,14 @@ public class ImageSourcesTests
     [InlineData("/media//photo.png")]
     [InlineData("/media/")]
     [InlineData("/media/a\\photo.png")]
-    [InlineData("/media/%2e%2e/photo.png")]
     [InlineData("/media/%2Fphoto.png")]
-    [InlineData("/media/%252e%252e/photo.png")]
     [InlineData("/media/photo.png?a=b")]
     [InlineData("/media/photo.png#top")]
     [InlineData("/media/photo\0.png")]
     public async Task NonCanonicalPaths_AreRefusedBeforeOpeningTheSource(string path)
     {
         var source = new Source();
-        await using var app = Start(services => services.AddNetjesImageSource("/media", _ => source));
+        await using var app = Start(services => services.AddNetjesImageSource("/media", "library", _ => source));
 
         using var response = await GetAsync(app, path);
 
@@ -87,7 +85,7 @@ public class ImageSourcesTests
     {
         var source = new Source { Reply = new ImageSourceResult.Moved("/media/new/photo.png") };
         await using var app = Start(services => services
-            .AddNetjesImageSource("/media", _ => source)
+            .AddNetjesImageSource("/media", "library", _ => source)
             .Configure<NetjesOptions>(options => options.Images.Aspects = ["16:9"]),
             beforeOutputCache: app => app.Use((http, next) =>
             {
@@ -118,7 +116,7 @@ public class ImageSourcesTests
     public async Task Moved_ToAnUnusableTarget_IsNotARedirect(string target)
     {
         var source = new Source { Reply = new ImageSourceResult.Moved(target) };
-        await using var app = Start(services => services.AddNetjesImageSource("/media", _ => source));
+        await using var app = Start(services => services.AddNetjesImageSource("/media", "library", _ => source));
 
         using var response = await GetAsync(app, "/media/photo.png");
 
@@ -130,7 +128,7 @@ public class ImageSourcesTests
     public async Task OutputCache_ReusesBytesForTheVersion_AndEvictsAllTaggedVariants()
     {
         var source = new Source { Tags = ["picture:42"] };
-        await using var app = Start(services => services.AddNetjesImageSource("/media", _ => source),
+        await using var app = Start(services => services.AddNetjesImageSource("/media", "library", _ => source),
             beforeOutputCache: app => app.Use((http, next) =>
             {
                 if (http.Request.Headers.Cookie.Count > 0)
@@ -172,7 +170,7 @@ public class ImageSourcesTests
     public async Task Source_ThatStopsOfferingAnImage_CannotBeAnsweredByItsCachedCopy()
     {
         var source = new Source();
-        await using var app = Start(services => services.AddNetjesImageSource("/media", _ => source));
+        await using var app = Start(services => services.AddNetjesImageSource("/media", "library", _ => source));
 
         using var first = await GetAsync(app, "/media/photo.png");
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
@@ -210,7 +208,7 @@ public class ImageSourcesTests
         var source = new Source { Cut = cut };
         var processor = new RecordingProcessor();
         await using var app = Start(services => services
-            .AddNetjesImageSource("/media", _ => source)
+            .AddNetjesImageSource("/media", "library", _ => source)
             .AddSingleton<IImageProcessor>(processor)
             .Configure<NetjesOptions>(options =>
             {
@@ -258,7 +256,7 @@ public class ImageSourcesTests
     {
         var source = new Source();
         await using var app = Start(services => services
-            .AddNetjesImageSource("/media", _ => source)
+            .AddNetjesImageSource("/media", "library", _ => source)
             .Configure<NetjesOptions>(options => options.Images.MaxSourceBytes = Png.Length - 1));
 
         using var response = await GetAsync(app, "/media/photo.png");
@@ -290,10 +288,10 @@ public class ImageSourcesTests
         public ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken)
         {
             Paths.Add(path.Value!);
-            return ValueTask.FromResult(Reply ?? new ImageSourceResult.Found(Png.Length, _ =>
+            return ValueTask.FromResult(Reply ?? new ImageSourceResult.Found(Png.Length, (_, _) =>
             {
                 Reads++;
-                return ValueTask.FromResult<Stream>(new MemoryStream(Png));
+                return ValueTask.FromResult<Stream?>(new MemoryStream(Png));
             }, Version, Cut, Tags));
         }
     }

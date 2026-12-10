@@ -12,6 +12,7 @@ public sealed class Netjes.Images.SkiaSharp.SkiaImageOptions
 public sealed class Netjes.Images.SkiaSharp.SkiaImageProcessor : Netjes.Images.IImageProcessor
   public SkiaImageProcessor()
   public SkiaImageProcessor(Netjes.Images.SkiaSharp.SkiaImageOptions options)
+  public string CacheVersion { get; }
   public bool Cuts { get; }
   public System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }
   public System.Threading.Tasks.ValueTask<Netjes.Images.ProcessedImage> ProcessAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageTransform transform, System.Threading.CancellationToken cancellationToken)

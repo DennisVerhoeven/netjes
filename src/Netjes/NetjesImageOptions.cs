@@ -27,12 +27,14 @@ public sealed class NetjesImageOptions
     /// <summary>How long fetching a remote image may take, headers and body together.</summary>
     public TimeSpan RemoteTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>Deadline for each registered-source metadata lookup and stream read, including the wait for its slot.</summary>
+    public TimeSpan SourceTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>The largest source image the endpoint or transformer accepts.</summary>
     public long MaxSourceBytes { get; set; } = 20 * 1024 * 1024;
 
     /// <summary>
-    /// How many images are read and processed at once (default one per CPU). A request takes a slot before it reads
-    /// its source, so this also bounds the memory sources take.
+    /// How many images are processed at once (default one per CPU). A local file is read inside this slot.
     /// </summary>
     public int MaxConcurrency { get; set; } = Environment.ProcessorCount;
 
@@ -45,9 +47,14 @@ public sealed class NetjesImageOptions
     public int MaxRemoteFetches { get; set; } = 16;
 
     /// <summary>
-    /// How many requests may wait for a slot (default 1000), in each of the two pools (<see cref="MaxConcurrency"/> and
-    /// <see cref="MaxRemoteFetches"/>). A waiting request holds no image in memory; past this the endpoint answers 503
-    /// with <c>Retry-After</c>.
+    /// How many registered-source metadata lookups and, separately, how many source streams run at once (default 16
+    /// per pool). Stream slots are kept until processing finishes to bound the number of buffered images.
+    /// </summary>
+    public int MaxSourceFetches { get; set; } = 16;
+
+    /// <summary>
+    /// How many requests may wait in each image slot pool (default 1000). Past this the endpoint answers 503 with
+    /// <c>Retry-After</c>.
     /// </summary>
     public int MaxQueue { get; set; } = 1000;
 
@@ -65,7 +72,7 @@ public sealed class NetjesImageOptions
     /// <summary>The aspect cuts the endpoint accepts, e.g. <c>16:9</c>. Empty by default.</summary>
     public string[] Aspects { get; set; } = [];
 
-    /// <summary>Serve SVG files (unprocessed, sandboxed). Off by default because SVG can carry script.</summary>
+    /// <summary>Serve SVG files from the public optimizer (unprocessed, sandboxed). The private transformer does not accept SVG.</summary>
     public bool AllowSvg { get; set; }
 
     /// <summary>

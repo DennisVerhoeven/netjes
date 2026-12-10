@@ -7,13 +7,18 @@ public static class ImageSourceServiceCollectionExtensions
 {
     /// <summary>
     /// Registers a source at a canonical, app-relative path prefix, matched case-sensitively on segment boundaries.
-    /// A more specific prefix wins. Register only sources that return the same public images to every visitor.
+    /// A more specific prefix wins. At any given host and base path, sources must return the same public images to every visitor.
     /// </summary>
+    /// <param name="services">The app's services.</param>
+    /// <param name="prefix">The canonical URL prefix owned by the source.</param>
+    /// <param name="cacheNamespace">A stable identifier for this store in a shared cache. Change it when replacing the store.</param>
+    /// <param name="factory">Creates or resolves the source in the request scope.</param>
     public static IServiceCollection AddNetjesImageSource(
-        this IServiceCollection services, string prefix, Func<IServiceProvider, IImageSource> factory)
+        this IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, IImageSource> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheNamespace);
         if (!ImageSources.IsCanonicalPath(prefix))
         {
             throw new ArgumentException("An image source prefix must be a canonical path other than the root.", nameof(prefix));
@@ -24,6 +29,6 @@ public static class ImageSourceServiceCollectionExtensions
             throw new ArgumentException("An image source is already registered at this prefix.", nameof(prefix));
         }
 
-        return services.AddSingleton(new ImageSourceRegistration(prefix, factory));
+        return services.AddSingleton(new ImageSourceRegistration(prefix, cacheNamespace, factory));
     }
 }

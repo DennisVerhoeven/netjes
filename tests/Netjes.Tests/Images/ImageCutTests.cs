@@ -6,6 +6,42 @@ namespace Netjes.Tests.Images;
 
 public class ImageCutTests
 {
+    public class CropParity
+    {
+        [Theory]
+        [InlineData(0.5, 0, 0, 0.5)]
+        [InlineData(0.5, 0, 0.5, -0.5)]
+        [InlineData(0.5, double.NaN, 0.5, 0.5)]
+        [InlineData(double.PositiveInfinity, 0, 0.5, 0.5)]
+        [InlineData(-0.25, 0, 0.5, 0.5)]
+        [InlineData(0.75, 0, 0.5, 0.5)]
+        [InlineData(0.5, 0.75, 0.5, 0.5)]
+        public async Task InvalidRectangle_UsesFullImageAndKeepsFocus(double x, double y, double width, double height)
+        {
+            using var bitmap = new SKBitmap(6, 4);
+            bitmap.Erase(SKColors.Red);
+            for (var row = 0; row < 4; row++)
+            {
+                bitmap.SetPixel(0, row, SKColors.Blue);
+            }
+
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            var image = new ImageSource(png.ToArray(), "image/png");
+            var processor = new SkiaImageProcessor();
+            var focus = new ImageFocus(0, 0.5);
+            var transform = new ImageTransform(64, 75, null) { Aspect = 1 };
+            var ct = TestContext.Current.CancellationToken;
+            var full = await processor.ProcessAsync(image, transform with { Cut = new ImageCut(Focus: focus) }, ct);
+            var invalid = await processor.ProcessAsync(
+                image, transform with { Cut = new ImageCut(new ImageCrop(x, y, width, height), focus) }, ct);
+
+            Assert.Equal(full.Content.ToArray(), invalid.Content.ToArray());
+            using var actual = SKBitmap.Decode(invalid.Content.Span);
+            Assert.Equal((4, 4), (actual.Width, actual.Height));
+            Assert.Equal(SKColors.Blue, actual.GetPixel(0, 0));
+        }
+    }
+
     [Theory]
     // 6 by 4, cut to the right of a crop that excludes the last column.
     [InlineData(1, 1, 4, 2, 1.0, 0.5, 1, 3, 1, 2, 2)]

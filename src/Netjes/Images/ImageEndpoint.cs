@@ -37,8 +37,8 @@ internal static partial class ImageEndpoint
             .WithMetadata(SameForEveryone.Instance, NetjesEndpointMetadata.Instance)
             .ExcludeFromDescription()
             // Keyed by what changes the output: the canonical query (anything else is a 400), the image as fetched and the
-            // negotiated format. The raw Accept header has endless spellings of the same preference, and the Host header
-            // (any value, unless AllowedHosts is set) changes nothing.
+            // negotiated format. The raw Accept header has endless spellings of the same preference. Only registered
+            // sources may be host-scoped, so their additional key includes the host.
             .CacheOutput(
                 policy => policy
                     .AddPolicy<PublicImageCachePolicy>()
@@ -81,24 +81,30 @@ internal static partial class ImageEndpoint
                 return;
             }
 
+            var processor = http.RequestServices.GetRequiredService<IImageProcessor>();
+            if (ImageTransforms.FromQuery(request, options, processor).Transform is not { } transform)
+            {
+                return;
+            }
+
             var url = urls[0]!;
             if (IsLocalUrl(url) && http.RequestServices.GetRequiredService<ImageSources>().Match(url) is { } source)
             {
-                if (!ImageSources.IsCanonicalPath(url)
-                    || ImageTransforms.FromQuery(request, options, http.RequestServices.GetRequiredService<IImageProcessor>()).Transform is not { } transform)
+                if (!ImageSources.IsCanonicalPath(url))
                 {
                     return;
                 }
 
                 // Recheck the public address and version before looking up bytes. The stream stays unopened on a hit.
-                var resolved = await source.ResolveAsync(http, url);
+                var slots = http.RequestServices.GetRequiredService<ImageSlots>();
+                var resolved = await ResolveSourceAsync(http, source, slots, options, url);
                 http.Features.Set(resolved);
                 if (resolved.Result is not ImageSourceResult.Found found || !ImageTransforms.AcceptableLength(found.Length, options))
                 {
                     return;
                 }
 
-                context.CacheVaryByRules.VaryByValues["netjes-image-version"] = SourceETag(url, found, transform);
+                context.CacheVaryByRules.VaryByValues["netjes-image-version"] = SourceETag(http, options, source, url, found, processor, transform);
             }
 
             // Concurrent requests for one entry wait for the first instead of each decoding the image.

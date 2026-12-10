@@ -11,6 +11,12 @@ public interface IImageProcessor
     /// <summary>Whether this processor can apply an aspect cut.</summary>
     bool Cuts => false;
 
+    /// <summary>
+    /// Stable version of settings and behavior that affect registered-source variants or whether an image is accepted.
+    /// Change it when those rules change without a change to the processor's assembly identity.
+    /// </summary>
+    string CacheVersion => "";
+
     /// <summary>Resizes and encodes <paramref name="source"/> as <paramref name="transform"/> asks. Throws <see cref="ImageRejectedException"/> to refuse an image.</summary>
     ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken);
 }

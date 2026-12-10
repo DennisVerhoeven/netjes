@@ -1,24 +1,6 @@
-using Microsoft.AspNetCore.Http;
-
 namespace Netjes.Images;
 
-internal sealed record ImageSourceRegistration(string Prefix, Func<IServiceProvider, IImageSource> Factory)
-{
-    internal async ValueTask<ResolvedImageSource> ResolveAsync(HttpContext http, string path)
-    {
-        if (path.Length == Prefix.Length)
-        {
-            return new(this, new ImageSourceResult.NotFound());
-        }
-
-        var services = http.RequestServices;
-        var result = await Factory(services).OpenAsync(new PathString(path[Prefix.Length..]), services, http.RequestAborted);
-        return new(this, result);
-    }
-}
-
-/// <summary>A request's resolution, shared between the output-cache policy and the endpoint.</summary>
-internal sealed record ResolvedImageSource(ImageSourceRegistration Registration, ImageSourceResult Result);
+internal sealed record ImageSourceRegistration(string Prefix, string CacheNamespace, Func<IServiceProvider, IImageSource> Factory);
 
 internal sealed class ImageSources(IEnumerable<ImageSourceRegistration> registrations)
 {

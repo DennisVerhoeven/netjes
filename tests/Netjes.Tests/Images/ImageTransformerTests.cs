@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,29 @@ namespace Netjes.Tests.Images;
 public class ImageTransformerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public class PrivateSvg
+    {
+        [Theory]
+        [InlineData(false, "image/svg+xml")]
+        [InlineData(true, "image/png")]
+        public async Task PrivateTransform_RejectsSvgEvenWhenPublicSvgIsEnabled(bool utf16, string mediaType)
+        {
+            const string svg = """<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>""";
+            byte[] bytes = utf16
+                ? [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(svg)]
+                : Encoding.UTF8.GetBytes(svg);
+            await using var app = new CacheTagTestApp([], _ => { }, services =>
+                services.Configure<NetjesOptions>(options => options.Images.AllowSvg = true));
+            await using var scope = app.Services.CreateAsyncScope();
+            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+
+            var result = await scope.ServiceProvider.GetRequiredService<IImageTransformer>()
+                .TransformAsync(new ImageSource(bytes, mediaType), new ImageRequest(64), http, Ct);
+
+            Assert.IsType<ImageTransformResult.Rejected>(result);
+        }
+    }
 
     [Fact]
     public async Task PrivateEndpoint_ResizesOnlyForAdmittedRequests_AndDoesNotShareItsResponse()

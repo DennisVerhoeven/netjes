@@ -1,3 +1,4 @@
+using System.Globalization;
 using SkiaSharp;
 
 namespace Netjes.Images.SkiaSharp;
@@ -48,6 +49,9 @@ public sealed class SkiaImageProcessor(SkiaImageOptions options) : IImageProcess
 
     /// <inheritdoc />
     public bool Cuts => true;
+
+    /// <inheritdoc />
+    public string CacheVersion => _options.MaxPixels.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public async ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken)

@@ -28,7 +28,7 @@ public static class Microsoft.AspNetCore.Http.NetjesHttpContextExtensions
 
 namespace Microsoft.Extensions.DependencyInjection
 public static class Microsoft.Extensions.DependencyInjection.ImageSourceServiceCollectionExtensions
-  public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesImageSource(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string prefix, Func<IServiceProvider, Netjes.Images.IImageSource> factory)
+  public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesImageSource(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, Netjes.Images.IImageSource> factory)
 public static class Microsoft.Extensions.DependencyInjection.NetjesLocalizationServiceCollectionExtensions
   public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesLocalization(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Action<Netjes.NetjesLocalizationOptions>? configure = null)
 public static class Microsoft.Extensions.DependencyInjection.NetjesServiceCollectionExtensions
@@ -86,12 +86,14 @@ public sealed class Netjes.NetjesImageOptions
   public int MaxQueue { get; set; }
   public int MaxRemoteFetches { get; set; }
   public long MaxSourceBytes { get; set; }
+  public int MaxSourceFetches { get; set; }
   public string Path { get; set; }
   public int[] Qualities { get; set; }
   public string[] RemoteHosts { get; set; }
   public int[] RemotePorts { get; set; }
   public bool RemoteRequireHttps { get; set; }
   public TimeSpan RemoteTimeout { get; set; }
+  public TimeSpan SourceTimeout { get; set; }
   public int[] Widths { get; set; }
 public sealed class Netjes.NetjesLocalizationOptions
   public NetjesLocalizationOptions()
@@ -276,6 +278,7 @@ public sealed class Netjes.TypeScriptNameAttribute : Attribute
 
 namespace Netjes.Images
 public interface Netjes.Images.IImageProcessor
+  string CacheVersion { get; }
   bool Cuts { get; }
   System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }
   System.Threading.Tasks.ValueTask<Netjes.Images.ProcessedImage> ProcessAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageTransform transform, System.Threading.CancellationToken cancellationToken)
@@ -311,11 +314,11 @@ public sealed record Netjes.Images.ImageSource : IEquatable<Netjes.Images.ImageS
   public string ContentType { get; init; }
 public abstract record Netjes.Images.ImageSourceResult : IEquatable<Netjes.Images.ImageSourceResult>
   public sealed record Netjes.Images.ImageSourceResult.Found : IEquatable<Netjes.Images.ImageSourceResult.Found>, Netjes.Images.ImageSourceResult
-    public Found(long Length, Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync, string Version, Netjes.Images.ImageCut? Cut = null, System.Collections.Generic.IReadOnlyList<string>? CacheTags = null)
+    public Found(long Length, Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync, string Version, Netjes.Images.ImageCut? Cut = null, System.Collections.Generic.IReadOnlyList<string>? CacheTags = null)
     public System.Collections.Generic.IReadOnlyList<string>? CacheTags { get; init; }
     public Netjes.Images.ImageCut? Cut { get; init; }
     public long Length { get; init; }
-    public Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync { get; init; }
+    public Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync { get; init; }
     public string Version { get; init; }
   public sealed record Netjes.Images.ImageSourceResult.Moved : IEquatable<Netjes.Images.ImageSourceResult.Moved>, Netjes.Images.ImageSourceResult
     public Moved(string Url)

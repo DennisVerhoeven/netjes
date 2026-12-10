@@ -7,9 +7,12 @@ internal static class ImageCuts
     /// <summary>The largest rectangle of the required aspect that fits the crop, with the focus nearest its center.</summary>
     internal static SKRectI Rectangle(int width, int height, double aspect, ImageCut? framing)
     {
-        var crop = framing?.Crop;
-        var (left, right) = Edges(width, crop?.X, crop?.Width);
-        var (top, bottom) = Edges(height, crop?.Y, crop?.Height);
+        var (left, right, top, bottom) = (0, width, 0, height);
+        if (framing?.Crop is { } crop && ValidAxis(crop.X, crop.Width) && ValidAxis(crop.Y, crop.Height))
+        {
+            (left, right) = Edges(width, crop.X, crop.Width);
+            (top, bottom) = Edges(height, crop.Y, crop.Height);
+        }
         var cropWidth = right - left;
         var cropHeight = bottom - top;
         var cutWidth = Math.Min(cropWidth, cropHeight * aspect);
@@ -26,16 +29,13 @@ internal static class ImageCuts
         return SKRectI.Create(x, y, w, h);
     }
 
-    private static (int Start, int End) Edges(int size, double? offset, double? length)
-    {
-        if (offset is not { } start || !double.IsFinite(start)
-            || length is not { } extent || !double.IsFinite(extent) || extent <= 0)
-        {
-            return (0, size);
-        }
+    private static bool ValidAxis(double start, double length) =>
+        start >= 0 && start < 1 && length > 0 && start + length <= 1;
 
-        var first = Math.Clamp(start, 0, 1) * size;
-        var last = Math.Clamp(start + extent, 0, 1) * size;
+    private static (int Start, int End) Edges(int size, double start, double length)
+    {
+        var first = start * size;
+        var last = (start + length) * size;
         var from = (int)Math.Round(first);
         var to = (int)Math.Round(last);
         if (to > from)

@@ -7,7 +7,8 @@ public interface IImageTransformer
 {
     /// <summary>
     /// Uses the configured image limits and negotiates the format with the request's Accept header.
-    /// The caller checks permission before reading the image and controls the response and its cache headers.
+    /// Accepts only raster images, even if the public optimizer allows SVG. The caller checks permission before
+    /// reading the image and controls the response and its cache headers.
     /// </summary>
     ValueTask<ImageTransformResult> TransformAsync(
         ImageSource source, ImageRequest request, HttpContext http, CancellationToken cancellationToken = default);

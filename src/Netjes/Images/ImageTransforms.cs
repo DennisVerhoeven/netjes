@@ -92,17 +92,23 @@ internal static class ImageTransforms
         length > 0 && length <= Math.Min(options.MaxSourceBytes, Array.MaxLength);
 
     /// <summary>Recognizes SVG separately so only opted-in apps pass XML through, never to the raster processor.</summary>
-    internal static string? Detect(ReadOnlyMemory<byte> bytes, bool allowSvg) =>
-        ImageFormats.Detect(bytes.Span) ?? (allowSvg && IsSvg(bytes) ? "image/svg+xml" : null);
+    internal static string? Detect(byte[] bytes, bool allowSvg) =>
+        ImageFormats.Detect(bytes) ?? (allowSvg && IsSvg(bytes) ? "image/svg+xml" : null);
 
-    private static bool IsSvg(ReadOnlyMemory<byte> bytes)
+    private static bool IsSvg(byte[] bytes)
     {
-        using var stream = new MemoryStream(bytes.ToArray(), writable: false);
-        using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        using var stream = new MemoryStream(bytes, writable: false);
         try
         {
-            return xml.MoveToContent() == XmlNodeType.Element && xml.LocalName == "svg"
-                && xml.NamespaceURI == "http://www.w3.org/2000/svg";
+            using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            if (xml.MoveToContent() != XmlNodeType.Element || xml.LocalName != "svg"
+                || xml.NamespaceURI != "http://www.w3.org/2000/svg")
+            {
+                return false;
+            }
+
+            while (xml.Read()) { }
+            return true;
         }
         catch (XmlException)
         {
@@ -147,14 +153,15 @@ internal sealed class ImageTransformer(NetjesContext context, IImageProcessor pr
             return new ImageTransformResult.Busy();
         }
 
-        if (ImageTransforms.Detect(source.Content, options.AllowSvg) is not { } detected)
+        // This service returns bytes, not a sandboxed HTTP response. The public endpoint's SVG opt-in is not inherited.
+        if (ImageFormats.Detect(source.Content.Span) is not { } detected)
         {
             return new ImageTransformResult.Rejected($"The source is not an allowed {ImageFormats.Names} image.");
         }
 
         try
         {
-            var image = await ImageTransforms.ProcessAsync(processor, source with { ContentType = detected }, transform, cancellationToken);
+            var image = await processor.ProcessAsync(source with { ContentType = detected }, transform, cancellationToken);
             return new ImageTransformResult.Success(image);
         }
         catch (ImageRejectedException rejected)

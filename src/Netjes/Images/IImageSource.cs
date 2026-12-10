@@ -8,6 +8,7 @@ public interface IImageSource
     /// <summary>
     /// Resolves the canonical path after the registered prefix, with one leading slash. Use the request scope for
     /// services, not to decide who may see the image. Return not found for anything that is not public.
+    /// Honor the cancellation token, which includes the source I/O deadline.
     /// </summary>
     ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken);
 }
@@ -19,13 +20,17 @@ public abstract record ImageSourceResult
 
     /// <summary>Image metadata and a reader for its bytes. The endpoint only opens the stream on a cache miss.</summary>
     /// <param name="Length">The exact number of bytes, checked against the size limit before the stream is opened.</param>
-    /// <param name="OpenReadAsync">Opens a readable stream at its start. The endpoint disposes it.</param>
-    /// <param name="Version">Changes whenever the bytes or their crop or focal point change.</param>
+    /// <param name="OpenReadAsync">
+    /// Opens exactly the public revision resolved here. The callback receives <paramref name="Version"/> and must open
+    /// an immutable object or use a conditional storage read, never reopen a mutable key unconditionally. Return null if
+    /// the revision cannot be opened. The stream starts at byte zero, honors cancellation, and is disposed by the endpoint.
+    /// </param>
+    /// <param name="Version">Identifies the resolved public revision. Changes whenever the bytes, crop or focal point change.</param>
     /// <param name="Cut">An optional crop and focal point in the upright image.</param>
     /// <param name="CacheTags">Tags to attach to the processed copies in the server's output cache.</param>
     public sealed record Found(
         long Length,
-        Func<CancellationToken, ValueTask<Stream>> OpenReadAsync,
+        Func<string, CancellationToken, ValueTask<Stream?>> OpenReadAsync,
         string Version,
         ImageCut? Cut = null,
         IReadOnlyList<string>? CacheTags = null) : ImageSourceResult;
