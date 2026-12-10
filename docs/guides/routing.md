@@ -124,6 +124,23 @@ An unknown URL renders the root `not-found.tsx` inside the root layout, with sta
 
 Netjes has built-in 404 and error pages for apps that have neither file. Special pages can export `metadata` like any page, and the layouts' title templates apply to them ([Metadata](metadata.md)).
 
+### Redirects for missing addresses
+
+Use `app.MapNotFoundHandler(...)` to move or retire an old URL without taking it away from a working page. It runs on `GET` and `HEAD` after routing has found no endpoint for the address, or a page loader has returned `Page.NotFound()`. A live page, a served static file and anything under `/_netjes` bypass the handler.
+
+```csharp
+app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Request.Path.Value switch
+{
+    "/old-guide" => NotFoundResponse.Redirect("/guide", StatusCodes.Status301MovedPermanently),
+    "/retired-guide" => NotFoundResponse.Gone(),
+    _ => null,
+}));
+```
+
+Handlers run in registration order. Return `null` to let the next one try or let Netjes render the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor. A destination that points back to the same address is ignored.
+
+See [Error handling](../error-handling.md) for what runs before the handler, how client navigations follow its redirect and when a cache can keep its answer.
+
 ## Dynamic segments
 
 | Folder | Matches | `params` in React | What a loader binds |

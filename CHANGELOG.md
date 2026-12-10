@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- Apps can register `MapNotFoundHandler` to redirect a missing address with 301, 302 or 308 or send 410 Gone. It runs before a not-found page renders, including when a page loader returns `Page.NotFound()`, without taking over a working page or static file. Handlers can pass and their answers stay out of caches by default. Existing apps need no changes ([Routing](docs/guides/routing.md#redirects-for-missing-addresses), [ADR 0082](docs/decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)).
+
 ## [0.0.6] - 2026-11-30
 
 ### Added
