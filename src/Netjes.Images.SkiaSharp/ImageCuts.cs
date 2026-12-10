@@ -4,6 +4,9 @@ namespace Netjes.Images.SkiaSharp;
 
 internal static class ImageCuts
 {
+    // Match the browser's tolerance for fractions rounded at the image edge.
+    private const double CropEdgeTolerance = 1e-6;
+
     /// <summary>The largest rectangle of the required aspect that fits the crop, with the focus nearest its center.</summary>
     internal static SKRectI Rectangle(int width, int height, double aspect, ImageCut? framing)
     {
@@ -30,12 +33,12 @@ internal static class ImageCuts
     }
 
     private static bool ValidAxis(double start, double length) =>
-        start >= 0 && start < 1 && length > 0 && start + length <= 1;
+        start >= 0 && start < 1 && length > 0 && start + length <= 1 + CropEdgeTolerance;
 
     private static (int Start, int End) Edges(int size, double start, double length)
     {
         var first = start * size;
-        var last = (start + length) * size;
+        var last = Math.Min(1, start + length) * size;
         var from = (int)Math.Round(first);
         var to = (int)Math.Round(last);
         if (to > from)

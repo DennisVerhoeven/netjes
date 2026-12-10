@@ -6,6 +6,35 @@ namespace Netjes.Tests.Images;
 
 public class ImageCutTests
 {
+    public class CropEdgeParity
+    {
+        [Fact]
+        public async Task FloatCrop_ThatRoundsPastTheImageEdge_UsesTheSamePixelsAsAnExactCrop()
+        {
+            using var bitmap = new SKBitmap(10, 10);
+            bitmap.Erase(SKColors.Red);
+            bitmap.SetPixel(2, 2, SKColors.Blue);
+            bitmap.SetPixel(9, 9, SKColors.Green);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            var source = new ImageSource(png.ToArray(), "image/png");
+            var processor = new SkiaImageProcessor();
+            var ct = TestContext.Current.CancellationToken;
+            var focus = new ImageFocus(1, 1);
+            var transform = new ImageTransform(64, 75, null) { Aspect = 1 };
+            var exact = await processor.ProcessAsync(source,
+                transform with { Cut = new ImageCut(new ImageCrop(0.2, 0.2, 0.8, 0.8), focus) }, ct);
+
+            var widened = await processor.ProcessAsync(source,
+                transform with { Cut = new ImageCut(new ImageCrop(0.2f, 0.2f, 0.8f, 0.8f), focus) }, ct);
+
+            Assert.Equal(exact.Content.ToArray(), widened.Content.ToArray());
+            using var actual = SKBitmap.Decode(widened.Content.Span);
+            Assert.Equal((8, 8), (actual.Width, actual.Height));
+            Assert.Equal(SKColors.Blue, actual.GetPixel(0, 0));
+            Assert.Equal(SKColors.Green, actual.GetPixel(7, 7));
+        }
+    }
+
     public class CropParity
     {
         [Theory]

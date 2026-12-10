@@ -24,6 +24,7 @@ public abstract record ImageSourceResult
     /// Opens exactly the public revision resolved here. The callback receives <paramref name="Version"/> and must open
     /// an immutable object or use a conditional storage read, never reopen a mutable key unconditionally. Return null if
     /// the revision cannot be opened. The stream starts at byte zero, honors cancellation, and is disposed by the endpoint.
+    /// Disposal should finish promptly. It still holds a stream slot if it runs past the deadline.
     /// </param>
     /// <param name="Version">Identifies the resolved public revision. Changes whenever the bytes, crop or focal point change.</param>
     /// <param name="Cut">An optional crop and focal point in the upright image.</param>
@@ -33,7 +34,15 @@ public abstract record ImageSourceResult
         Func<string, CancellationToken, ValueTask<Stream?>> OpenReadAsync,
         string Version,
         ImageCut? Cut = null,
-        IReadOnlyList<string>? CacheTags = null) : ImageSourceResult;
+        IReadOnlyList<string>? CacheTags = null) : ImageSourceResult
+    {
+        /// <summary>
+        /// A stable store identifier within the registration's cache namespace. Leave unset for a single store.
+        /// When a registration serves distinct stores, assign each its own partition, shared by its aliases and replicas.
+        /// Use the resolved store's identifier, not the incoming request authority.
+        /// </summary>
+        public string? CachePartition { get; init; }
+    }
 
     /// <summary>The image does not exist or is not public.</summary>
     public sealed record NotFound : ImageSourceResult;

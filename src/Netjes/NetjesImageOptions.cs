@@ -27,7 +27,10 @@ public sealed class NetjesImageOptions
     /// <summary>How long fetching a remote image may take, headers and body together.</summary>
     public TimeSpan RemoteTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Deadline for each registered-source metadata lookup and stream read, including the wait for its slot.</summary>
+    /// <summary>
+    /// Separate deadlines for registered-source metadata and for opening, reading and disposing its stream.
+    /// Both include the wait for their slot.
+    /// </summary>
     public TimeSpan SourceTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>The largest source image the endpoint or transformer accepts.</summary>
@@ -48,7 +51,7 @@ public sealed class NetjesImageOptions
 
     /// <summary>
     /// How many registered-source metadata lookups and, separately, how many source streams run at once (default 16
-    /// per pool). Stream slots are kept until processing finishes to bound the number of buffered images.
+    /// per pool). Stream slots are kept until processing finishes or any timed-out I/O has stopped.
     /// </summary>
     public int MaxSourceFetches { get; set; } = 16;
 

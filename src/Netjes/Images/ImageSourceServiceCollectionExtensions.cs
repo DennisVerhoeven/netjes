@@ -8,6 +8,7 @@ public static class ImageSourceServiceCollectionExtensions
     /// <summary>
     /// Registers a source at a canonical, app-relative path prefix, matched case-sensitively on segment boundaries.
     /// A more specific prefix wins. At any given host and base path, sources must return the same public images to every visitor.
+    /// Set <see cref="ImageSourceResult.Found.CachePartition"/> when the same registration can resolve distinct stores.
     /// </summary>
     /// <param name="services">The app's services.</param>
     /// <param name="prefix">The canonical URL prefix owned by the source.</param>

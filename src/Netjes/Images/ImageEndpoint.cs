@@ -37,8 +37,8 @@ internal static partial class ImageEndpoint
             .WithMetadata(SameForEveryone.Instance, NetjesEndpointMetadata.Instance)
             .ExcludeFromDescription()
             // Keyed by what changes the output: the canonical query (anything else is a 400), the image as fetched and the
-            // negotiated format. The raw Accept header has endless spellings of the same preference. Only registered
-            // sources may be host-scoped, so their additional key includes the host.
+            // negotiated format. The raw Accept header has endless spellings of the same preference. Registered
+            // sources key by the resolved store and revision, not the request authority.
             .CacheOutput(
                 policy => policy
                     .AddPolicy<PublicImageCachePolicy>()
@@ -104,7 +104,7 @@ internal static partial class ImageEndpoint
                     return;
                 }
 
-                context.CacheVaryByRules.VaryByValues["netjes-image-version"] = SourceETag(http, options, source, url, found, processor, transform);
+                context.CacheVaryByRules.VaryByValues["netjes-image-version"] = SourceETag(options, source, url, found, processor, transform);
             }
 
             // Concurrent requests for one entry wait for the first instead of each decoding the image.

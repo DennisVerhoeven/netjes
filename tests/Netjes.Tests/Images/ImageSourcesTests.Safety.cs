@@ -76,6 +76,55 @@ public partial class ImageSourcesTests
 
     public class SourceCachePartitions
     {
+        public class ResolvedStorePartitions
+        {
+            [Fact]
+            public async Task StoreAliases_ReuseTheCachedBodyAndValidator()
+            {
+                var source = new Source();
+                await using var app = Start(services => services.AddNetjesImageSource("/media", "library", _ => source));
+                const string address = "/media/photo";
+                using var first = await ConditionalAsync(app, address, host: "a.example");
+                Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+                using var alias = await ConditionalAsync(app, address, host: "b.example");
+                Assert.Equal(HttpStatusCode.OK, alias.StatusCode);
+                Assert.Equal(Png, await alias.Content.ReadAsByteArrayAsync(Ct));
+                Assert.Equal(first.Headers.ETag, alias.Headers.ETag);
+
+                using var otherPort = await ConditionalAsync(app, address, first, "a.example:8080");
+                Assert.Equal(HttpStatusCode.NotModified, otherPort.StatusCode);
+                Assert.Equal(1, source.Reads);
+            }
+
+            [Fact]
+            public async Task HostScopedSource_CannotReuseAnotherStoresBodyOrValidator()
+            {
+                var firstSource = new Source { CachePartition = "east" };
+                byte[] replacement = [.. Png[..^1], 9];
+                var nextSource = new Source { Reply = FromBytes(replacement) with { CachePartition = "west" } };
+                await using var app = Start(services => services.AddHttpContextAccessor()
+                    .AddNetjesImageSource("/media", "library", sp =>
+                        sp.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Host.Host switch
+                        {
+                            "a.example" or "alias.example" => firstSource,
+                            "b.example" => nextSource,
+                            _ => new Source { Reply = new ImageSourceResult.NotFound() },
+                        }));
+                const string address = "/media/photo";
+                using var first = await ConditionalAsync(app, address, host: "a.example");
+                Assert.Equal(Png, await first.Content.ReadAsByteArrayAsync(Ct));
+                using var alias = await ConditionalAsync(app, address, first, "alias.example:8080");
+                Assert.Equal(HttpStatusCode.NotModified, alias.StatusCode);
+                Assert.Equal(1, firstSource.Reads);
+
+                using var next = await ConditionalAsync(app, address, first, "b.example");
+                Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+                Assert.Equal(replacement, await next.Content.ReadAsByteArrayAsync(Ct));
+                Assert.NotEqual(first.Headers.ETag, next.Headers.ETag);
+            }
+        }
+
         [Fact]
         public async Task TighteningThePixelCap_CannotReuseAStoredCopy()
         {
@@ -112,26 +161,6 @@ public partial class ImageSourcesTests
             using var first = await GetAsync(firstApp, address);
             Assert.Equal(Png, await first.Content.ReadAsByteArrayAsync(Ct));
             using var next = await ConditionalAsync(nextApp, address, first);
-            Assert.Equal(HttpStatusCode.OK, next.StatusCode);
-            Assert.Equal(replacement, await next.Content.ReadAsByteArrayAsync(Ct));
-            Assert.NotEqual(first.Headers.ETag, next.Headers.ETag);
-        }
-
-        [Fact]
-        public async Task HostScopedSource_CannotReuseAnotherHostsBodyOrValidator()
-        {
-            var firstSource = new Source();
-            byte[] replacement = [.. Png[..^1], 9];
-            var nextSource = new Source { Reply = FromBytes(replacement) };
-            await using var app = Start(services => services.AddHttpContextAccessor()
-                .AddNetjesImageSource("/media", "library", sp =>
-                    sp.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Host.Host == "a.example"
-                        ? firstSource : nextSource));
-            const string address = "/media/photo";
-            using var first = await ConditionalAsync(app, address, host: "a.example");
-            Assert.Equal(Png, await first.Content.ReadAsByteArrayAsync(Ct));
-            using var next = await ConditionalAsync(app, address, first, "b.example");
-
             Assert.Equal(HttpStatusCode.OK, next.StatusCode);
             Assert.Equal(replacement, await next.Content.ReadAsByteArrayAsync(Ct));
             Assert.NotEqual(first.Headers.ETag, next.Headers.ETag);

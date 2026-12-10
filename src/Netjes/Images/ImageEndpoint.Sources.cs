@@ -1,6 +1,8 @@
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Netjes.Rendering;
 using Netjes.Routing;
 
@@ -9,12 +11,13 @@ namespace Netjes.Images;
 internal static partial class ImageEndpoint
 {
     // Bump when Netjes changes registered-source validation or the meaning of an image variant.
-    private const string SourceProcessingPolicyVersion = "1";
+    private const string SourceProcessingPolicyVersion = "2";
 
     private enum SourceLookupFailure { Busy, TimedOut }
 
     // Shared between the cache policy and the handler, including failures that should not be retried in the handler.
     private sealed record ResolvedImageSource(ImageSourceResult? Result, SourceLookupFailure? Failure = null);
+    private sealed record SourceRead(byte[]? Bytes, bool LengthMismatch = false);
 
     private static async ValueTask<ResolvedImageSource> ResolveSourceAsync(
         HttpContext http, ImageSourceRegistration registration, ImageSlots slots, NetjesImageOptions options, string path)
@@ -24,7 +27,8 @@ internal static partial class ImageEndpoint
             return new(new ImageSourceResult.NotFound());
         }
 
-        using var deadline = SourceDeadline(http, options);
+        using var timeout = SourceTimeout(http, options);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, http.RequestAborted);
         try
         {
             using var slot = await slots.SourceMetadata.AcquireAsync(1, deadline.Token);
@@ -82,16 +86,26 @@ internal static partial class ImageEndpoint
             return null;
         }
 
-        // Keep the stream slot while the bytes are buffered, but do not take a processing slot during source I/O.
-        using var deadline = SourceDeadline(http, options);
-        using var fetching = await AcquireSourceStreamAsync(http, slots, deadline.Token);
-        if (fetching is null || await ReadSourceAsync(http, found, deadline.Token) is not { } bytes)
+        if (await FetchSourceAsync(http, found, slots, options) is not { } fetched)
         {
             return null;
         }
 
-        // The I/O deadline does not apply to CPU work once the stream is closed.
-        deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+        // Keep the stream slot while the bytes are buffered, but do not take a processing slot during source I/O.
+        using var fetching = fetched.Lease;
+        var read = fetched.Read;
+        if (read.LengthMismatch)
+        {
+            await BadRequestAsync(http, "The source image does not match its declared length.");
+            return null;
+        }
+
+        if (read.Bytes is not { } bytes)
+        {
+            http.Response.StatusCode = StatusCodes.Status404NotFound;
+            return null;
+        }
+
         using var slot = await slots.Processing.AcquireAsync(1, http.RequestAborted);
         if (!slot.IsAcquired)
         {
@@ -110,34 +124,96 @@ internal static partial class ImageEndpoint
             PageCacheTags.For(http)?.Add([.. tags]);
         }
 
-        var etag = SourceETag(http, options, registration, path, found, processor, transform);
+        var etag = SourceETag(options, registration, path, found, processor, transform);
         var served = await ProcessAsync(http, processor, new ImageSource(bytes, detected), transform with { Cut = found.Cut },
             etag, StatusCodes.Status400BadRequest);
         // A cache miss must validate these bytes before acknowledging a client's old copy.
         return served is not null && IsNotModified(http, options, etag, revalidate: true) ? null : served;
     }
 
+    private static async Task<(SourceRead Read, RateLimitLease Lease)?> FetchSourceAsync(
+        HttpContext http, ImageSourceResult.Found source, ImageSlots slots, NetjesImageOptions options)
+    {
+        using var timeout = SourceTimeout(http, options);
+        CancellationTokenSource? deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, http.RequestAborted);
+        RateLimitLease? lease = null;
+        try
+        {
+            var token = deadline.Token;
+            lease = await AcquireSourceStreamAsync(http, slots, token);
+            if (lease is null)
+            {
+                return null;
+            }
+
+            // DisposeAsync has no cancellation token and can block before returning its task.
+            var reading = Task.Run(() => ReadSourceAsync(source, token));
+            try
+            {
+                var read = await reading.WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+                var fetched = (read, lease);
+                lease = null;
+                return fetched;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ImageEndpoint));
+                try
+                {
+                    http.RequestAborted.ThrowIfCancellationRequested();
+                    await SourceTimedOutAsync(http);
+                    if (!reading.IsCompleted)
+                    {
+                        // Let the response and output-cache lock complete, but finish the read before the request
+                        // scope is disposed. Keep the stream slot and its token alive during that wait.
+                        var pendingLease = lease;
+                        var pendingDeadline = deadline;
+                        http.Response.OnCompleted(async () =>
+                        {
+                            using var heldSlot = pendingLease;
+                            using var heldDeadline = pendingDeadline;
+                            await ObserveExpiredReadAsync(reading, token, logger);
+                        });
+                        lease = null;
+                        deadline = null;
+                    }
+                }
+                finally
+                {
+                    // If the request aborted or the timeout could not be written, keep ownership here.
+                    if (lease is not null)
+                    {
+                        await ObserveExpiredReadAsync(reading, token, logger);
+                    }
+                }
+
+                return null;
+            }
+        }
+        finally
+        {
+            deadline?.Dispose();
+            lease?.Dispose();
+        }
+    }
+
     private static string SourceETag(
-        HttpContext http, NetjesImageOptions options, ImageSourceRegistration registration, string path,
+        NetjesImageOptions options, ImageSourceRegistration registration, string path,
         ImageSourceResult.Found source, IImageProcessor processor, ImageTransform transform)
     {
         string[] fields =
         [
             SourceProcessingPolicyVersion, options.AllowSvg ? "svg" : "raster",
             processor.GetType().AssemblyQualifiedName!, processor.CacheVersion,
-            http.Request.Scheme, http.Request.Host.ToUriComponent().ToLowerInvariant(), http.Request.PathBase.Value ?? "",
-            registration.CacheNamespace, registration.Prefix, path, source.Version,
+            registration.CacheNamespace, source.CachePartition ?? "", registration.Prefix, path, source.Version,
         ];
         var identity = string.Concat(fields.Select(field => FormattableString.Invariant($"{field.Length}:{field}")));
         return Hash(Encoding.UTF8.GetBytes(identity), transform);
     }
 
-    private static CancellationTokenSource SourceDeadline(HttpContext http, NetjesImageOptions options)
-    {
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
-        deadline.CancelAfter(options.SourceTimeout);
-        return deadline;
-    }
+    private static CancellationTokenSource SourceTimeout(HttpContext http, NetjesImageOptions options) =>
+        new(options.SourceTimeout, http.RequestServices.GetRequiredService<TimeProvider>());
 
     private static async ValueTask<RateLimitLease?> AcquireSourceStreamAsync(
         HttpContext http, ImageSlots slots, CancellationToken cancellationToken)
@@ -161,51 +237,46 @@ internal static partial class ImageEndpoint
         return null;
     }
 
-    private static async Task<byte[]?> ReadSourceAsync(
-        HttpContext http, ImageSourceResult.Found source, CancellationToken cancellationToken)
+    private static async Task<SourceRead> ReadSourceAsync(ImageSourceResult.Found source, CancellationToken cancellationToken)
     {
         try
         {
-            byte[] bytes;
-            await using (var stream = await source.OpenReadAsync(source.Version, cancellationToken))
+            cancellationToken.ThrowIfCancellationRequested();
+            await using var stream = await source.OpenReadAsync(source.Version, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (stream is null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (stream is null)
-                {
-                    http.Response.StatusCode = StatusCodes.Status404NotFound;
-                    return null;
-                }
-
-                bytes = new byte[source.Length];
-                await stream.ReadExactlyAsync(bytes, cancellationToken);
-                if (await stream.ReadAsync(new byte[1], cancellationToken) != 0)
-                {
-                    await InvalidSourceLengthAsync(http);
-                    return null;
-                }
+                return new(null);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            return bytes;
+            var bytes = new byte[source.Length];
+            await stream.ReadExactlyAsync(bytes, cancellationToken);
+            return await stream.ReadAsync(new byte[1], cancellationToken) == 0 ? new(bytes) : new(null, LengthMismatch: true);
         }
         catch (EndOfStreamException)
         {
-            await InvalidSourceLengthAsync(http);
+            return new(null, LengthMismatch: true);
         }
         catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            http.Response.StatusCode = StatusCodes.Status404NotFound;
+            return new(null);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !http.RequestAborted.IsCancellationRequested)
-        {
-            await SourceTimedOutAsync(http);
-        }
-
-        return null;
     }
 
-    private static Task InvalidSourceLengthAsync(HttpContext http) =>
-        BadRequestAsync(http, "The source image does not match its declared length.");
+    private static async Task ObserveExpiredReadAsync(Task<SourceRead> reading, CancellationToken token, ILogger logger)
+    {
+        try
+        {
+            await reading;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning(error, "Image source I/O failed after its request timed out or was canceled.");
+        }
+    }
 
     private static Task SourceBusyAsync(HttpContext http) =>
         BusyAsync(http, "Too many registered images are waiting for source I/O (Netjes:Images:MaxSourceFetches, MaxQueue).");

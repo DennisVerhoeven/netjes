@@ -283,6 +283,7 @@ public partial class ImageSourcesTests
         public string Version { get; set; } = "1";
         public string[]? Tags { get; init; }
         public ImageCut? Cut { get; init; }
+        public string? CachePartition { get; init; }
         public ImageSourceResult? Reply { get; set; }
 
         public ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken)
@@ -292,7 +293,7 @@ public partial class ImageSourcesTests
             {
                 Reads++;
                 return ValueTask.FromResult<Stream?>(new MemoryStream(Png));
-            }, Version, Cut, Tags));
+            }, Version, Cut, Tags) { CachePartition = CachePartition });
         }
     }
 

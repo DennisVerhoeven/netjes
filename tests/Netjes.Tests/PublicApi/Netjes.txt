@@ -315,10 +315,11 @@ public sealed record Netjes.Images.ImageSource : IEquatable<Netjes.Images.ImageS
 public abstract record Netjes.Images.ImageSourceResult : IEquatable<Netjes.Images.ImageSourceResult>
   public sealed record Netjes.Images.ImageSourceResult.Found : IEquatable<Netjes.Images.ImageSourceResult.Found>, Netjes.Images.ImageSourceResult
     public Found(long Length, Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync, string Version, Netjes.Images.ImageCut? Cut = null, System.Collections.Generic.IReadOnlyList<string>? CacheTags = null)
+    public string? CachePartition { get; init; }
     public System.Collections.Generic.IReadOnlyList<string>? CacheTags { get; init; }
     public Netjes.Images.ImageCut? Cut { get; init; }
     public long Length { get; init; }
-    public Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync { get; init; }
+    public Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream?>> OpenReadAsync { get; init; }
     public string Version { get; init; }
   public sealed record Netjes.Images.ImageSourceResult.Moved : IEquatable<Netjes.Images.ImageSourceResult.Moved>, Netjes.Images.ImageSourceResult
     public Moved(string Url)
