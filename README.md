@@ -111,15 +111,15 @@ npm run dev          # http://localhost:5080
 
 ## Features
 
-- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing, with redirects to the visitor's locale, the default locale optionally without a prefix and `hreflang` alternates. [Routing](docs/guides/routing.md)
+- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, redirects and 410 responses for missing addresses (`MapNotFoundHandler`), a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing, with redirects to the visitor's locale, the default locale optionally without a prefix and `hreflang` alternates. [Routing](docs/guides/routing.md)
 - **Data loading** in C#: page loaders, layout loaders that are skipped on navigations within their section, shared props for every page, public configuration read at runtime, and TanStack Query seeded from the loader so queries render on the server. [Data loading](docs/guides/data-loading.md)
 - **Server actions and forms**: C# endpoints with typed references, DataAnnotations validation, `<Form>` with a fallback without JavaScript, antiforgery and same-origin checks, revalidation, uploads and downloads. [Actions and forms](docs/guides/actions-and-forms.md)
 - **Page packages**: pages, layouts, loaders and actions from an npm and NuGet package pair, mounted at a prefix with one C# call, merged into the app's folders, built by the app's Vite and Tailwind build, with links that follow the mount, a generated file of their own and one of their pages replaceable by the app's. [Page packages](docs/guides/page-packages.md)
 - **Rendering and streaming**: streamed documents, `Page.Defer` for slow values, `loading.tsx` and Suspense, complete documents for crawlers, `dynamic()` and `clientOnly()`, and in production a page the browser renders itself while no Node process is ready. [Rendering and streaming](docs/guides/rendering-and-streaming.md)
-- **Caching**: output-cached pages with tag and path revalidation, from actions or from anywhere, draft mode that bypasses the cache, and `.CacheQueryKeys` to keep query strings a page does not read out of it. [Caching](docs/guides/caching.md)
-- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, icons and a web app manifest as files in `app/`, `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](docs/guides/metadata.md)
+- **Caching**: output-cached pages with static and render-time cache tags (`WithCacheTags`, `IPageCacheTags`), tag and path revalidation from actions or from anywhere, draft mode that bypasses the cache, and `.CacheQueryKeys` to keep query strings a page does not read out of it. [Caching](docs/guides/caching.md)
+- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, static and generated social images beside routes (`opengraph-image`, `twitter-image`), icons and a web app manifest as files in `app/`, `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](docs/guides/metadata.md)
 - **Offline pages**: pages that opt in with `.AvailableOffline()` are kept by the app's service worker, one cache per visitor, and shown when the network fails, which makes an installed app possible. [Offline pages](docs/guides/offline.md)
-- **Images**: `<Image>` with an optimiser endpoint, configured widths and allow-listed remote hosts, and optional resizing and WebP with SkiaSharp. [Images](docs/guides/images.md)
+- **Images**: `<Image>` with an optimiser endpoint, configured widths, allow-listed remote hosts, public files from an app's file store (`AddNetjesImageSource`), aspect cuts around a crop and focal point, private raster resizing (`IImageTransformer`), and optional resizing and WebP with SkiaSharp. [Images](docs/guides/images.md)
 - **Static export**: `netjes export` writes every page as a complete HTML file, with `sitemap.xml`, `robots.txt` and any endpoint marked `.IncludeInExport()` as files. [Static export](docs/guides/static-export.md)
 - **Security defaults**: `nosniff` on every response through `UseNetjes()` and the other security headers on every document, an opt-in Content-Security-Policy with nonces or hashes, body limits for actions, safe redirects and a guarded image endpoint. [Security](docs/guides/security.md)
 - **Testing**: Vitest set up by the Vite plugin, a harness that renders pages and components with a fake router and fake actions, `renderDocument` for a page's whole document and the hashes of its inline scripts, C# tests against the real app, and in new apps a C# test project and a Playwright suite against a development and a production server. [Testing](docs/guides/testing.md)
@@ -131,7 +131,7 @@ npm run dev          # http://localhost:5080
 | | |
 |---|---|
 | Start | [Getting started](docs/getting-started.md), [Coming from Next.js](docs/coming-from-nextjs.md) |
-| Guides | [Routing](docs/guides/routing.md), [Data loading](docs/guides/data-loading.md), [Actions and forms](docs/guides/actions-and-forms.md), [Page packages](docs/guides/page-packages.md), [Rendering and streaming](docs/guides/rendering-and-streaming.md), [Caching](docs/guides/caching.md), [Images](docs/guides/images.md), [Metadata](docs/guides/metadata.md), [Static export](docs/guides/static-export.md), [Redirects, rewrites and headers](docs/guides/redirects-rewrites-headers.md), [Security](docs/guides/security.md), [Testing](docs/guides/testing.md), [Deployment](docs/guides/deployment.md), [Coding agents](docs/guides/coding-agents.md) |
+| Guides | [Routing](docs/guides/routing.md), [Data loading](docs/guides/data-loading.md), [Actions and forms](docs/guides/actions-and-forms.md), [Page packages](docs/guides/page-packages.md), [Rendering and streaming](docs/guides/rendering-and-streaming.md), [Caching](docs/guides/caching.md), [Offline pages](docs/guides/offline.md), [Images](docs/guides/images.md), [Metadata](docs/guides/metadata.md), [Static export](docs/guides/static-export.md), [Redirects, rewrites and headers](docs/guides/redirects-rewrites-headers.md), [Security](docs/guides/security.md), [Testing](docs/guides/testing.md), [Deployment](docs/guides/deployment.md), [Coding agents](docs/guides/coding-agents.md) |
 | Reference | [React API](docs/reference/react-api.md), [C# API](docs/reference/csharp-api.md), [Options](docs/reference/options.md), [The netjes command](docs/reference/cli.md), [Vite plugin](docs/reference/vite-plugin.md) |
 | How it works | [Architecture](docs/architecture.md), [Design decisions](docs/decisions/README.md) |
 | Project | [Roadmap](docs/roadmap.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md) |
@@ -146,7 +146,7 @@ Two example apps show the pieces together, and both mount the [help center](exam
 |---|---|
 | [`netjes`](packages/netjes/README.md) on npm | The Vite plugin, the client router and components, the sidecar that renders pages, the `netjes` command and the app template |
 | [`Netjes`](src/Netjes/README.md) on NuGet | The ASP.NET Core library: routing from `app/`, loaders, server actions, rendering, caching, the image endpoint, type generation |
-| [`Netjes.Images.SkiaSharp`](src/Netjes.Images.SkiaSharp/README.md) on NuGet | Optional image processing for `<Image>`: resizing and WebP |
+| [`Netjes.Images.SkiaSharp`](src/Netjes.Images.SkiaSharp/README.md) on NuGet | Optional image processing for `<Image>` and `IImageTransformer`: resizing, aspect cuts and WebP |
 
 The three are released together under one version. An app uses the same version of `netjes` and `Netjes`, which `netjes new` pins and `netjes info` checks.
 
@@ -165,7 +165,6 @@ Netjes is at 0.0.6. Until 1.0, a new version can change the API; the [changelog]
 Not there yet:
 
 - Showing the target's `loading.tsx` at once on a client navigation. The router waits for the next page's payload, then shows it.
-- `opengraph-image` and `twitter-image` files in `app/`, and generated Open Graph images.
 - Client navigation in static exports: exported pages navigate with full page loads.
 - Intercepting folders outside a `@slot`.
 

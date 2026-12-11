@@ -13,7 +13,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 
 ### Build
 
-- [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, the client router and its hooks, focus and announcements after a navigation, base paths, locales (the redirect to the visitor's locale, the default locale without a prefix, `hreflang` alternates), endpoints next to pages and route warnings.
+- [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, redirects and 410 responses for missing addresses (`MapNotFoundHandler`), parallel and intercepting routes, the client router and its hooks, focus and announcements after a navigation, base paths, locales (the redirect to the visitor's locale, the default locale without a prefix, `hreflang` alternates), endpoints next to pages and route warnings.
 - [Data loading](guides/data-loading.md): page and layout loaders, shared props, public configuration, the generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#.
 - [Actions and forms](guides/actions-and-forms.md): server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads.
 - [Page packages](guides/page-packages.md): mounting a package's pages, loaders and actions at a prefix, how its folders merge with the app's, replacing one of its pages, protecting it, its 404, and writing a page package of your own.
@@ -21,13 +21,13 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 ### Render
 
 - [Rendering and streaming](guides/rendering-and-streaming.md): the Node processes that render pages, streamed documents, `loading.tsx` and `Page.Defer`, crawlers, the client-rendered fallback, `dynamic()` and error pages.
-- [Caching](guides/caching.md): the default `Cache-Control`, output-cached pages and why none is cached in the Development environment, what keys an entry and the query keys a page reads, endpoints that are not pages, revalidation, draft mode and CDNs.
+- [Caching](guides/caching.md): the default `Cache-Control`, output-cached pages and why none is cached in the Development environment, what keys an entry and the query keys a page reads, endpoints that are not pages, tags added by loaders at render time (`IPageCacheTags` and `WithCacheTags`), revalidation, draft mode and CDNs.
 - [Offline pages](guides/offline.md): the pages a service worker keeps for a visitor, from `netjes/service-worker`: what the server marks, one cache per visitor, whose pages they are and when they are dropped, keeping pages ahead, clearing them after a sign-out, the fallback page, what it promises and what it leaves to the app, and the rules for a worker of your own.
-- [Images](guides/images.md): `<Image>`, the image endpoint and its limits, and image processing with SkiaSharp.
+- [Images](guides/images.md): `<Image>`, the image endpoint and its limits, public files from an app's file store (`AddNetjesImageSource`), aspect cuts around a crop and focal point, private raster resizing (`IImageTransformer`), and image processing with SkiaSharp.
 
 ### Publish
 
-- [Metadata](guides/metadata.md): titles and head tags from page files and from C#, icon and manifest files, the viewport, the metadata base, an installable app, the sitemap, `robots.txt` and `<Script>`.
+- [Metadata](guides/metadata.md): titles and head tags from page files and from C#, static and generated social images beside routes (`opengraph-image`, `twitter-image`), icon and manifest files, the viewport, the metadata base, an installable app, the sitemap, `robots.txt` and `<Script>`.
 - [Static export](guides/static-export.md): `netjes export`, static parameters, what cannot be exported, the sitemap, `robots.txt` and other endpoints as files (`.IncludeInExport()`), and Content-Security-Policy for exported pages.
 - [Redirects, rewrites and headers](guides/redirects-rewrites-headers.md): what Next.js configures in `next.config.js`, done with ASP.NET Core.
 
@@ -135,6 +135,8 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0078 – Netjes new follows the package manager](decisions/0078-netjes-new-follows-the-package-manager.md)
 - [0079 – Locale alternates, sitemaps and exports follow the prefix mode](decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md)
 - [0080 – Streamed responses tell proxies not to buffer them, and an event stream is never output-cached](decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md)
+- [0081 – Output-cache tags can be added during a render](decisions/0081-output-cache-tags-can-be-added-during-a-render.md)
+- [0082 – Not-found handlers run only after routing and page loaders](decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)
 - [0083 – Image sources are public and private endpoints transform their own files](decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)
 - [0084 – Social images live on the route](decisions/0084-social-images-live-on-the-route.md)
 
