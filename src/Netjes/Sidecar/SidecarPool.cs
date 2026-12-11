@@ -23,6 +23,7 @@ internal sealed class SidecarPool : ISsrRenderer, IMetadataImageRenderer, IAsync
 {
     private readonly Member[] _members;
     private readonly ConcurrentDictionary<string, Member> _streaming = new(StringComparer.Ordinal);
+    private readonly Lock _imagePick = new();
     private int _next = -1;
 
     public SidecarPool(NetjesContext context, ILoggerFactory loggers)
@@ -92,9 +93,20 @@ internal sealed class SidecarPool : ISsrRenderer, IMetadataImageRenderer, IAsync
     public Task<MetadataImageInfo?> ImageInfoAsync(string file, CancellationToken cancellationToken) =>
         RenderOnAsync(Pick(), sidecar => sidecar.ImageInfoAsync(file, cancellationToken));
 
-    public Task<MetadataImageResponse> RenderImageAsync(
-        MetadataImageRequest request, int limit, JsonSerializerOptions json, CancellationToken cancellationToken) =>
-        RenderOnAsync(Pick(), sidecar => sidecar.RenderImageAsync(request, limit, json, cancellationToken));
+    public async Task<MetadataImageResponse> RenderImageAsync(
+        MetadataImageRequest request, int limit, JsonSerializerOptions json, CancellationToken cancellationToken)
+    {
+        var member = AcquireImageMember();
+        try
+        {
+            return await member.Sidecar.RenderImageAsync(request, limit, json, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref member.ImagesInFlight);
+            Interlocked.Decrement(ref member.InFlight);
+        }
+    }
 
     public Task ResolveAsync(string renderId, string id, string? valueJson, string? error, CancellationToken cancellationToken) =>
         // A render that is no longer streaming has nobody waiting for the value.
@@ -190,10 +202,57 @@ internal sealed class SidecarPool : ISsrRenderer, IMetadataImageRenderer, IAsync
         return best!;
     }
 
+    /// <summary>
+    /// Claims a process for a generated image render: each sidecar process draws one image at a time, so a process
+    /// without an image in flight always beats one that has one, even when it has more page renders in flight.
+    /// Claiming is serialized so concurrent image renders never pick the same free process.
+    /// </summary>
+    private Member AcquireImageMember()
+    {
+        if (_members.Length == 1)
+        {
+            var only = _members[0];
+            Interlocked.Increment(ref only.InFlight);
+            Interlocked.Increment(ref only.ImagesInFlight);
+            return only;
+        }
+
+        lock (_imagePick)
+        {
+            var start = (int)((uint)Interlocked.Increment(ref _next) % (uint)_members.Length);
+            Member? best = null;
+            var bestImages = int.MaxValue;
+            var bestReady = false;
+            var bestInFlight = int.MaxValue;
+            for (var i = 0; i < _members.Length; i++)
+            {
+                var member = _members[(start + i) % _members.Length];
+                var images = Volatile.Read(ref member.ImagesInFlight);
+                var ready = member.Sidecar.IsReady;
+                var inFlight = Volatile.Read(ref member.InFlight);
+                if (best is null
+                    || images < bestImages
+                    || (images == bestImages && ready && !bestReady)
+                    || (images == bestImages && ready == bestReady && inFlight < bestInFlight))
+                {
+                    best = member;
+                    bestImages = images;
+                    bestReady = ready;
+                    bestInFlight = inFlight;
+                }
+            }
+
+            Interlocked.Increment(ref best!.InFlight);
+            Interlocked.Increment(ref best.ImagesInFlight);
+            return best;
+        }
+    }
+
     private sealed class Member(NodeSidecar sidecar)
     {
         public readonly NodeSidecar Sidecar = sidecar;
         public int InFlight;
+        public int ImagesInFlight;
     }
 
     /// <summary>A rendered stream that gives its process back when disposed.</summary>

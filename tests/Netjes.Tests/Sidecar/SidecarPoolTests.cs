@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -60,6 +62,79 @@ public class SidecarPoolTests
 
         Assert.Single(pids.Distinct());
         await pool.ResolveAsync("r1", "d0", "1", null, Ct);
+    }
+
+    [Fact]
+    public async Task RenderImageAsync_AvoidsAProcessAlreadyRenderingAnImage_EvenWhenTheOtherHasMorePagesInFlight()
+    {
+        var dir = Directory.CreateTempSubdirectory("netjes-pool-");
+        try
+        {
+            await using var pool = Create(processes: 2);
+            await pool.StartAsync(Ct);
+
+            // Put two pages in flight on the primary and leave the other idle: p1 lands on the primary, p2 on the other,
+            // p3 on the primary, then p2 finishes.
+            var primaryPid = await PidAsync(pool.Primary);
+            await using var p1 = await pool.RenderStreamAsync("""{"page":"deferred"}""", new SsrStreamOptions(false, "p1"), Ct);
+            var p2 = await pool.RenderStreamAsync("""{"page":"deferred"}""", new SsrStreamOptions(false, "p2"), Ct);
+            await using var p3 = await pool.RenderStreamAsync("""{"page":"deferred"}""", new SsrStreamOptions(false, "p3"), Ct);
+            await using (p2)
+            {
+                await pool.ResolveAsync("p2", "d0", "2", null, Ct);
+                Assert.Equal("<html>shell d0=2</html>", await new StreamReader(p2).ReadToEndAsync(Ct));
+            }
+
+            // First image lands on the idle member; wait until it holds that process's image slot.
+            var started = Path.Combine(dir.FullName, "started");
+            var release = Path.Combine(dir.FullName, "release");
+            var firstTask = pool.RenderImageAsync(
+                new("app/opengraph-image.tsx", Props: new { started, release }),
+                1024, MetadataImageProtocol.Json, Ct);
+            try
+            {
+                for (var waited = Stopwatch.StartNew(); !File.Exists(started) && waited.Elapsed < TimeSpan.FromSeconds(5);)
+                {
+                    await Task.Delay(10, Ct);
+                }
+
+                Assert.True(File.Exists(started));
+
+                // One member holds an image render (1 in flight) while the primary has two pages in flight (2 in flight).
+                // The next image must still go to the primary rather than hitting 503 on the member drawing the first.
+                var second = await pool.RenderImageAsync(
+                    new("app/opengraph-image.tsx"),
+                    1024, MetadataImageProtocol.Json, Ct);
+
+                await File.WriteAllTextAsync(release, "", Ct);
+                var first = await firstTask;
+
+                Assert.Equal(200, first.Status);
+                Assert.Equal(200, second.Status);
+                Assert.NotEqual(primaryPid, ImagePid(first));
+                Assert.Equal(primaryPid, ImagePid(second));
+            }
+            finally
+            {
+                if (!File.Exists(release))
+                {
+                    await File.WriteAllTextAsync(release, "", Ct);
+                }
+
+                await pool.ResolveAsync("p1", "d0", "1", null, Ct);
+                await pool.ResolveAsync("p3", "d0", "3", null, Ct);
+            }
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    private static int ImagePid(MetadataImageResponse response)
+    {
+        Assert.NotNull(response.Bytes);
+        return int.Parse(Encoding.UTF8.GetString(response.Bytes.AsSpan(8)), CultureInfo.InvariantCulture);
     }
 
     [Fact]
