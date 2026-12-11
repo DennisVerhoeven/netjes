@@ -119,15 +119,15 @@ npm run dev          # http://localhost:5080
 
 ## Features
 
-- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing, with redirects to the visitor's locale, the default locale optionally without a prefix and `hreflang` alternates. [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md)
+- **Routing** with the App Router file conventions: layouts, templates, `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, one URL per page, redirects and 410 responses for missing addresses (`MapNotFoundHandler`), a client router with prefetching, back and forward from memory, and announcements and focus after a navigation to another page, base paths and locale routing, with redirects to the visitor's locale, the default locale optionally without a prefix and `hreflang` alternates. [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md)
 - **Data loading** in C#: page loaders, layout loaders that are skipped on navigations within their section, shared props for every page, public configuration read at runtime, and TanStack Query seeded from the loader so queries render on the server. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md)
 - **Server actions and forms**: C# endpoints with typed references, DataAnnotations validation, `<Form>` with a fallback without JavaScript, antiforgery and same-origin checks, revalidation, uploads and downloads. [Actions and forms](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md)
 - **Page packages**: pages, layouts, loaders and actions from an npm and NuGet package pair, mounted at a prefix with one C# call, merged into the app's folders, built by the app's Vite and Tailwind build, with links that follow the mount, a generated file of their own and one of their pages replaceable by the app's. [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md)
 - **Rendering and streaming**: streamed documents, `Page.Defer` for slow values, `loading.tsx` and Suspense, complete documents for crawlers, `dynamic()` and `clientOnly()`, and in production a page the browser renders itself while no Node process is ready. [Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md)
-- **Caching**: output-cached pages with tag and path revalidation, from actions or from anywhere, draft mode that bypasses the cache, and `.CacheQueryKeys` to keep query strings a page does not read out of it. [Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md)
-- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, icons and a web app manifest as files in `app/`, `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md)
+- **Caching**: output-cached pages with static and render-time cache tags (`WithCacheTags`, `IPageCacheTags`), tag and path revalidation from actions or from anywhere, draft mode that bypasses the cache, and `.CacheQueryKeys` to keep query strings a page does not read out of it. [Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md)
+- **Metadata**: titles with templates, descriptions, Open Graph, Twitter and robots tags from page files or from C#, static and generated social images beside routes (`opengraph-image`, `twitter-image`), icons and a web app manifest as files in `app/`, `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md)
 - **Offline pages**: pages that opt in with `.AvailableOffline()` are kept by the app's service worker, one cache per visitor, and shown when the network fails, which makes an installed app possible. [Offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md)
-- **Images**: `<Image>` with an optimiser endpoint, configured widths and allow-listed remote hosts, and optional resizing and WebP with SkiaSharp. [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md)
+- **Images**: `<Image>` with an optimiser endpoint, configured widths, allow-listed remote hosts, public files from an app's file store (`AddNetjesImageSource`), aspect cuts around a crop and focal point, private raster resizing (`IImageTransformer`), and optional resizing and WebP with SkiaSharp. [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md)
 - **Static export**: `netjes export` writes every page as a complete HTML file, with `sitemap.xml`, `robots.txt` and any endpoint marked `.IncludeInExport()` as files. [Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md)
 - **Security defaults**: `nosniff` on every response through `UseNetjes()` and the other security headers on every document, an opt-in Content-Security-Policy with nonces or hashes, body limits for actions, safe redirects and a guarded image endpoint. [Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md)
 - **Testing**: Vitest set up by the Vite plugin, a harness that renders pages and components with a fake router and fake actions, `renderDocument` for a page's whole document and the hashes of its inline scripts, C# tests against the real app, and in new apps a C# test project and a Playwright suite against a development and a production server. [Testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md)
@@ -139,7 +139,7 @@ npm run dev          # http://localhost:5080
 | | |
 |---|---|
 | Start | [Getting started](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md), [Coming from Next.js](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/coming-from-nextjs.md) |
-| Guides | [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md), [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md), [Actions and forms](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md), [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), [Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md), [Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md), [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md), [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md), [Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md), [Redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md), [Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md), [Testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md), [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md), [Coding agents](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md) |
+| Guides | [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md), [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md), [Actions and forms](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md), [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), [Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md), [Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md), [Offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md), [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md), [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md), [Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md), [Redirects, rewrites and headers](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/redirects-rewrites-headers.md), [Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md), [Testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md), [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md), [Coding agents](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md) |
 | Reference | [React API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md), [C# API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md), [Options](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/options.md), [The netjes command](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md), [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) |
 | How it works | [Architecture](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/architecture.md), [Design decisions](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/README.md) |
 | Project | [Roadmap](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/roadmap.md), [Changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md), [Contributing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CONTRIBUTING.md), [Security policy](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/SECURITY.md) |
@@ -154,7 +154,7 @@ Two example apps show the pieces together, and both mount the [help center](http
 |---|---|
 | [`netjes`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/README.md) on npm | The Vite plugin, the client router and components, the sidecar that renders pages, the `netjes` command and the app template |
 | [`Netjes`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/src/Netjes/README.md) on NuGet | The ASP.NET Core library: routing from `app/`, loaders, server actions, rendering, caching, the image endpoint, type generation |
-| [`Netjes.Images.SkiaSharp`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/src/Netjes.Images.SkiaSharp/README.md) on NuGet | Optional image processing for `<Image>`: resizing and WebP |
+| [`Netjes.Images.SkiaSharp`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/src/Netjes.Images.SkiaSharp/README.md) on NuGet | Optional image processing for `<Image>` and `IImageTransformer`: resizing, aspect cuts and WebP |
 
 The three are released together under one version. An app uses the same version of `netjes` and `Netjes`, which `netjes new` pins and `netjes info` checks.
 
@@ -173,7 +173,6 @@ Netjes is at 0.0.6. Until 1.0, a new version can change the API; the [changelog]
 Not there yet:
 
 - Showing the target's `loading.tsx` at once on a client navigation. The router waits for the next page's payload, then shows it.
-- `opengraph-image` and `twitter-image` files in `app/`, and generated Open Graph images.
 - Client navigation in static exports: exported pages navigate with full page loads.
 - Intercepting folders outside a `@slot`.
 
@@ -190,7 +189,7 @@ Questions and ideas go to [GitHub Discussions](https://github.com/DennisVerhoeve
 
 ## Licence
 
-Netjes is released under the [MIT licence](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/LICENSE).
+Netjes is released under the [MIT licence](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/LICENSE). Apps that opt into [generated social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) bundle the optional [Satori](https://github.com/vercel/satori) and [resvg-wasm](https://github.com/thx/resvg-js) peers under MPL-2.0. The bundled [Geist font](https://github.com/vercel/geist-font) is under the SIL Open Font License.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md -->
 
@@ -810,7 +809,9 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `public/` | `public/` |
 | `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, or without a URL under `Netjes:SiteUrl`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) |
 | `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files at the root of `app/`: served at the site root and linked from every page: the `icon` and `apple-icon` files with a content hash, their type and the sizes read from the file, `favicon.ico` and the manifest at their plain URLs. Only at the root, not in nested folders ([Icons and the manifest](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest)) |
-| `opengraph-image.tsx`, `twitter-image`, `manifest.ts` | Not yet: set Open Graph images through the Metadata API, and write `manifest.webmanifest` as a file |
+| `opengraph-image.png`, `twitter-image.jpg` and `.alt.txt` | [Social image files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) in app route folders. Explicit page metadata still wins. |
+| `opengraph-image.tsx`, `twitter-image.tsx` | [Generated social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) with `ImageResponse` from `netjes/og`. Get page-specific data from `MapMetadataImageLoader` in C#. Install the optional rendering peers in the app. |
+| `manifest.ts` | Write `manifest.webmanifest` as a file. |
 | `instrumentation.ts` | OpenTelemetry in `Program.cs`, with the `Netjes` ActivitySource and Meter. [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md) |
 
 ### Data
@@ -1087,6 +1088,27 @@ To send the visitor to a sign-in page instead, with the URL to come back to, ans
 An unknown URL renders the root `not-found.tsx` inside the root layout, with status 404. Its endpoint, the fallback that `MapPages()` adds, serves no page and carries none of the layout loaders' conventions, so Netjes authorizes the layout loaders on the way first, each as the pages in its folder would be: with its own conventions and those of the loaders above it, which every page there carries, and for a file page `MapPages()`'s too, or the fallback policy. A visitor one of them refuses gets the not-found page inside the layouts above that loader's layout, still with 404, since `MapPages()`'s conventions never challenge an unknown URL: with `app.MapLayoutLoader("/", ...).RequireAuthorization()`, or with `app.MapPages().RequireAuthorization()` and any root layout loader, a signed-out visitor of `/nope` gets `app/not-found.tsx` without the root layout. The pages of other endpoints that serve no page, such as a server action's empty 401 or a minimal API's `Page.NotFound()`, a page's `unauthorized.tsx` and `forbidden.tsx`, and a page's status and error pages from before its authorization ran, such as a rate limiter's 429, render the same way, with their own status ([Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#layout-loaders-around-404-and-error-pages)). A fallback policy is different: it covers the fallback as every endpoint without authorization metadata, so a visitor it refuses gets its challenge for an unknown URL, a 401 or a login redirect, before any page renders. Below a page package's mount, `ConfigureNotFound(...)` gives the unknown URLs an endpoint with conventions of their own, such as `AllowAnonymous()` ([Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#404-and-error-pages-under-a-mount)).
 
 Netjes has built-in 404 and error pages for apps that have neither file. Special pages can export `metadata` like any page, and the layouts' title templates apply to them ([Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md)).
+
+### Redirects for missing addresses
+
+Use `app.MapNotFoundHandler(...)` to move or retire an old URL without taking it away from a working page. On `GET` and `HEAD`, the handler runs if the request reaches a Netjes not-found endpoint or reaches the end of the pipeline without a matching endpoint. It also runs if a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. A live page, a served static file, an authorization denial and anything under `/_netjes` bypass the handler.
+
+```csharp
+app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Request.Path.Value switch
+{
+    "/old-guide" => NotFoundResponse.Redirect("/guide", StatusCodes.Status301MovedPermanently),
+    "/retired-guide" => NotFoundResponse.Gone(),
+    _ => null,
+}));
+```
+
+Handlers run in registration order. Return `null` to let the next one try or let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor.
+
+Netjes checks each same-origin hop of its own spelling and locale redirects. A destination counts as a pass if any checked chain could lead back to the same address or reach eight hops. For example, with `TrailingSlash.Never`, `/posts/old//` can match `/posts/[...rest]` and redirect to `/posts/old/`, which matches `/posts/[slug]` and redirects back to `/posts/old`. A different slug, such as `/posts/Old` when `/posts/old` is missing, is still allowed.
+
+The browser might not send the same locale preference to the destination. Netjes checks every supported locale and the default with no cookie or language header. A handler cannot redirect a missing `/en` to a root that negotiates back to `/en`, even if the current request prefers `nl`.
+
+See [Error handling](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/error-handling.md) for what runs before the handler, how client navigations follow its redirect and when a cache can keep its answer.
 
 ## Dynamic segments
 
@@ -1926,6 +1948,7 @@ On a `PageResult`:
 |---|---|
 | `.WithStatus(code)` | Render with another status, such as 422 for a form shown again with errors. |
 | `.WithMetadata(new PageMetadata { ... })` | Title, description, Open Graph and other head tags from C# ([Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#metadata-from-c)). |
+| `.WithCacheTags(tags)` | On a props result, name the data this response depends on, such as `$"post:{post.Id}"`, so it can be evicted without dropping unrelated entries ([Tags from loaders](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders)). |
 | `.WithQuery(key, data)` | Seed the page's TanStack Query cache ([Server state](#server-state-with-tanstack-query)). |
 | `.Props` | On `PageResult<T>`: the props, for a unit test of the loader; null for a redirect or a not-found. |
 
@@ -3613,7 +3636,7 @@ Outside the Development environment, the output cache stores a page's response w
 - its query string is not one the page's `CacheQueryKeys` leaves out ([below](#query-strings-a-page-does-not-read)),
 - and its visitor did not leave before it was sent.
 
-Identical requests that arrive while a page renders wait for that render, and the output cache hands each of them what it sent. A visitor who leaves while the loader runs or while the page streams a `Page.Defer` value ends only their own request: it ends without an error and is not stored, and each request that waited renders the page for itself. So a loader and its deferred work can take `RequestAborted`.
+Identical requests that arrive while a page renders wait for that render. The output cache shares the result only if the render remains eligible for caching. If a visitor leaves while the loader runs or while the page streams a `Page.Defer` value, only their request ends. It ends without an error, nothing is stored, and the waiting requests render for themselves. So a loader and its deferred work can take `RequestAborted`.
 
 A render that is not stored is one visitor's page, and gets the default `no-store, private`, as does every output-cached page in the Development environment. Netjes judges that when the response starts: a refusal the output cache makes later, such as for a body over its `MaximumBodySize`, leaves the response without `Cache-Control`. Stored responses carry no `Cache-Control` of their own.
 
@@ -3768,6 +3791,28 @@ In the Development environment these endpoints are output-cached as anywhere: on
 
 Draft mode bypasses them as it bypasses pages: while the draft cookie is on, nothing is served from the cache to that visitor, and nothing that answers the request is stored. The image endpoint is the one exception ([Draft mode](#draft-mode)).
 
+## Tags from loaders
+
+`CachePage(duration, tags)` names tags that every stored response for the endpoint has. Use render-time tags when a loader only knows what the response depends on after it reads the data:
+
+```csharp
+app.MapPageLoader("/blog/[slug]", async (string slug, PostStore posts) =>
+    await posts.FindAsync(slug) is { } post
+        ? Page.Props(new PostProps(post)).WithCacheTags($"post:{post.Id}")
+        : Page.NotFound())
+    .CachePage(TimeSpan.FromMinutes(5), "posts");
+```
+
+Changing one post can evict `post:42` without evicting every entry tagged `posts`. Build the tag from the record you found, not from a raw route or query value. An app service or a page package can take the scoped [`IPageCacheTags`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#ipagecachetags) service and call `tags.Add(...)` as it reads data, so its callers don't have to repeat the tagging.
+
+Page and layout loaders, including values read in the separate scopes of `Page.Defer(sp => ...)`, can tag the same response. A client payload that reuses a layout has no data from that loader and gets none of its tags. `WithCacheTags` applies only to props results. To tag a redirect that can be cached as a 200 client-navigation payload, call `IPageCacheTags.Add` in the loader before returning the redirect.
+
+An endpoint that isn't a page, such as a file endpoint using `.CacheOutput()`, can inject the same service. It can add tags in Development if it still uses the cache there. Pages and endpoints marked with `CachePage` bypass storage in Development and do not collect tags. The service is available without output caching too, but `Add` then does nothing.
+
+Tags are case-sensitive. A render-time tag must be non-blank, have at most 256 characters and contain no control characters. The `netjes-` prefix is reserved in every casing. Netjes skips rejected tags with a warning and ignores duplicates. It adds tags until the entry has 64, counting the path tag and all policy tags, including those added after the response runs. Policy tags are kept even when the policy has already reached the limit. Render-time tags do not enable caching and are not sent to browsers or proxies.
+
+Custom output-cache stores do not need to implement `IOutputCacheBufferStore`. If middleware makes a buffered read through Netjes's adapter for a store that only implements `IOutputCacheStore`, the adapter flushes the cached bytes to the destination pipe before returning a hit.
+
 ## Revalidating
 
 A server action evicts cached pages with `.Revalidate(tags)` or `.RevalidatePath(paths)` on its result. The client then loads the page on screen again:
@@ -3782,7 +3827,7 @@ app.MapAction("posts.publish", async ([FromForm] PublishPost input, PostStore po
 });
 ```
 
-- `Revalidate(tags)` evicts every entry tagged with one of these tags: the tags given to `CachePage(duration, tags)`, or by any other output-cache policy.
+- `Revalidate(tags)` evicts every entry tagged with one of these tags, whether it came from the render, `CachePage(duration, tags)`, or another output-cache policy.
 - `RevalidatePath(paths)` evicts the entries of each path, documents and payloads, with any query string. The path is matched without regard to case or a trailing slash, and without the base path (`/blog/hello`, not `/docs/blog/hello` under `UsePathBase("/docs")`).
 
 Outside actions (a webhook from your CMS, a background job), inject `IPageCache`:
@@ -3796,7 +3841,7 @@ app.MapPost("/webhooks/cms", async (CmsEvent change, IPageCache cache) =>
 }).RequireAuthorization("cms");
 ```
 
-Without output caching both do nothing. Eviction is the app's own: with several instances, it reaches the others only through a store they share (see [deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#several-instances)), and it never reaches a CDN.
+Without output caching both do nothing. Evict after committing the change. Before the output cache writes a response, Netjes checks the final tags for evictions since the render began. If a tag was evicted, the response still goes to its original caller, but it is neither stored nor reused by requests waiting on that render. Those requests render for themselves. If the write has already started, eviction waits for it to finish before removing the entry. With several instances, eviction reaches the others only through a store they share (see [deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#several-instances)), and it never reaches a CDN. The check on renders in progress only runs on the instance that calls `IPageCache`.
 
 ## Draft mode
 
@@ -4031,7 +4076,7 @@ For an app whose worker is built on `offlinePages()`, registered at the base pat
 
 # Images
 
-This guide is for app developers. It covers the `<Image>` component and the `/_netjes/image` endpoint behind it, the counterparts of `next/image` and `/_next/image`: where images may come from, the widths and qualities served, the formats, the limits that keep the endpoint safe under load, and how images are resized, through an `IImageProcessor` such as the optional SkiaSharp package ([ADR 0008](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0008-pluggable-image-processing.md)).
+This guide is for app developers. It covers the `<Image>` component and the `/_netjes/image` endpoint behind it, the counterparts of `next/image` and `/_next/image`: where images may come from, the widths, qualities and aspect cuts served, the formats, the limits that keep the endpoint safe under load, and how images are resized, through an `IImageProcessor` such as the optional SkiaSharp package ([ADR 0008](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0008-pluggable-image-processing.md)).
 
 ## Showing an image
 
@@ -4059,22 +4104,23 @@ import { Image } from 'netjes';
 - With `sizes`, it gets every configured width as a `w` candidate, and the browser picks one by the layout.
 - `priority` loads it eagerly with high fetch priority and preloads it from the document head. Use it for the image a visitor sees first.
 - `quality` (1–100, default 75) is rounded to the nearest quality the server accepts.
+- `aspect="16/9"` cuts to that shape. You can omit `height` and the component derives it from `width` and `aspect`.
 - `unoptimized` serves `src` as it is. SVGs, `data:` URLs and `blob:` URLs are always served as they are.
 
-`src` is a path in `public/` (`/img/hero.png`) or a URL on an allowed remote host. `alt` is required; give `""` for a decorative image. Every other `<img>` attribute, such as `className` or `style`, passes through, and a `ref` gets the `<img>` element. Under a [base path](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#base-path), write `src` as if the app were at the root.
+`src` is a path in `public/` (`/img/hero.png`), a registered public image path, or a URL on an allowed remote host. `alt` is required; give `""` for a decorative image. Every other `<img>` attribute, such as `className` or `style`, passes through, and a `ref` gets the `<img>` element. Under a [base path](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#base-path), write `src` as if the app were at the root.
 
-The configured widths, qualities and the endpoint's path reach the component with the first document, so the server's configuration is the only one. A static host has no image endpoint, so pages from `netjes export` need `unoptimized` on their images ([Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#what-cannot-be-exported)).
+The configured widths, qualities, aspects, processor capability and endpoint path reach the component with the first document, so the server's configuration is the only one. A static host has no image endpoint, so pages from `netjes export` need `unoptimized` on their images ([Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#what-cannot-be-exported)).
 
 ## The image endpoint
 
-`app.MapPages()` maps `/_netjes/image?url=…&w=…&q=…` for `GET` and `HEAD`. It reads the source, hands it to the registered `IImageProcessor` with the width, quality and an output format the browser accepts, and answers with the result:
+`app.MapPages()` maps `/_netjes/image?url=…&w=…&q=…&ar=…` for `GET` and `HEAD`. It reads the source, hands it to the registered `IImageProcessor` with the width, quality, optional aspect and an output format the browser accepts, and answers with the result:
 
-- `Cache-Control: public, max-age=…` for `CacheDuration` (7 days), an `ETag` (a matching `If-None-Match` gets 304), and `Vary: Accept`.
+- An `ETag` (a matching `If-None-Match` gets 304), `Vary: Accept`, and `Cache-Control: public`. Files in `public/` and remote images have a max age of `CacheDuration` (7 days). Copies from registered sources must revalidate with the app before reuse.
 - `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox;`, so an image opened on its own, an SVG above all, runs no script.
 
 A `HEAD` is answered as a `GET` is, with the same status and headers and without the body. The endpoint reads and processes the image for it all the same ([HEAD requests](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#head-requests)).
 
-If the app uses output caching (`AddOutputCache()` and `UseOutputCache()`), the endpoint's answers are cached: keyed by the width, the quality, the image as it is fetched and the negotiated format, not by the `Host` header. Requests with an `Authorization` header or a signed-in user are cached too, unlike under ASP.NET Core's default policy, since an image from `public/` or an allowed host is the same for everyone. Editors in draft mode share this cache. Serve private images from an endpoint of your own. The output cache keys every entry by the method as well, so a `HEAD` is cached apart from the `GET`: the first `HEAD` for an image processes it once more and stores a copy of its own.
+If the app uses output caching (`AddOutputCache()` and `UseOutputCache()`), the endpoint caches answers by source URL, width, quality, aspect and negotiated format. Local and remote image entries ignore the `Host` header. Registered sources [have additional keys](#public-images-from-an-apps-file-store). The endpoint validates the transform even on a cache hit, so an empty `ar` is a 400, not the same as omitting it. Credentials and draft mode do not change the cache key. Serve private images from [an endpoint of your own](#private-images). The output cache also keeps separate entries for `GET` and `HEAD`.
 
 Without an image processor the endpoint serves the original bytes, cached as above. `Netjes:Images:Path` moves the endpoint; it is used with one leading slash and none trailing, and other spellings of it get 400.
 
@@ -4108,6 +4154,80 @@ This keeps one cache entry per image and size. The endpoint lists a path's direc
 
 A remote URL is cached as it is fetched: host lower-cased, default port, dot segments and fragment dropped. Its path and query string are sent upstream as written, so `//a.png`, `/A.png` or a trailing `?` may be one image to the host and still be separate entries here. Allow only hosts you trust.
 
+## Public images from an app's file store
+
+Register an `IImageSource` for the URL prefix of a public collection:
+
+```csharp
+builder.Services.AddScoped<LibraryImageSource>();
+builder.Services.AddNetjesImageSource("/photos", "public-photo-library", services => services.GetRequiredService<LibraryImageSource>());
+```
+
+Now `<Image src="/photos/lake/3" … />` can use the optimizer. The prefix is case-sensitive and matches on a segment boundary. The longest matching prefix wins, so `/photos/featured` can have a source of its own. A path outside the registered prefixes still looks in `public/`. A path under a prefix stays with that source, even if the answer is not found.
+
+`OpenAsync` receives the decoded path after the prefix (here `/lake/3`), the source's service scope and a cancellation token. The factory and the stream opener can use services from that same scope. Do not capture the HTTP context or its request-scoped services in the opener or stream. The path has no query, fragment, backslash, remaining percent escapes, control characters, empty segments or dot segments, and the full path is at most 2048 characters. Use the path to look up a record. Do not join it to a directory or fetch it as a URL.
+
+The source can answer in three ways:
+
+- `Found(length, openReadAsync, version, cut, cacheTags)` supplies the exact byte length and a callback that receives the resolved version and a cancellation token. Open the exact public revision from the lookup using an immutable object key or an atomic conditional read. Never reopen the current value of a mutable key, even if its length has not changed. Return `null` if that revision can no longer be opened. The optimizer answers 404, including on a conditional cache miss, instead of serving a replacement. Change `version` whenever the bytes, crop or focus change.
+- `NotFound()` is a 404, for an absent image or anything that is not public.
+- `Moved("/photos/lake/4")` is a 308 with a one-minute cache lifetime. The destination must be a different canonical path handled by the same registration. It cannot redirect into a nested registration. The redirect points to the optimizer at the new URL and preserves the width, quality and aspect.
+
+Netjes resolves metadata on every request, including a server cache hit, to check that the image is still public. On a miss it checks the declared length before opening the stream and verifies the actual length and format before serving it. The metadata callback, stream opener and stream reads must honor their cancellation tokens. The stream deadline includes disposal of the stream. If either deadline expires, the optimizer returns 504 unless the client already disconnected. Source cleanup is handed off before writing a fresh image or error, and as a cached response starts. A slow reader does not keep a slot busy. Remaining source work and scope disposal finish in the background without holding the request or the output-cache lock, but keep the source slot and cancellation token until disposal finishes. Slow storage does not take a processing slot.
+
+The server cache key and ETag include the source namespace, store partition, path, revision, transform and processing policy. Host aliases and ports do not make new variants. Use the same namespace on replicas of the same store and different namespaces for distinct registrations sharing an output cache. If a single registration can select different stores, set `Found.CachePartition` to the stable ID of the resolved store. Use the same ID for its aliases and replicas. Do not copy the host header into this property. Keep host-scoped stores public within their host, and configure allowed hosts when routing by host. Disabling SVG or changing SkiaSharp's pixel cap invalidates earlier variants. Custom processors should version changes to their processing or acceptance rules through `IImageProcessor.CacheVersion`.
+
+The `CacheTags` on `Found` use the [same limits and eviction API as pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders). Pass a stable tag such as `photo:lake`. After a change commits, call `IPageCache.RevalidateTagAsync("photo:lake")` to remove the tagged widths, formats and cuts from the server cache.
+
+A source is **public by contract**. Never select its files by user, tenant credentials, cookie, draft mode or a signed download URL. Check that the record is public before returning it, even for an older revision. Returning not found or a redirect does not let a cached 200 answer for that request.
+
+## Cutting to an aspect
+
+Configure the ratios the optimizer may serve, with each side written as a positive number (for example `16:9` or `1.91:1`). The list is empty by default. An explicit `ar` outside the list gets 400.
+
+```json
+{
+  "Netjes": {
+    "Images": {
+      "Aspects": ["16:9", "4:3", "1:1", "4:5", "1.91:1"]
+    }
+  }
+}
+```
+
+```tsx
+<Image src="/photos/lake/3" alt="Mist over the lake" width={640} aspect="16/9" />
+```
+
+With a processor that cuts, `<Image>` sends the configured aspect as `ar=16:9`. A public source can supply `new ImageCut(new ImageCrop(x, y, width, height), new ImageFocus(x, y))`. The coordinates are fractions of the upright image, with `(0, 0)` at the upper left. Right and bottom edges up to `0.000001` beyond the image are clamped to its bounds to allow for rounding. If any other part of the crop is invalid, such as a non-positive size or a larger overshoot, the whole image is available and the focal point still applies. Without a focal point the crop's center is used. SkiaSharp takes the largest rectangle of the requested shape within the crop, keeps the focal point as close to its center as possible, then resizes without upscaling. A cut is applied only when a request names an aspect. Crop and focus never come from the public query.
+
+When the processor cannot cut, the aspect is not configured, or the image is unoptimized, `<Image>` doesn't request a server cut. It uses CSS `object-fit: cover` instead. Set `focus={{ x: 0.75, y: 0.25 }}` to position that CSS cut. This fallback does not read or reproduce the source's crop rectangle. The CSS frame also covers GIFs and AVIFs that SkiaSharp passes through unchanged, without bypassing the optimizer URL.
+
+## Private images
+
+Keep permission checks in the app's endpoint. After it admits the visitor and looks up the file, it can inject `IImageTransformer` to reuse the image limits and processor without sending a private URL or its bytes through `/_netjes/image`:
+
+```csharp
+// Inside the app's endpoint, after authorizing and reading the file within the size cap:
+http.Response.Headers.CacheControl = "private, no-store";
+var result = await transformer.TransformAsync(
+    new ImageSource(bytes, recordedMediaType), new ImageRequest(128), http, http.RequestAborted);
+return result switch
+{
+    ImageTransformResult.Success(var image) => Results.Bytes(image.Content.ToArray(), image.ContentType),
+    ImageTransformResult.Rejected(var reason) => Results.BadRequest(reason),
+    _ => Busy(http),
+};
+
+static IResult Busy(HttpContext http)
+{
+    http.Response.Headers.RetryAfter = "1";
+    return Results.StatusCode(503);
+}
+```
+
+The service checks the width, quality and optional aspect against the same settings, determines the source format from the bytes, and chooses an output format from `Accept`. It accepts raster inputs only, even when the public optimizer allows SVG. If the app serves private SVGs, use a separate permission-checked response path that explicitly sets a restrictive, sandboxing CSP and `X-Content-Type-Options: nosniff`. The transformer shares the optimizer's processing slots, but does not use its cache or set HTTP headers. Do not configure output caching for the private route or let it inherit a blanket cache policy. Render the route as a plain `<img>` or use `<Image unoptimized>`.
+
 ## Widths, qualities and formats
 
 The endpoint serves only the widths in `Netjes:Images:Widths`, by default Next.js's device and image sizes: 16, 32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920, 2048 and 3840. It accepts `DefaultQuality` (75) and the qualities in `Qualities` (by default only 75). A width or quality it does not serve, or one written with leading zeros (`w=0640`), gets 400. Configured lists replace the defaults:
@@ -4123,27 +4243,30 @@ The endpoint serves only the widths in `Netjes:Images:Widths`, by default Next.j
 }
 ```
 
-The endpoint goes by a source's bytes, not its file extension or `Content-Type`: it serves PNG, JPEG, GIF, WebP and AVIF, and SVG when `AllowSvg` is on (it is off by default, because SVG can carry script; SVGs are served unprocessed). Anything else is refused, 400 for a local file and 502 for a remote one, and an image goes out typed as what its bytes are. The output format is the first of the processor's formats that the request's `Accept` header names, or the source's own format.
+The endpoint detects PNG, JPEG, GIF, WebP and AVIF from their bytes. When `AllowSvg` is on, it also serves local `.svg` files, remote responses labeled `image/svg+xml` and SVG documents detected by parsing registered-source bytes. The optimizer serves SVGs unprocessed and sandboxed. The setting is off by default because SVG can carry script. A refused image is a 400 for a local file or registered source and a 502 for a remote file. The output format is the first of the processor's formats that the request's `Accept` header names, or the source's own format.
 
 ## Limits
 
 | Option | Default | What it limits |
 |---|---|---|
-| `MaxSourceBytes` | 20 MB | The largest source read, local (400) or remote (502). |
-| `MaxConcurrency` | one per CPU | Images read and processed at once. A request takes its slot before it reads the source. |
+| `MaxSourceBytes` | 20 MB | The largest source read, local or registered (400) or remote (502). |
+| `MaxConcurrency` | one per CPU | Images processed at once. Local files are also read in these slots. |
 | `MaxRemoteFetches` | 16 | Remote images fetched at once, in slots of their own, so a slow host cannot hold up local images. A fetch keeps its slot until its image is processed. |
-| `MaxQueue` | 1000 | Requests that may wait for a slot, in each of the two pools. More get 503 with `Retry-After`. |
+| `MaxSourceFetches` | 16 | Separate limits for registered-source metadata and streams. The metadata slot is held until the stream takes over or the source scope closes. The stream slot is held through processing and cleanup. |
+| `SourceTimeout` | 10 s | A deadline for metadata slot wait and lookup, and a separate deadline for stream slot wait, open, read and disposal, including the end-of-stream check. |
+| `MaxQueue` | 1000 | Requests that may wait in each slot pool. More get 503 with `Retry-After`. |
 | `RemoteTimeout` | 10 s | A remote fetch, headers and body together (then 504). |
 
-Peak memory is about `MaxConcurrency` × (2 × `MaxSourceBytes` + 4 bytes × the processor's `MaxPixels`) + `MaxRemoteFetches` × `MaxSourceBytes`, so lower these in a small container. If most images are remote and their hosts are slow, raise `MaxRemoteFetches` rather than `MaxConcurrency`: a fetch waits on the network, while each processing slot can take a CPU and the memory of a decoded image.
+Peak image memory is about `MaxConcurrency` × (2 × `MaxSourceBytes` + 4 bytes × the processor's `MaxPixels`) + (`MaxRemoteFetches` + `MaxSourceFetches`) × `MaxSourceBytes`, so lower these in a small container. Fetch slots spend time waiting on storage or the network. A processing slot can take a CPU and the memory of a decoded image.
 
 | Status | When |
 |---|---|
-| 400 | A bad or non-canonical query, a width or quality not served, a host or port not allowed, a local file that is not a served image, is spelled otherwise than stored or is too large, or a local image the processor refuses. The body says which. |
-| 404 | No such local file. |
+| 308 | A registered public source moved the image to a new address. |
+| 400 | A bad or non-canonical query, a width, quality or aspect not served, a host or port not allowed, a local file that is not a served image, is spelled otherwise than stored or is too large, or a local or registered image the processor refuses. The body says which. |
+| 404 | No such local or public source image, or the resolved source revision is gone. |
 | 502 | A remote image that is refused: a redirect, an error status, a non-public address, not an allowed image, too large, or refused by the processor. |
 | 503 | The queue is full; `Retry-After` says when to try again. |
-| 504 | A remote fetch took longer than `RemoteTimeout`. |
+| 504 | A remote fetch exceeded `RemoteTimeout`, or registered-source metadata or stream I/O exceeded `SourceTimeout`. |
 
 A `HEAD` takes its slots as a `GET` does, within the same limits. Each image can have a cache entry for `GET` and one for `HEAD`, and under `UsePathBase`, where the endpoint answers with and without the base path, two of each. Size the output cache (`SizeLimit`) for the images it holds as well as the pages ([Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md)).
 
@@ -4164,13 +4287,13 @@ builder.Services.AddNetjesSkiaImages(o => o.MaxPixels = 25_000_000);
 
 - resizes to the requested width, never larger than the source, and applies the EXIF orientation;
 - encodes WebP when the browser accepts it, and the source's own format otherwise;
-- decodes large JPEGs at a reduced size;
+- cuts PNG, JPEG and WebP to the requested aspect after applying EXIF orientation, and decodes large JPEGs at a reduced size when there is no crop;
 - refuses an image whose header declares more than `MaxPixels` pixels (default 40 million, about 160 MB decoded) before decoding it, since a file of a few kilobytes can claim 40000×40000;
-- decodes `MaxConcurrency` images at once (default one per CPU). `Netjes:Images:MaxConcurrency` limits the whole endpoint, reading included.
+- decodes at most `Netjes:Images:MaxConcurrency` images at once through the endpoint (default one per CPU).
 
 It decodes PNG, JPEG and WebP only, and only bytes that start with the declared format's signature, so no other codec SkiaSharp bundles (BMP, ICO and the rest) parses them, even when your own code calls the processor. GIFs (which may be animated) and AVIFs pass through unchanged. An image it cannot decode is refused, not passed through.
 
-SkiaSharp's native codecs parse whatever a file in `public/` or an allowed host holds, so keep SkiaSharp current. If SkiaSharp ships a security update before `Netjes.Images.SkiaSharp` moves to it, add package references to the newer `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies` yourself.
+SkiaSharp's native codecs parse whatever a file in `public/`, a registered source or an allowed host holds, so keep SkiaSharp current. If SkiaSharp ships a security update before `Netjes.Images.SkiaSharp` moves to it, add package references to the newer `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies` yourself.
 
 ## Writing an image processor
 
@@ -4199,8 +4322,10 @@ builder.Services.AddSingleton<IImageProcessor, MyImageProcessor>();
 
 - `OutputFormats` lists the formats it can encode, preferred first. The endpoint passes one the browser names in `Accept`, or `null` to keep the source's.
 - `source.ContentType` is the format the bytes are, whatever the file's extension or the remote `Content-Type` said.
+- Set `Cuts => true` only if you support `ImageTransform.Aspect` and `ImageTransform.Cut`.
+- Change `CacheVersion` when settings or behavior that affect registered-source variants or acceptance change without a new assembly version.
 - Do not upscale past the source.
-- Throwing `ImageRejectedException` answers with its message: 400 for a local image, 502 for a remote one.
+- Throwing `ImageRejectedException` answers with its message: 400 for a local or registered image, 502 for a remote one.
 
 All of the endpoint's options are listed in [Options](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/options.md).
 
@@ -4289,6 +4414,81 @@ Once the layouts', the page's and the C# metadata are merged, the link preview t
 
 An empty title or description counts as not set, so it takes the fallback, and no `og:` or `twitter:` title or description tag is written empty. An empty `twitter.images` list does count as set: it keeps the Open Graph images out of the Twitter tags, and the card is `summary` unless `twitter` sets one.
 
+### Social image files
+
+Put `opengraph-image.png` or `twitter-image.png` in an app route folder to set a share image for that folder and its descendants. Use lower-case names with `.png`, `.jpg`, `.jpeg` or `.gif`. Use one file per kind in a folder. An optional UTF-8 `opengraph-image.alt.txt` or `twitter-image.alt.txt` in the same folder gives the image's alt text. Surrounding whitespace is trimmed. Blank alt text and alt text files over 64 KiB are ignored.
+
+For example, `app/opengraph-image.png` sets the site's default. `app/blog/opengraph-image.jpg` replaces it for the blog, even if `app/blog/` has no layout. `app/blog/[slug]/twitter-image.png` sets a Twitter image for each post using the same file. Each kind merges independently. Netjes applies a folder's file after that folder's layout metadata, then continues with deeper folders. The page's `export const metadata` and the C# loader's `.WithMetadata(...)` still win for any image list they set, including an empty list.
+
+Netjes supplies the Open Graph image type and the dimensions it can read from the header. The tags appear on the server-rendered page and update after client navigation. Set [`Netjes:SiteUrl`](#the-metadata-base) so crawlers get absolute URLs. Images are served next to their route, such as `/blog/opengraph-image.jpg?…`, under the app's base path. A group does not add a URL segment. Grouped and dynamic folders add a short folder hash to the filename to distinguish their images. Dynamic segments use actual route values. An image in a locale folder keeps its locale segment even if that locale's pages omit the prefix.
+
+These are public static files, even when the page requires sign-in. A folder contributes images only if it holds a page or is an ancestor of one. Private folders and parallel route slots do not supply social image files. A mounted page inherits them from the app's route folders, not from inside the page package. Use a generator or set an explicit image URL when each route value needs a different picture.
+
+Open Graph images are limited to 8 MiB and Twitter images to 5 MiB. A file in `public/`, including one under a linked directory, must not use a social image's build path or public URL. The client build checks app page folders and their ancestors. For folders that might only contribute to mounted pages, the build records folders it cannot list and image candidates it cannot resolve or read, including broken or looping links. It also records oversized images. It does not copy failed candidates. These failures stop production startup only if the mount uses the folder. The server also checks those folders for conflicts with the public files once the mount paths are known. [Static export](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#social-image-files) writes files at their concrete image URLs.
+
+### Generated social images
+
+To draw a different card for each post, put `opengraph-image.tsx` next to the page. Use `twitter-image.tsx` for a Twitter-only card, or let Twitter fall back to Open Graph. Both also accept `.jsx`. Install the optional peers in the app that builds the image.
+
+```bash
+npm install satori @resvg/resvg-wasm
+```
+
+```tsx
+// app/blog/[slug]/opengraph-image.tsx
+import type { MetadataImageProps } from 'netjes';
+import { ImageResponse } from 'netjes/og';
+
+export const alt = 'Blog post preview';
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+export default function SocialCard({ props }: MetadataImageProps<{ title: string }>) {
+  return new ImageResponse(
+    <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: '100%',
+      backgroundColor: '#182419', color: '#ffffff', padding: 64, fontSize: 64 }}>
+      {props.title}
+    </div>,
+    size,
+  );
+}
+```
+
+If the card needs data, give it its own C# loader before `app.MapPages()`. The route pattern names the app folder and the filename without its extension. The image loader never runs when someone requests just the page.
+
+```csharp
+app.MapMetadataImageLoader("/blog/[slug]/opengraph-image",
+    async (string slug, PostStore posts) =>
+        await posts.FindPublicAsync(slug) is { } post
+            ? Page.Props(new { post.Title }).WithCacheTags($"post:{slug}")
+            : Page.NotFound())
+    .CachePage(TimeSpan.FromMinutes(10));
+```
+
+The generator receives `{ params, props }`, where `params` holds the generator folder's route values and `props` is the C# image result serialized with the app's JSON settings. Without an image loader, `props` is empty. Image loaders bind route values and services, not query strings, headers, the HTTP request or custom `BindAsync` parameters. `Page.NotFound()` returns a plain 404.
+
+The URL is under the concrete page's path, even when the generator is inherited. An image in a grouped or dynamic folder, or inherited from an ancestor, has a short hash of the generator folder in its filename. Follow the URL from the metadata instead of constructing it. Use app page folders or their ancestors. Generators inside page packages, private folders, parallel slots and catch-all folders are not supported. An ancestor outside a catch-all can still supply an image for a concrete address that the catch-all page answers. If the app maps an exact endpoint at that PNG URL, the app's endpoint takes precedence over the inherited catch-all image. Keep either a static image or a generator of each kind per folder. Restart development after adding or removing a generator.
+
+The image merges into metadata just like a static file. Explicit page metadata still wins. Export `alt` for a short label and `size` to change the default 1200 × 630 dimensions. The PNG produced by `ImageResponse` must match that size. The limits are 4096 pixels per side, 4,194,304 pixels total, and 8 MiB for Open Graph or 5 MiB for Twitter.
+
+`ImageResponse` draws JSX through Satori's CSS subset and ships with Geist Regular. It supports plain function components, not React providers or hooks. To use a font from your app, import a TTF or OTF with Vite's `?inline` suffix and pass the decoded bytes. This keeps the font available in the server build without exposing a URL for it.
+
+```tsx
+import brandFont from './Brand-Regular.ttf?inline';
+
+// In the generator, alongside width and height:
+const bytes = Uint8Array.from(atob(brandFont.slice(brandFont.indexOf(',') + 1)), char => char.charCodeAt(0));
+const fonts = [{ name: 'Brand', data: bytes.buffer }];
+```
+
+Pass `fonts` to `new ImageResponse(card, { ...size, fonts })` and set `fontFamily: 'Brand'` on the card. Pictures must be inline raster data URLs. If a card needs a picture, read it from a trusted source in C# and pass its bytes as a data URL. `loadAdditionalAsset` lets an app provide embedded emoji and fallback fonts. There is no emoji CDN option.
+
+The image is its own endpoint. It inherits the page's authorization metadata, including `[Authorize]`, named policies and `AllowAnonymous`. The app's authentication and authorization middleware evaluate the real image request, and the fallback policy applies as it does to the page. Other middleware sees the image's own path. If your middleware guards a page by exact path, have it guard that page's image paths too. Put those guards before `UseOutputCache()` so they also run on cache hits. An image keeps its locale segment even when the default-locale page is unprefixed.
+
+Page and layout loaders do not run for an image. If a dynamic resource may not exist, check for it in the image loader. A `Page.NotFound()` from that loader gives a plain 404, even if a cached image exists. Without a mapped loader, there is no per-resource existence check.
+
+Do not mark an image endpoint `.ShortCircuit()`. Use `CachePage` only for cards whose data is public and independent of the visitor. An image inherits its page endpoint's cache conventions unless configured separately on the image loader. The image uses the shared output cache and can send `Cache-Control: public` only if no authorization policy applies and the request has no `Cookie` or `Authorization` header or authenticated user. The image loader runs before every server cache lookup, but the generator does not run on a hit. A browser, CDN or crawler with a cached copy can reuse it without running the app's checks. [Tag eviction](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders) clears the server cache, not those external copies. See [deployment and sizing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#generated-social-images).
+
 ### Special pages
 
 `not-found.tsx`, `error.tsx`, `forbidden.tsx` and `unauthorized.tsx` export `metadata` too, and the layouts' title templates apply to them. An `error.tsx`'s metadata applies when the server renders it; an error caught in the browser keeps the page's title.
@@ -4310,7 +4510,7 @@ Icon and manifest files at the root of `app/` are served at the site root and li
 
 - An icon's link carries a hash of its content (`?` and 16 hex digits), so a browser fetches a changed icon at once; `favicon.ico` and the manifest keep their plain URLs. `sizes` is read from the file: a PNG's header, each size in an ICO, a JPEG's frame. A file it cannot read gets no `sizes`.
 - Under a [base path](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#base-path) the links carry it, and the files are served there.
-- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), is neither served nor linked, and the app logs a route warning naming it. Nothing else in `app/` is ever served: not a page, not a stylesheet, not another spelling of these names.
+- Only these names, in lower case, at the root of `app/` count. A file of such a name in a folder below it, or in a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), is neither served nor linked, and the app logs a route warning naming it. This convention serves no other file from `app/`: not a page, not a stylesheet, not another spelling of these names. See [Social image files](#social-image-files) for the separate route-level convention.
 - In development Netjes serves them from `app/`. `npm run build` copies them into `dist/client`, with a list of them that production links, so production links the same files: never one that only `public/` has.
 - A file of the same name in `public/` would be served in its place: the app stops at startup in development, and the build fails, naming both.
 - The document .NET writes when no sidecar is ready links them too.
@@ -4559,9 +4759,18 @@ npx netjes export --no-build
 - `out/404.html`, the not-found page,
 - `out/sitemap.xml` and `out/robots.txt` when the app maps `MapSitemap` and `MapRobotsTxt`, the sitemap listing only pages the export writes ([below](#sitemap-and-robotstxt)),
 - a file at its URL for each endpoint marked `.IncludeInExport()`, such as `out/llms.txt` ([below](#other-endpoints-as-files-includeinexport)),
-- a copy of the client build (`dist/client`, without Vite's `.vite/` folder), which holds the [icon and manifest files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
+- [social image files](#social-image-files) at the URLs the exported pages use,
+- a copy of the client build (`dist/client`, excluding Vite's `.vite/` folder and the source copies of social images), which holds the [icon and manifest files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
 As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
+
+## Social image files
+
+The export writes the [static](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) and [generated](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) social images that apply to its pages. A generated image runs its own C# image loader, if mapped, and the Node sidecar. The image endpoint inherits the page's authorization and must be available to an anonymous request. For a dynamic page it uses the concrete URLs from `.StaticParams(...)`, so a generated image for `/blog/hello` goes under `out/blog/hello/` with the same filename the page links, even if it is inherited. Shared static images are written once. The export includes the route folder files even when a page overrides one in its metadata. The request must return 200 with the expected image type, or the export fails.
+
+The image's hash query is not part of its filename. The export does not copy the alt text file or the source path with route groups and parameter names. Under a base path, it requests the images there, but writes them from the root of the output, just as it writes the HTML.
+
+The export stops before writing if an endpoint marked `.IncludeInExport()` uses a URL the server serves as a social image. Excluding a page or leaving a route value out of `.StaticParams(...)` does not free its image URL for an endpoint. Give the endpoint another URL or leave it out of the export.
 
 ## Dynamic pages: StaticParams
 
@@ -5115,9 +5324,15 @@ The answer of `OnRedirectToAccessDenied` stays the app's: answer 403 there, so t
 
 ## The image endpoint
 
-`/_netjes/image` serves only the widths and qualities you configure, reads local images from `public/` only and only as their files are spelled, fetches remote images only from the hosts in `Netjes:Images:RemoteHosts` (https on the default port, public addresses only, no redirects followed, no proxy, within a size cap and a timeout), serves only PNG, JPEG, GIF, WebP and AVIF bytes (SVG only with `AllowSvg`, sandboxed), and bounds how many images it reads, fetches and processes at once. The [images guide](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md) has every limit and setting.
+`/_netjes/image` serves only the widths, qualities and aspects you configure, reads local files only from `public/` (the client build in production) and only as they are spelled, fetches remote images only from the hosts in `Netjes:Images:RemoteHosts` (https on the default port, public addresses only, no redirects followed, no proxy, within a size cap and a timeout), serves only PNG, JPEG, GIF, WebP and AVIF bytes (SVG only with `AllowSvg`, sandboxed), and bounds how many images it reads, fetches and processes at once. The [images guide](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md) has every limit and setting.
 
-With `Netjes.Images.SkiaSharp`, native codecs parse whatever a file in `public/` or an allow-listed host holds, even limited to PNG, JPEG and WebP. Keep SkiaSharp current: when a fix ships before `Netjes.Images.SkiaSharp` moves to it, reference the newer `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies` packages from your project.
+A registered [image source](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#public-images-from-an-apps-file-store) is a public address space, not an authenticated request handler. The optimizer's shared cache does not vary by credentials or draft mode. Check that the record is still public on every resolution, then open that exact revision with an immutable key or a conditional read. Never reopen the latest version of a mutable key. Use distinct cache namespaces for separate registrations sharing an output cache and distinct `Found.CachePartition` values for stores selected by one registration. Select the partition from trusted store configuration, never directly from a request header. Source I/O has dedicated slots and deadlines, including metadata checked on cache hits and disposal after reads. Background cleanup retains the source scope and its slot even if the request times out or the client disconnects. Do not accept signed URLs or use the request path as a file system path. When an image is withdrawn, return not found and evict its tags on commit. This cannot recall copies already downloaded.
+
+For a private raster file, use [the transformer in your own endpoint](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#private-images) after authorizing access to the file. Keep that route out of output caching and set `Cache-Control: private, no-store`. The transformer does not set response headers and does not inherit the public SVG opt-in. If the app serves private SVGs itself, the response must explicitly sandbox them.
+
+With `Netjes.Images.SkiaSharp`, native codecs parse whatever a file in `public/`, a registered source or an allow-listed host holds, even limited to PNG, JPEG and WebP. Keep SkiaSharp current: when a fix ships before `Netjes.Images.SkiaSharp` moves to it, reference the newer `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies` packages from your project.
+
+[Generated social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) use their own C# loader and the Node sidecar. Each image is its own endpoint under the page's path. It inherits the page's endpoint authorization metadata, including `[Authorize]`, policies and `AllowAnonymous`. The app's authentication and authorization middleware apply to the real image request, including the fallback policy where applicable. Middleware that guards pages by exact path must guard the image paths too. Page and layout loaders do not run for the image. If an image is unavailable for particular route values, return `Page.NotFound()` from its image loader. That result takes precedence over any cached bytes. Only keys in the built module map reach a generator in Node. The renderer does not fetch pictures or fonts, including pictures referenced from a stylesheet. Pass trusted font bytes and inline raster image data. Do not fetch a URL supplied by a visitor from a generator. Keep cacheable image loader services and their results independent of the visitor. Images subject to authorization and requests with a `Cookie` or `Authorization` header never use the shared cache.
 
 ## The Node sidecar
 
@@ -5789,7 +6004,7 @@ dotnet publish -c Release -o bin/publish -p:NetjesBuildCommand="pnpm run build"
 
 ## What the server needs
 
-- The ASP.NET Core runtime, 10.0.14 or newer.
+- The ASP.NET Core runtime, 10.0.16 or newer.
 - Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer), as `node` on the path (or `NetjesOptions.NodeExecutable`). Netjes starts the Node processes itself; you do not run them.
 - The published folder, with `dist/`. In Production the app reads `dist/client/.vite/manifest.json` at startup and stops when it is missing. An app that mounts a page package reads `dist/client/.vite/netjes.json` too, and stops when the package is not in it, or when its halves or its Netjes range do not fit ([Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#mounting-a-package)).
 
@@ -5892,6 +6107,12 @@ if (app.Environment.IsDevelopment() && app.GetNetjesCommand() is null)
 - `SidecarProcesses` (default 1) sets how many Node processes render pages. A process renders one document at a time on one core, so an app whose pages take real CPU time to render wants about one per core. Client navigations do not use them. See [rendering](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#the-sidecar-pool).
 - The image endpoint's memory is bounded by its settings, roughly `MaxConcurrency` × (2 × `MaxSourceBytes` + 4 bytes × the processor's `MaxPixels`) + `MaxRemoteFetches` × `MaxSourceBytes`. Lower them in small containers; see [images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
 - The output cache's `SizeLimit` (100 MB by default) bounds the memory of the in-memory store.
+
+### Generated social images
+
+An app with [generated social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) installs `satori` and `@resvg/resvg-wasm` before the server build. Missing peers stop development startup or the SSR build and name the file that needs them. An app with only static social images needs neither peer. The server build includes the generator code, the WebAssembly rasterizer and the default font in `dist/server/`. Publish that whole directory. Production does not need a separate npm install. The client build has none of the image renderer.
+
+Image generation uses CPU and memory in the same Node processes that render pages. One process can generate one image at a time. The app allows eight requests to wait on its render slots. When there is no room, it responds with 503 and `Retry-After: 1`. A render that has not finished by `RenderTimeout` causes the sidecar to exit so the supervisor can replace it. The client-render fallback uses only image descriptions it already has. A payload missing a description after a failed lookup is not cached. Measure page latency and resident memory under your crawler traffic before increasing `SidecarProcesses`. For public cards, prefer output caching and reuse the post's cache tag so an edit invalidates both the page and its image.
 
 ## Several instances
 
@@ -6208,6 +6429,8 @@ This is the reference for the npm package `netjes`: every export of every entry 
 | [`netjes/client-entry`, `netjes/server-entry`, `netjes/sidecar`](#internal-entry-points) | Used by the plugin and the .NET app, not by app code |
 
 The package also has the `netjes` command ([the netjes command](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/cli.md)). The app's own `generated/netjes.ts` is described under [The generated module](#the-generated-module).
+
+Output-cache tags are server-only. Add them in a C# loader or service with [`WithCacheTags` or `IPageCacheTags`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#ipagecachetags). They aren't part of the React payload or the TanStack Query cache.
 
 ## `netjes`
 
@@ -6620,18 +6843,21 @@ The `script-src` sources that allow Netjes's fixed inline scripts by their hashe
 function Image(props: ImageProps): JSX.Element;
 
 type ImageProps = Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | 'width' | 'height' | 'loading' | 'alt'> & {
-  src: string;           // a path in public/ or a URL on an allowed remote host
+  src: string;           // a public file, registered source path or allowed remote URL
   alt: string;           // '' for a decorative image
   width: number;         // the intrinsic size in CSS pixels
-  height: number;
+  focus?: { x: number; y: number }; // fractions across and down the image, used for a CSS cut
   sizes?: string;        // for a responsive image: every configured width becomes a candidate
   quality?: number;      // 1-100, default 75, rounded to the nearest accepted quality
   priority?: boolean;    // load eagerly with high priority, and preload from the head
   unoptimized?: boolean; // serve src as it is
-};
+} & (
+  | { aspect?: undefined; height: number }
+  | { aspect: string; height?: number } // e.g. '16/9', with height inferred when omitted
+);
 ```
 
-An `<img>` that reserves its space, loads lazily and offers resized copies from `/_netjes/image`: a 1x and a 2x copy for a fixed size, every configured width with `sizes`. SVGs, `data:` and `blob:` URLs are used as they are. A `ref` gets the `<img>` element. See [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
+An `<img>` that reserves its space, loads lazily and offers resized copies from `/_netjes/image`: a 1x and a 2x copy for a fixed size, every configured width with `sizes`. SVGs, `data:` and `blob:` URLs are used as they are. A `ref` gets the `<img>` element. With `aspect`, the optimizer cuts if it can and the aspect is configured. Otherwise the component uses CSS. See [Images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
 
 #### `Script`
 
@@ -6709,6 +6935,8 @@ type Metadata = {
 ```
 
 The type of `export const metadata` in pages, layouts and special pages. See [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md) for how it is merged and which tags it writes. `metadataBase` writes no tag: the canonical and alternate URLs, `og:url` and the Open Graph and Twitter images resolve against it, under the base path ([The metadata base](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#the-metadata-base)).
+
+The route tree applies [social image files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) after their folder's layout metadata. A deeper folder can replace either image independently. The page's and loader's explicit image lists override the files.
 
 #### `Viewport`
 
@@ -7159,6 +7387,12 @@ A page package has a generated file of its own, which the app it is developed in
 
 An export the package adds with `AddTypeScriptExport` on its mount, such as `blocks`, is in both files, the package's and the app's, unless it is added with `appOnly: true`, which writes it in the app's alone ([C# API](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#pagepackagebuilder)). The file declares no `module 'netjes'`, so it and the app's file type-check in one program. Its names `MountHref`, `Link`, `Form`, `SubmitButton`, `useRouter`, `usePathname`, `useHref`, `mounted` and `isHrefShape` are taken in it alone: a C# type named so gets another name in the package's file only.
 
+
+
+## netjes/og
+
+`new ImageResponse(element, { width, height, fonts, loadAdditionalAsset })` returns a PNG `Response` from JSX in a server-side [social image generator](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images). Import it from `netjes/og` and use the `MetadataImageProps<T>` type from `netjes` to describe the route parameters and C# loader props the generator receives. Image rendering is not a browser API.
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md -->
 
 # C# API
@@ -7172,7 +7406,7 @@ The extension methods belong to these static classes, which app code never names
 | Class | Namespace | Methods |
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
-| `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes` |
+| `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes`, `MapNotFoundHandler` |
 | `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
@@ -7180,6 +7414,7 @@ The extension methods belong to these static classes, which app code never names
 | `NetjesHostExtensions` | `Microsoft.Extensions.Hosting` | `GetNetjesCommand` |
 | `NetjesHttpContextExtensions` | `Microsoft.AspNetCore.Http` | `GetCspNonce` |
 | `SitemapEndpointRouteBuilderExtensions` | `Netjes` | `MapSitemap`, `MapRobotsTxt`, `ExcludeFromSitemap` |
+| `ImageSourceServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesImageSource` |
 | `SkiaImagesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` (package `Netjes.Images.SkiaSharp`) | `AddNetjesSkiaImages` |
 
 ## Setting up
@@ -7201,6 +7436,24 @@ public static IApplicationBuilder UseNetjes(this IApplicationBuilder app)
 Adds static files (`public/` and the [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) at the root of `app/`, by their names only, in development; the client build in production, with `immutable` caching for the hashed files in `/assets` and Vite's `.vite/` folder never served), routing, and the middleware that renders the nearest `error.tsx` for exceptions and empty error responses of pages. It also stamps every client payload with the server's clock (`X-Netjes-Now`), and adds `X-Content-Type-Options: nosniff` to every response that passes through it, unless the response has that header when it starts or `Netjes:SecurityHeaders:Enabled` is false ([security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#security-headers)). Last, after routing, it answers a `GET` or `HEAD` for a page in another case of the literal segments its file names with a 308 to the file's spelling (a client navigation gets a redirect payload), as `RedirectLiteralCase` (on by default) asks, and does the same for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve. When `TrailingSlash` is `Never`, it answers one with a trailing slash in the same way, whether or not `RedirectLiteralCase` is on ([One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#one-url-per-page)). Call it before authentication and before `UseOutputCache()`, which then never stores a spelling these settings redirect: another case of a literal segment, and under `Never` a trailing slash. A server action that fails without JavaScript renders its form's page by running the pipeline again from here, so middleware registered before `UseNetjes()` does not run for that render. In production it reads the client build's manifest, and throws when it is missing, saying what to run: an app that does not catch it logs that in one line and exits with code 1. It also stops an app with Next.js pages router files in a `pages/` folder, naming the `app/` file to move each one to, and the API routes in `pages/api/` to map as minimal API endpoints ([Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#what-is-not-there)).
 
 `UseNetjes` also gives every `text/event-stream` response that passes through it, whoever writes it, `X-Accel-Buffering: no` unless it has a value of its own, and `no-transform` in its `Cache-Control` ([Streamed responses through proxies](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies)).
+
+### MapNotFoundHandler
+
+```csharp
+public static IApplicationBuilder MapNotFoundHandler(
+    this IApplicationBuilder app, Func<HttpContext, ValueTask<NotFoundResponse?>> handler)
+
+public sealed class NotFoundResponse
+{
+    public static NotFoundResponse Redirect(
+        string location, int statusCode = StatusCodes.Status302Found, bool allowCaching = false);
+    public static NotFoundResponse Gone(bool allowCaching = false);
+}
+```
+
+Register on the same builder as `UseNetjes()`. For a `GET` or `HEAD`, the handlers run in registration order at a Netjes not-found endpoint, at the end of the pipeline if no endpoint matched, or after a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
+
+`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. Netjes prepends the escaped base path to a root-relative path unless the destination already includes it. The status must be 301, 302 or 308. Netjes checks its own same-origin spelling and locale redirects for every supported locale and the default without a cookie. The handler's answer counts as a pass if any checked chain could return to the same address or reach eight hops. Case and escapes in route values can still distinguish destinations. `Gone` sends an empty 410 that status-code pages do not rewrite. Neither is stored by default. `allowCaching: true` only permits the app's existing cache rules to apply. See [Error handling](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/error-handling.md).
 
 ### MapPages
 
@@ -7316,6 +7569,7 @@ public sealed class PageResult : IResult
 {
     public PageResult WithStatus(int statusCode);
     public PageResult WithMetadata(PageMetadata metadata);
+    public PageResult WithCacheTags(params string[] tags);
     public PageResult WithQuery(IReadOnlyList<object?> queryKey, object? data);
     public Task ExecuteAsync(HttpContext httpContext);
 }
@@ -7325,6 +7579,7 @@ What the untyped `Page` methods return.
 
 - `WithStatus(statusCode)` renders with another status, such as 422 when a page action renders the form again with errors.
 - `WithMetadata(metadata)` sets the title, description, Open Graph and other head tags from C#, merged over the metadata the page and layout files export (layout title templates still apply), like `generateMetadata`. See [metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md).
+- `WithCacheTags(tags)` adds tags to the output-cache entry for a props result, such as `Page.Props(...)` in a page or layout loader or `Page.Render(...)` in an endpoint. Calls accumulate and compose with `WithMetadata`, `WithQuery` and `WithStatus`. Redirect and other non-props results ignore these tags. To tag a cacheable redirect, inject [`IPageCacheTags`](#ipagecachetags) in the loader and call `Add` before returning the redirect. A client-navigation redirect can be cached as a 200 payload.
 - `WithQuery(queryKey, data)` seeds the page's TanStack Query cache: `useQuery` with that key renders `data` on the server and on the first render in the browser, without fetching. It is fetched again once stale (`staleTime`, one minute by default), and data the browser fetched more recently is kept. It throws for an empty key; chain it for several queries.
 
 ### PageResult&lt;TProps&gt;
@@ -7336,6 +7591,7 @@ public sealed class PageResult<TProps> : IResult
     public PageResult<TProps> WithStatus(int statusCode);
     public PageResult<TProps> WithQuery(IReadOnlyList<object?> queryKey, object? data);
     public PageResult<TProps> WithMetadata(PageMetadata metadata);
+    public PageResult<TProps> WithCacheTags(params string[] tags);
     public Task ExecuteAsync(HttpContext httpContext);
     public static implicit operator PageResult<TProps>(PageResult result);
 }
@@ -7523,6 +7779,16 @@ A singleton, for a package's own services, such as the URLs in its emails or the
 
 ## Metadata, sitemap and robots
 
+### MapMetadataImageLoader
+
+```csharp
+RouteHandlerBuilder MapMetadataImageLoader(this IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
+```
+
+Maps a `GET` and `HEAD` loader on the app for a [generated social image](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images). Give the file pattern without its extension, for example `/blog/[slug]/opengraph-image`. Include any route group in that pattern. The delegate can be async and binds the generator folder's route values, DI services and the request cancellation token. It cannot bind the request, its body, query or headers, or a custom `BindAsync` parameter. It returns `Page.Props(...)` or `Page.NotFound()`. The returned builder supports authorization and `CachePage`, including tags added during the load. The endpoint inherits the page's authorization metadata. The image loader, not the page loader, checks whether an image exists for the route values. It runs before a server cache lookup. This method does not generate client API or props schemas.
+
+Generated images use the built-in Node sidecar. A replacement `ISsrRenderer` does not generate them.
+
 ### PageMetadata
 
 ```csharp
@@ -7679,6 +7945,17 @@ Lets a service worker keep the page for offline use (`netjes/service-worker`). O
 - `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#no-store-and-a-service-workers-cache)).
 - The Content-Security-Policy check warns when the policy refuses the app's service worker ([security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#what-netjes-checks)).
 
+### IPageCacheTags
+
+```csharp
+public interface IPageCacheTags
+{
+    void Add(params string[] tags);
+}
+```
+
+A scoped service registered by `AddNetjes()` for loaders, endpoints and the app services they call. It adds render-time tags to the current response's output-cache entry alongside the final tags from the cache policies. Values loaded with `Page.Defer(sp => ...)` contribute to the same entry from their own scopes. `Add` does nothing without output caching or when the request bypasses storage, as pages do in Development. Netjes skips invalid tags and render-time additions beyond the limit with a warning. See [Tags from loaders](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders).
+
 ### IPageCache
 
 ```csharp
@@ -7689,7 +7966,7 @@ public interface IPageCache
 }
 ```
 
-Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag: pages tagged with `CachePage`, and endpoints of the app tagged with `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path, and never the entry of an endpoint that is not a page. Without output caching both do nothing. Inject it.
+Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, if an eviction overlaps a matching render before its store write starts, the response is neither stored nor reused for waiting requests. If the write already started, the default service waits for it to finish before evicting. Without output caching both methods do nothing. Inject it.
 
 ### IDraftMode
 
@@ -7830,6 +8107,61 @@ The headers between the client router and the server, for tests and proxies.
 
 ## Images
 
+### AddNetjesImageSource and IImageSource
+
+```csharp
+public static IServiceCollection AddNetjesImageSource(
+    this IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, IImageSource> factory);
+
+namespace Netjes.Images;
+
+public interface IImageSource
+{
+    ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken);
+}
+
+public abstract record ImageSourceResult
+{
+    public sealed record Found(
+        long Length, Func<string, CancellationToken, ValueTask<Stream?>> OpenReadAsync,
+        string Version, ImageCut? Cut = null, IReadOnlyList<string>? CacheTags = null) : ImageSourceResult
+    {
+        public string? CachePartition { get; init; }
+    }
+    public sealed record NotFound : ImageSourceResult;
+    public sealed record Moved(string Url) : ImageSourceResult;
+}
+
+public sealed record ImageCut(ImageCrop? Crop = null, ImageFocus? Focus = null);
+public sealed record ImageCrop(double X, double Y, double Width, double Height);
+public sealed record ImageFocus(double X, double Y);
+```
+
+Registers a public image source at a canonical, app-relative path prefix. The factory and `OpenAsync` use a dedicated service scope that remains available to the stream opener and through disposal. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use distinct `cacheNamespace` values for separate registrations sharing an output cache. If one registration resolves distinct stores, set `CachePartition` to an ID from the resolved store that is stable across aliases and replicas. Leave it unset for a single store. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. Change `Version` when the bytes or framing change. Honor the supplied cancellation tokens during resolution, opening and reading. Cleanup that outlasts the response keeps its scope, slot and token without holding the request or output-cache lock. A `Moved` URL must stay with the same registration and goes out as a short-lived 308 to the optimized variant. See [public image sources](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#public-images-from-an-apps-file-store).
+
+### IImageTransformer and its types
+
+```csharp
+namespace Netjes.Images;
+
+public interface IImageTransformer
+{
+    ValueTask<ImageTransformResult> TransformAsync(
+        ImageSource source, ImageRequest request, HttpContext http, CancellationToken cancellationToken = default);
+}
+
+public sealed record ImageRequest(int Width, int? Quality = null, string? Aspect = null, ImageCut? Cut = null);
+
+public abstract record ImageTransformResult
+{
+    public sealed record Success(ProcessedImage Image) : ImageTransformResult;
+    public sealed record Rejected(string Message) : ImageTransformResult;
+    public sealed record Busy : ImageTransformResult;
+}
+```
+
+Registered by `AddNetjes`. Call it after access to a file is authorized, from an app endpoint outside output caching. It validates the request against `Netjes:Images`, negotiates the format with `Accept` and uses the same limits and processor as the optimizer. It rejects SVG inputs regardless of `AllowSvg` and does not set response headers. A `Rejected` result is a bad input or an image the processor refused. `Busy` means the queue is full. See [private images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#private-images).
+
 ### IImageProcessor and its types
 
 ```csharp
@@ -7838,23 +8170,31 @@ namespace Netjes.Images;
 public interface IImageProcessor
 {
     IReadOnlyList<string> OutputFormats { get; }
+    bool Cuts => false;
+    string CacheVersion => "";
     ValueTask<ProcessedImage> ProcessAsync(ImageSource source, ImageTransform transform, CancellationToken cancellationToken);
 }
 
 public sealed record ImageSource(ReadOnlyMemory<byte> Content, string ContentType);
-public sealed record ImageTransform(int Width, int Quality, string? Format);
+public sealed record ImageTransform(int Width, int Quality, string? Format)
+{
+    public double? Aspect { get; init; }
+    public ImageCut? Cut { get; init; }
+}
 public sealed record ProcessedImage(ReadOnlyMemory<byte> Content, string ContentType);
 public sealed class ImageRejectedException(string message) : Exception(message);
 public sealed class PassThroughImageProcessor : IImageProcessor;
 ```
 
-The image endpoint hands each image to the registered `IImageProcessor` (a singleton). Register your own to resize and encode in another way.
+The image endpoint and transformer use the registered `IImageProcessor` (by default a singleton). Register your own to resize and encode in another way.
 
 - `OutputFormats`: the formats it can encode, preferred first (`image/webp`); the endpoint picks one the browser accepts.
-- `ImageSource`: the original bytes, from `public/` or an allowed remote host, and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.
+- `ImageSource`: the original bytes and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.
 - `ImageTransform`: one of the configured widths (do not upscale past the source), the quality (1 to 100), and an output format from `OutputFormats`, or `null` to keep the source's.
+- `Cuts`: advertise support for `ImageTransform.Aspect` (width divided by height) and `Cut` (fractions of the upright image). The default processor does not cut.
+- `CacheVersion`: a stable version for registered-source cache keys and ETags. Change it when processor settings or behavior change without a new assembly version. SkiaSharp includes its pixel cap.
 - `ProcessedImage`: the bytes to send and their media type.
-- `ImageRejectedException`: throw it to refuse an image (too many pixels, say); the endpoint answers with its message, 400 for a local image and 502 for a remote one.
+- `ImageRejectedException`: throw it to refuse an image (too many pixels, say); the endpoint answers with its message, 400 for a local or registered image and 502 for a remote one.
 - `PassThroughImageProcessor`: the default, which serves images unchanged (but cached).
 
 ### AddNetjesSkiaImages (Netjes.Images.SkiaSharp)
@@ -7867,10 +8207,12 @@ public sealed class SkiaImageProcessor : IImageProcessor
 {
     public SkiaImageProcessor(SkiaImageOptions options);
     public SkiaImageProcessor();
+    public bool Cuts { get; }
+    public string CacheVersion { get; }
 }
 ```
 
-Replaces the image processor with `SkiaImageProcessor`, before or after `AddNetjes()`. It resizes to the requested width (never larger than the source), applies the EXIF orientation, decodes large JPEGs at a reduced size, and encodes WebP when the browser accepts it, else the source's format. It decodes PNG, JPEG and WebP only, and only bytes that start like the declared format; it refuses images whose header declares more than `MaxPixels` and images it cannot decode, and passes GIF (which may be animated) and AVIF through unchanged. See [images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
+Replaces the image processor with `SkiaImageProcessor`, before or after `AddNetjes()`. It resizes to the requested width (never larger than the source), applies the EXIF orientation and any aspect cut, decodes large JPEGs at a reduced size when there is no crop, and encodes WebP when the browser accepts it, else the source's format. It decodes PNG, JPEG and WebP only, and only bytes that start like the declared format; it refuses images whose header declares more than `MaxPixels` and images it cannot decode, and passes GIF (which may be animated) and AVIF through unchanged. See [images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md).
 
 ## Rendering seams
 
@@ -8090,16 +8432,19 @@ Output-cached pages store the shared props with the page, so they must not depen
 | `Widths` | `int[]` | Next.js's device and image sizes: 16, 32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920, 2048, 3840 | The only widths the endpoint produces; `<Image>` builds its `srcset` from them. Configured widths replace the defaults. |
 | `Qualities` | `int[]` | `[75]` | The qualities the endpoint accepts besides `DefaultQuality`; `<Image quality>` rounds to the nearest. Configured ones replace the default. |
 | `DefaultQuality` | `int` | `75` | The quality when a request names none. |
+| `Aspects` | `string[]` | none | The only aspect cuts the endpoint and transformer accept, such as `16:9`, `4:5` or `1.91:1`. If present, `ar` must match an entry exactly, including on a cache hit. |
 | `RemoteHosts` | `string[]` | none | Hosts remote images may come from: `images.example.com`, or `*.example.com` for its subdomains. Nothing else is fetched. |
 | `RemoteRequireHttps` | `bool` | `true` | Fetch remote images over https only. |
 | `RemotePorts` | `int[]` | none | Ports remote images may come from besides the scheme's default. |
 | `RemoteTimeout` | `TimeSpan` | 10 s | How long fetching a remote image may take, headers and body together; past it, 504. |
-| `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, local or remote. |
-| `MaxConcurrency` | `int` | one per CPU | How many images are read and processed at once. |
+| `SourceTimeout` | `TimeSpan` | 10 s | Separate deadlines for registered-source metadata and stream I/O, each including the wait for its slot. Stream I/O includes disposal. A source must honor cancellation. The optimizer answers 504 on timeout. |
+| `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, including registered public sources and inputs to the transformer. |
+| `MaxConcurrency` | `int` | one per CPU | How many images are processed at once. This includes reads for local files. |
 | `MaxRemoteFetches` | `int` | `16` | How many remote images are fetched at once, in slots of their own, kept until the image is processed. |
-| `MaxQueue` | `int` | `1000` | How many requests may wait for a slot, in each of the two pools; past it, 503 with `Retry-After`. |
-| `CacheDuration` | `TimeSpan` | 7 days | How long browsers and the output cache keep an optimised image. |
-| `AllowSvg` | `bool` | `false` | Serve SVG files, unprocessed and sandboxed. Off because SVG can carry script. |
+| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups and, separately, how many streams may run at once. A source holds a slot through cleanup, including after a timeout or disconnect. A stream also holds its slot through processing to bound buffered images. |
+| `MaxQueue` | `int` | `1000` | How many requests may wait for a slot in each pool. Beyond that limit, the optimizer answers 503 with `Retry-After`. |
+| `CacheDuration` | `TimeSpan` | 7 days | How long the output cache keeps an optimized image. Browsers may keep local files and remote images for the same time. Copies from registered public sources must revalidate. |
+| `AllowSvg` | `bool` | `false` | Let the public optimizer serve SVG files unprocessed and sandboxed. The private transformer always rejects SVG inputs. |
 | `Path` | `string` | `/_netjes/image` | The endpoint's path, used with one leading slash and none trailing. Other spellings of it are refused. |
 
 The [images guide](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md) explains the limits and what they cost in memory.
@@ -8425,7 +8770,7 @@ Checks the tools and the project, one line each: `✓` for what is in order, `!`
 netjes 0.0.6 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
-✓ .NET SDK 10.0.403 (MyShop.csproj targets net10.0)
+✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
 ✓ npm packages: netjes 0.0.6, vite 8.3.5, react 19.3.1, react-dom 19.3.1
 ✓ MyShop.csproj references Netjes 0.0.6, the version of the npm package
@@ -8615,7 +8960,8 @@ In development, when the .NET app renders a page of an installed page package th
 - input: the Netjes client entry; output: `dist/client/`, emptied first;
 - a manifest in `dist/client/.vite/manifest.json`, from which the .NET app learns the routes and the assets of each page in production. The app never serves the `.vite/` folder: a request for it answers 404;
 - with `packages`, a build record in `dist/client/.vite/netjes.json`, where the .NET app finds the page packages in production, which has no `node_modules` to read them from. It lists each package's name, version, `peerDependencies.netjes`, folder of pages and, when its `netjes` field names one, its `nuget` package, and maps each of its convention files' ids to the file's key in the manifest. Without packages there is no record;
-- the [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) at the root of `appDir` (`favicon.ico`, `icon*`, `apple-icon*`, `manifest.webmanifest` or `manifest.json`), copied into `dist/client/`, and their list in `dist/client/.vite/metadata-files.json` (`{ "files": ["icon.svg", "manifest.webmanifest"] }`), which the .NET app links in production: never a file that only `public/` put there. No list without such files. A file of the same name in `public/` fails the build, naming both;
+- the [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) at the root of `appDir` (`favicon.ico`, `icon*`, `apple-icon*`, `manifest.webmanifest` or `manifest.json`), copied into `dist/client/`, and their list in `dist/client/.vite/metadata-files.json` (`{ "files": ["icon.svg", "manifest.webmanifest"] }`), which the .NET app links in production: never a file that only `public/` put there. A file of the same name in `public/` fails the build, naming both;
+- [social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) and optional `.alt.txt` files from the app's page folders and their ancestors, copied into the client build at their source-relative paths and added to the metadata inventory. The client build refuses an Open Graph image over 8 MiB, a Twitter image over 5 MiB, or a file copied from `public/` that conflicts with the source path or route URL, including files under linked directories. With page packages, the build stages only readable, in-limit candidates for mounted routes under the private `.vite/social-images/` directory and lists them as `mountedSocialImages`. That directory is not for public files. The inventory records any failure to resolve a candidate link or read a candidate as `unreadableMountedSocialImages`, and any failure to list a candidate folder as `unreadableMountedSocialFolders`. It records oversized image candidates separately. The production server rejects those failures and checks for public collisions only in folders that contribute to mounted routes. The server serves images at their route URLs, never at their backing paths;
 - with `basePath`, the base path in `dist/client/.vite/base-path.json` (`{ "basePath": "/docs" }`), under which [`netjes export`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/static-export.md#under-a-base-path) requests the pages. No file without one.
 
 ```json
@@ -8737,7 +9083,7 @@ export default defineConfig({ plugins: [netjes()] });
 
 Tailwind CSS and the TanStack Query client are on by default; `netjes({ tailwind: false, query: false })` turns them off, and then they need not be installed. `vitest`, `jsdom`, `@testing-library/react` and `web-vitals` are optional peers, used when installed. Use the version of `netjes` that matches the app's `Netjes` NuGet package; `npx netjes info` checks it.
 
-Icons and a web app manifest in `app/` are served and linked by the server, `export const viewport` sets the viewport and theme color, `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker, which the app registers and wires to `offlinePages()` to keep pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
+Icons and a web app manifest in `app/` and social images in route folders are served and linked by the server, `export const viewport` sets the viewport and theme color, `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker, which the app registers and wires to `offlinePages()` to keep pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
 
 A page package, an npm package that brings pages for the app to mount at a prefix, is listed in the plugin's options, `netjes({ packages: ['@acme/help-center'] })`, so the app's build compiles its pages and its Tailwind classes, with Tailwind on ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)).
 
@@ -8746,6 +9092,7 @@ A page package, an npm package that brings pages for the app to mount at a prefi
 | Import | What it holds |
 |---|---|
 | `netjes` | Components and hooks: `Link`, `Form`, `Image`, `Script`, `definePage`, `useAction`, `useRouter` and the rest, `mounted`, which a page package's generated file calls for links below its mount, and `CSP_SCRIPT_HASHES`, the hashes of Netjes's inline scripts for a Content-Security-Policy without a nonce |
+| `netjes/og` | Server-only `ImageResponse` for generated social images. Uses the optional MPL-2.0 peers Satori and resvg-wasm, and the SIL Open Font License font Geist. |
 | `netjes/vite` | The Vite plugin |
 | `netjes/testing` | `createTestApp()`, for rendering pages and components in Vitest, and `renderDocument()` and `inlineScriptHashes()`, for a page's whole document and the inline scripts in it |
 | `netjes/vitals` | `useReportWebVitals` and `<WebVitals />` |
@@ -8757,6 +9104,8 @@ A page package, an npm package that brings pages for the app to mount at a prefi
 Each import is an ES module with its type declarations, so an app's `tsc` reads the declarations and checks only the app's own code, also under stricter compiler options such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature` (see [TypeScript setup](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/vite-plugin.md#typescript-setup)). The TypeScript sources are in the package too, for the source maps: an editor's go to definition and a stack trace lead to them.
 
 ## Documentation
+
+`<Image>` can request an aspect cut for public images, including files an app makes available through a registered source. It uses CSS when a server cut is not available. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
 
 - [Getting started](https://github.com/DennisVerhoeven/netjes/blob/main/docs/getting-started.md)
 - [All guides](https://github.com/DennisVerhoeven/netjes/blob/main/docs/README.md)
@@ -8807,13 +9156,15 @@ public sealed record GreetInput { public string? Name { get; init; } }
 public sealed record Greeting(string Text);
 ```
 
-Beyond pages and actions it serves the icons and manifest in `app/`, redirects paths without a locale to the visitor's locale (`MapLocaleRedirect()`) and generates `hreflang` alternates for localized pages (`AddNetjesLocalization`, with the default locale optionally unprefixed), lets pages opt in to offline storage with `.AvailableOffline()` for the app's service worker, and tells proxies not to buffer streamed responses ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#locales), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
+Beyond pages and actions it serves the icons and manifest in `app/` and social images in route folders, redirects paths without a locale to the visitor's locale (`MapLocaleRedirect()`) and generates `hreflang` alternates for localized pages (`AddNetjesLocalization`, with the default locale optionally unprefixed), lets pages opt in to offline storage with `.AvailableOffline()` for the app's service worker, and tells proxies not to buffer streamed responses ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#locales), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
 
 A page package, a NuGet package and an npm package of one version that bring pages, layouts, loaders and actions, is mounted with the extension it provides, which calls `MapPagePackage`: `app.MapHelpCenter("/help")` before `app.MapPages()`, with the npm half in `netjes({ packages })` ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)). Its pages merge into the app's folders under the prefix, and the app stops at startup when the two halves, or the package and Netjes, are versions that do not fit.
 
 The package adds build targets to the project: `using Netjes` when implicit usings are on, `node_modules`, `dist` and Playwright's output folders kept out of the build, `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file kept out of the build output and the publish folder, and `dotnet publish` running `npm run build` and shipping `dist/`. The app needs the .NET 10 SDK and, at build time and in production, Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer).
 
 ## Documentation
+
+Use `AddNetjesImageSource` to let the optimizer read specific public revisions from an app's file store. For private raster files, use `IImageTransformer` inside the app's own permission-checked endpoint. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
 
 - [Getting started](https://github.com/DennisVerhoeven/netjes/blob/main/docs/getting-started.md)
 - [All guides](https://github.com/DennisVerhoeven/netjes/blob/main/docs/README.md)
@@ -8853,10 +9204,10 @@ builder.Services.AddNetjesSkiaImages(o =>
 ## What it does
 
 - Decodes PNG, JPEG and WebP only, and only bytes that start with the declared format's signature. Output is WebP when the browser accepts it, otherwise JPEG and WebP sources keep their format and PNG stays PNG.
-- Applies the EXIF orientation, and decodes large JPEGs at a reduced size.
+- Applies EXIF orientation, then cuts to a requested aspect around the source crop and focal point. An invalid crop is ignored as a whole. It decodes large JPEGs at a reduced size when there is no crop.
 - GIFs (possibly animated) and AVIFs pass through unchanged. Every other format (BMP and ICO, for example), bytes that do not match their declared format, and images that fail to decode are refused, not passed through.
 - Images whose header declares more than `MaxPixels` are refused before decoding (refused like any other image it cannot process), since a small file can claim a huge size.
-- A refused image answers 400 from the endpoint when it is a local file and 502 when it is a remote image (the remote host supplied bad bytes).
+- A refused image answers 400 from the endpoint when it is a local file or a registered public source and 502 when it is a remote image (the remote host supplied bad bytes).
 - Linux builds use `SkiaSharp.NativeAssets.Linux.NoDependencies`, so it runs in the slim ASP.NET Core images.
 
 ## Security
@@ -8938,7 +9289,11 @@ export default definePage(pages['/blog/[slug]'], function Post({ title, body }) 
 - Server state goes through TanStack Query, seeded from the loader with `.WithQuery(key, data)`; no `useEffect` fetching.
 - Internal links use `<Link>` and `route()`; forms use `<Form>` with `useAction`, and must work without JavaScript. A form whose changes would be lost by leaving holds navigations with `useNavigationGuard` and asks ([references/routing.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md)).
 - Give each page a title of its own (`metadata`, or `PageMetadata` from C#), and keep the "Skip to content" link the first thing in the root layout, `app/layout.tsx`, that takes the focus, also when the root layout is kept bare and the site's chrome is in a group layout such as `app/(site)/layout.tsx`: after a client navigation the router announces the page by its title and starts the focus over at the top ([references/routing.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md)).
-- Icons, `apple-icon.png` and `manifest.webmanifest` go at the root of `app/` and are served and linked for you; the viewport is `export const viewport`, never a `<meta>` of your own ([routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md#metadata)).
+- Icons, `apple-icon.png` and `manifest.webmanifest` go at the root of `app/` and are served and linked for you; put `opengraph-image.png` or `twitter-image.jpg` and optional `.alt.txt` in a route folder for share images. The viewport is `export const viewport`, never a `<meta>` of your own ([routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md#metadata)).
+- For a generated share card, put `opengraph-image.tsx` or `twitter-image.tsx` in an app route folder and return `ImageResponse` from `netjes/og`. Install `satori` and `@resvg/resvg-wasm`. Give the image its own C# loader with `MapMetadataImageLoader`. Use `CachePage` only for public image data and tag it with the record it reads.
+- Cached loaders, deferred tasks and other output-cached endpoints can add render-time cache tags with `Page.Props(...).WithCacheTags(...)` or `IPageCacheTags` ([caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md#output-cached-pages)).
+- To redirect old or moved addresses (301, 302, 308) or answer 410 Gone only when nothing serves them, register `MapNotFoundHandler`; it never intercepts a working page, a static file or an authorization denial ([routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/routing.md#redirects-for-missing-addresses)).
+- For images from an app's file store, register `AddNetjesImageSource` with a stable cache namespace and return only public files. Open the exact public revision using an immutable key or conditional read. Configure `Netjes:Images:Aspects` for the cuts the app needs. Private raster images use `IImageTransformer` after the app's own authorization, outside output caching. The transformer does not accept SVG inputs.
 - Pages that must open offline opt in with `.AvailableOffline()` and a worker built on `netjes/service-worker` ([offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md#offline-pages)); with pnpm, `netjes new` writes a pnpm Dockerfile and runs on the host ([deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/deployment.md#docker)).
 - Never edit `generated/netjes.ts`; regenerate it and commit it with the change.
 - Anything in `Netjes:PublicConfig` or shared props is sent to the browser. So is the route of each endpoint with an `endpointUrl` key, one mapped only in Development included, once any component calls `endpointUrl`: keep secrets out of routes, and authorize on the endpoint.
@@ -8985,6 +9340,7 @@ ASP.NET Core does the routing: every page file becomes an endpoint with an ordin
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` / `Page.Unauthorized()` and for empty 403/401 responses from authorization; without one, the error page renders. |
 | `global-error.tsx` | In `app/` only: rendered without any layout when even the error page fails. |
 | `favicon.ico`, `icon.svg` (`.png`, `.ico`, `.jpg`; `icon1.png` and on), `apple-icon.png` (and on), `manifest.webmanifest` | At the root of `app/` only: served at the site root and linked from every page (with a content hash, type and sizes, under the base path). Write no `<link>` tags or `metadata.icons` for them. The same name in `public/` stops the app; in a subfolder or a page package they are ignored with a route warning. |
+| `opengraph-image.*`, `twitter-image.*` | In any app route folder (inherited by deeper routes): static files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) with optional `.alt.txt`, or `.tsx` generators returning `ImageResponse` from `netjes/og` with an optional C# `MapMetadataImageLoader`. Explicit page or loader metadata wins. |
 
 Built-in pages stand in for missing boundary files.
 
@@ -9005,6 +9361,10 @@ A literal segment beats a dynamic one (`blog/new` over `blog/[slug]`), as in Nex
 ## One URL per page
 
 A page answers its file's spelling: a `GET` or `HEAD` for `/About` for `app/about/page.tsx` gets a 308 to `/about`, and a client navigation a redirect payload, so links and crawlers see one URL, and the output cache stores no other case that a browser sends (`RedirectLiteralCase`, on by default; `options.RedirectLiteralCase = false`, or `Netjes:RedirectLiteralCase=false`, answers every case). Other methods are answered as sent: a `POST` to `/About` is not redirected. Only literal segments change; route values (`/Blog/Hello` goes to `/blog/Hello`), the query and the base path stay as sent, so a loader that redirected to its own spelling of a literal can drop that check, while one that checks a slug's case keeps it. A trailing slash is answered as it is (`TrailingSlash.Ignore`); `options.TrailingSlash = TrailingSlash.Never` (`Netjes:TrailingSlash=Never`) sends `/about/` to `/about` and drops a catch-all's last slash. The `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve follow both. `WebApplicationFactory` tests run on TestServer, which passes on no request target, so they see no redirect: check it end to end with Playwright, or set `IHttpRequestFeature.RawTarget` in a startup filter, as the testing guide shows.
+
+## Redirects for missing addresses
+
+Register `app.MapNotFoundHandler(...)` to answer a missing `GET` or `HEAD` with a redirect (301, 302, 308) or an empty 410 Gone, or return `null` to pass. Handlers run in registration order only after routing found no endpoint or a page loader returned `Page.NotFound()` (never over a working page, static file, authorization denial or status-page re-execution). Netjes checks same-origin destinations through routing, spelling and locale redirects and skips a destination that could loop back or reach eight hops; answers stay out of caches by default ([Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#redirects-for-missing-addresses)).
 
 ## Loader parameters and route warnings
 
@@ -9037,6 +9397,8 @@ ASP.NET Core ranks the endpoints a URL matches by order (pages and `MapGet` endp
 - Below a layout that sets a title, use `metadata`, not a `<title>` element (that makes a second title).
 - `export const viewport: Viewport = { themeColor: '#123', viewportFit: 'cover' }` in a layout or page sets the one `<meta name="viewport">` every document has (default `width=device-width, initial-scale=1`), the `theme-color` tags (one per `{ color, media }`) and `color-scheme`. Never render a viewport `<meta>` yourself: that makes a second one.
 - An installable app is `manifest.webmanifest`, an icon and an `apple-icon.png` in `app/`, `viewport` and `metadata.appleWebApp`, and its start page opted in to offline pages with a worker ([installable app](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md#an-installable-app)).
+- [Social image files](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md#social-image-files) go in the app's route folders as `opengraph-image.png` or `twitter-image.jpg` with optional `.alt.txt`. A deeper folder can replace either kind. Explicit page or loader metadata wins. Keep these files public even if the page requires sign-in.
+- [Generated social images](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md#generated-social-images) live beside a route as `opengraph-image.tsx` or `twitter-image.tsx`, returning `ImageResponse` from `netjes/og`. Install the optional `satori` and `@resvg/resvg-wasm` peers, supply data with `MapMetadataImageLoader` (which can return 404 before cache lookup), and inherit the page's authorization; use `CachePage` with cache tags only for public cards.
 - Write metadata URLs relative (`alternates.canonical: '/blog'`, `openGraph.images: '/og.png'`): they resolve against `Netjes:SiteUrl` in configuration (or `metadataBase`), under the base path. `app.MapSitemap()` and `app.MapRobotsTxt()` without a URL use it too.
 - Code the first paint needs, such as a theme set on `<html>`, goes in `<Script id="theme" strategy="beforeInteractive">{code}</Script>` first in the root layout (a script takes no focus, so the skip link after it stays first): the server writes inline code where it stands and the parser runs it there. An external `beforeInteractive` script runs once the shell is parsed, in order, before the page's code; hydration waits for it, and inline code runs before it. That holds in a server-rendered document: a component that mounts in the browser, after a client navigation or when no sidecar was ready, adds its script after mounting, as `afterInteractive` does. Keep them outside Suspense boundaries. Under a hash-based policy, list the hash of the code as the document carries it, which `inlineScriptHashes` from `netjes/testing` gives, and an external script's origin in `script-src`.
 
@@ -9196,6 +9558,7 @@ app.MapPageLoader("/blog/[slug]", (string slug, PostStore posts) => ...)
 
 - A stored page is served to every visitor, shared props included. Cache only pages that are the same for everyone: their loaders and shared props must not depend on cookies or other per-visitor state (Netjes warns once per page when a cached render reads `Request.Cookies`). Signed-in users and requests with an `Authorization` header bypass the cache.
 - Evict from an action with `ServerAction.Ok().Revalidate("posts")` or `.RevalidatePath("/blog/hello")`, and from anywhere else (a webhook, a background job) with `IPageCache.RevalidateTagAsync(tag)` / `RevalidatePathAsync(path)`.
+- Loaders can tag a cached response with the records it actually read using `Page.Props(...).WithCacheTags(...)` or by injecting scoped `IPageCacheTags` (also usable from layout loaders, `Page.Defer(sp => ...)` scopes, cacheable redirects and other output-cached endpoints). Tags are case-sensitive, non-blank, at most 256 characters, cannot start with `netjes-`, and are capped at 64 distinct tags per entry (policy tags stay first). Evict after the data change commits: if a final tag is evicted before the store write starts, the stale render is neither stored nor shared with waiting requests ([Tags from loaders](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md#tags-from-loaders)).
 - Each query string as sent is an entry of its own, so `?utm_source=...` and a made-up `?&&` each store another copy of the page, and `SetVaryByQuery` cannot narrow that. `.CacheQueryKeys("page")` names the keys a page reads, and `.CacheQueryKeys()` says it reads none: a request with another key, an empty segment (`?page=2&`) or a segment without a name renders each time and is never stored; the page rendered for it goes out `no-store, private` unless the page sets its own `Cache-Control`, and keeps its URL as sent. Do not leave out a key that a loader or `useSearchParams()` reads: those requests still work but are not cached, and nothing warns. Weigh it on a page with many visits through tagged links, which then renders for each of them. It does nothing on an endpoint that is neither a page nor under `CachePage`, so it can stay on a group that mixes pages and APIs.
 - Cached pages carry no antiforgery token: forms on them fetch one first, so they need JavaScript.
 - A Content-Security-Policy is off unless the app sets one. A document with a CSP nonce is never stored, so cached pages under a policy need a hash-based one (`ContentSecurityPolicy` without `{nonce}`), and under such a policy a page must not stream. Build it from `NetjesContentSecurityPolicy.ScriptHashes`, the hashes of Netjes's inline scripts, never from a pasted hash, which a Netjes upgrade can make stale: `$"script-src 'self' {NetjesContentSecurityPolicy.ScriptHashes}; object-src 'none'; base-uri 'self'"`. Keep `'self'` for the built app's module scripts, and leave out `'strict-dynamic'`, which needs a nonce. In the Development environment the module scripts come from the Vite dev server, so add its origin there, and only there, from a variable:
@@ -9416,7 +9779,7 @@ The image restores Netjes from NuGet and npm, so the app must reference the pack
 - HTTPS: outside Development the template calls `UseHsts()` and `UseHttpsRedirection()`. Behind a proxy that terminates TLS, call `UseForwardedHeaders()` first, trusting only that proxy's network (`KnownIPNetworks`), so the app sees https and the visitor's address.
 - Data Protection keys sign antiforgery tokens and draft-mode cookies: keep them across restarts (the production compose file mounts a volume) and share them between instances.
 - Several instances behind a load balancer also share the output-cache store and need the same `Netjes:SegmentKeySecret` (32 bytes or more).
-- `Netjes:SidecarProcesses`: Node processes rendering in production (default 1; about one per core for CPU-heavy pages).
+- `Netjes:SidecarProcesses`: Node processes rendering in production (default 1; about one per core for CPU-heavy pages). If the app uses generated social images (`opengraph-image.tsx` or `twitter-image.tsx`), install the optional peers `satori` and `@resvg/resvg-wasm` and output-cache public cards with `CachePage` and cache tags, since PNG rasterization uses sidecar CPU.
 - If no sidecar is ready (they crashed or stopped answering, and are restarting), documents are sent for the browser to render instead of failing (`ClientRenderFallback`, on by default), and `/healthz` reports Unhealthy. Register the check with `builder.Services.AddHealthChecks().AddNetjes()` and `app.MapHealthChecks("/healthz")`.
 - The app restarts its Node processes itself: one that exits, and in production one that answers no health ping within `RenderTimeout` (at least 5 s). A restart policy on the container's exit (`restart: always`) is all the host needs. A custom `Netjes:SidecarScript` must answer `GET /health`, with any status, without reading a request body.
 - Output caching: set `SizeLimit`, and see [caching-and-streaming.md](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md).
@@ -9442,6 +9805,26 @@ if (app.GetNetjesCommand() is null)
 ## More
 
 [Deployment](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/deployment.md) and [Security](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/security.md) in the guides, and every option in [Options](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/options.md).
+
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/error-handling.md -->
+
+# Error handling
+
+Netjes renders the nearest [error or not-found boundary](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#error-not-found-forbidden-and-unauthorized-pages) for a page. An app that keeps track of moved or retired pages can give a missing address a different answer first with [`MapNotFoundHandler`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#redirects-for-missing-addresses).
+
+## What counts as a missing address
+
+- A `GET` or `HEAD` can reach the Netjes fallback endpoint or fall through the ASP.NET Core pipeline without an endpoint. This includes a retired URL ending in a file extension. A file that still exists is served as usual.
+- A page loader can return `Page.NotFound()`. The handler then runs if the result is still not-found after endpoint filters, before Netjes chooses a not-found boundary. A filter that returns not-found instead of calling the loader or in place of its props or redirect does not run the handler.
+- An API's 404, a refusal from authorization (even when it looks like a 404), a layout loader stopping a page, a form post and an address under `/_netjes` do not run the handler. Neither do status-code, exception or form re-executions. A [page package's not-found conventions](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#pagepackagebuilder) still apply to its fallback before the handler runs.
+
+If every handler passes, the response is unchanged. For example, a missing page below a page package can still render the package's not-found boundary. Netjes checks each same-origin hop of its own locale and spelling redirects, including default-locale removal, without running destination endpoints. The check tries every supported locale and the default without a cookie or language header. A redirect counts as a pass if any checked chain could lead back to the same path and query or reach eight hops. A later handler can still answer. The check errs on the side of refusing: it doesn't run authorization at the destinations, so it can refuse a redirect whose only way back is through an endpoint that would deny the request. It also doesn't model endpoint matching that depends on a cookie, so a redirect that comes back only when the destination receives a cookie can still lead to the missing address. The comparison keeps case and escapes in route values, so `/posts/%2541` can redirect to `/posts/A`. The app still needs to guard against loops in its own redirect rules.
+
+## Redirect and Gone responses
+
+A document gets the redirect status the handler chose (301, 302 or 308). A client navigation gets a Netjes redirect payload so the router can follow it. A redirect to another origin, or to an address that does not route to a page, hands navigation over to the browser. `NotFoundResponse.Gone()` sends an empty 410 without rendering a boundary or running ASP.NET Core status-code pages.
+
+By default a handler's answer sends `Cache-Control: no-store, private`, even for a permanent redirect. Set `allowCaching: true` only when the answer is the same for every visitor who can receive it. This lets the app's cache rules decide whether to store it. It does not configure caching or override Netjes's page-cache safeguards. The default ASP.NET Core output cache does not store a document redirect or 410. A client redirect payload has status 200 and can be stored when the page is already output-cached.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/README.md -->
 
@@ -9529,6 +9912,10 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0078 – Netjes new follows the package manager](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0078-netjes-new-follows-the-package-manager.md): the scaffold follows npm or pnpm, and a pnpm workspace app's Docker image builds from the workspace root.
 - [0079 – Locale alternates, sitemaps and exports follow the prefix mode](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md). Localized pages carry alternate URLs, and the sitemap and export expand locale values using the configured prefix mode.
 - [0080 – Streamed responses tell proxies not to buffer them, and an event stream is never output-cached](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md): Netjes's streamed documents, NDJSON payloads and client-render shells with deferred values, and every `text/event-stream` response, send `X-Accel-Buffering: no` (an app's own value wins), an event stream also `no-transform`; a base output-cache policy, after the app's, turns output caching off before the endpoint runs for a request whose endpoint declares `text/event-stream` or whose `Accept` asks for it, so a page that only a base policy caches is rendered again for such a request, while a page's own `CachePage` policy still applies.
+- [0081 – Output-cache tags can be added during a render](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0081-output-cache-tags-can-be-added-during-a-render.md): scoped `IPageCacheTags` and `Page.Props(...).WithCacheTags(...)` collect tags from loaders, deferred tasks and other output-cached endpoints; a store adapter merges them after every response policy runs (up to 64 distinct tags, 256 characters each, `netjes-` reserved) and drops a render whose tag was evicted before the store write begins so waiting requests render anew.
+- [0082 – Not-found handlers run only after routing and page loaders](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md): `MapNotFoundHandler` runs on `GET` or `HEAD` after routing fallthrough or a page loader's `Page.NotFound()` (never over a working page, static file or authorization denial) to answer with a 301, 302 or 308 redirect, an empty 410 Gone, or pass; same-origin destinations are probed through routing, spelling and locale rules to refuse loops, and answers stay out of caches by default.
+- [0083 – Image sources are public and private endpoints transform their own files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md): a public source resolves a version before the optimizer looks up the variant, and an app can resize a private file in its own permission-checked endpoint.
+- [0084 – Social images live on the route](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0084-social-images-live-on-the-route.md): static and generated social images follow the route tree and merge before explicit page metadata. Generated images use the Node sidecar with an optional C# loader.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -9539,6 +9926,24 @@ A decision that a newcomer would not guess, or that was chosen over a real alter
 All notable changes to Netjes are recorded here: the `netjes` npm package and the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages, which are released together under one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a new version can change the API; its entry says what to do.
 
 ## [Unreleased]
+
+### Added
+
+- [Tags from loaders](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders): cached page and layout loaders can chain `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags` to tag a response with the records it read. Use the service directly for cacheable redirects, deferred loaders (`Page.Defer(sp => ...)`) and other output-cached endpoints, including those still cached in Development. Existing policy tags take priority over added tags (up to 64 distinct tags per entry, 256 characters each, `netjes-` reserved). Evict with `Revalidate` or `IPageCache.RevalidateTagAsync` after a change commits: if an eviction matches a final tag before the response's store write begins, the response is neither stored nor shared with waiting requests. Direct `IOutputCacheStore` writes keep their own tags. Existing apps need no changes ([ADR 0081](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0081-output-cache-tags-can-be-added-during-a-render.md)).
+- [Redirects for missing addresses](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#redirects-for-missing-addresses): apps can register `MapNotFoundHandler` to redirect a missing `GET` or `HEAD` with 301, 302 or 308 or send an empty 410 Gone. It runs at routing fallthrough or before a page loader's `Page.NotFound()` renders, without taking over a working page, a static file, an authorization denial or a status-page re-execution. Netjes checks the same-origin hops of its own spelling and locale redirects for every supported locale and the default without a cookie, and skips a destination if any checked chain could return to the original address or reach eight hops. Distinct slugs can still be redirect destinations. Handlers can pass (`null`) and their answers stay out of caches by default. Existing apps need no changes ([ADR 0082](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)).
+- [Public images from an app's file store](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#public-images-from-an-apps-file-store): the image optimizer can resize public files from an app's own store. Register `AddNetjesImageSource` with a URL prefix and stable cache namespace, return only public records and open their exact revisions (never the latest value of a mutable key). Set `Found.CachePartition` when one registration serves distinct stores; aliases of the same store share cached variants. Registered sources have separate I/O limits and deadlines, and use the supplied source scope rather than request-scoped services in the opener; cleanup retains its slot and scope without holding up the request or the output-cache lock, including after a timeout or disconnect. For [private raster thumbnails](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#private-images), call `IImageTransformer` from your own permission-checked endpoint outside the shared cache (it never accepts SVG inputs). Existing apps that do not register an image source need no changes ([ADR 0083](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)).
+- [Cutting to an aspect](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#cutting-to-an-aspect): `<Image aspect="16/9">` can cut around a source's crop and focal point. Set `Netjes:Images:Aspects` to the ratios you serve and install `Netjes.Images.SkiaSharp` for server cuts (slight rounding past the right or bottom edge is clamped so single-precision fractions still reach the edge); the component falls back to CSS when no server cut is available. Existing `<Image>` calls without `aspect` are unchanged ([ADR 0083](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)).
+- [Social image files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files): add `opengraph-image.png` or `twitter-image.jpg` and optional `.alt.txt` in a page folder or its ancestor to set a share image, including for mounted pages. Explicit page or loader metadata still wins. The server serves these as public static files at route URLs, and static export writes those URLs too. Existing matching files in route folders now add tags: fix unreadable folders, broken image links or oversized images and rebuild (in folders that only supply mounted pages, those errors are reported at production startup when the mount uses that folder). Remove or rename any conflicting file in `public/`, move or exclude any `.IncludeInExport()` endpoint at a live image URL (even if its page is not exported), and set `Netjes:SiteUrl` for absolute preview URLs ([ADR 0084](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0084-social-images-live-on-the-route.md)).
+- [Generated social images](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images): put `opengraph-image.tsx` or `twitter-image.tsx` beside a route and return `ImageResponse` from `netjes/og` to render a PNG at a concrete page address. Each generated image is its own endpoint and inherits the page's authorization, including `AllowAnonymous` and the fallback policy; if middleware guards a page by exact path, include the image's path under it as well. The image loader can return 404 before cache lookup, and only public images requested without cookies or authorization credentials are shared-cacheable. An exact app endpoint keeps its PNG URL when it overlaps an inherited catch-all image. Install the optional `satori` and `@resvg/resvg-wasm` peers when using a generator, supply data with `MapMetadataImageLoader`, opt into `CachePage` with cache tags for public cards, and use the generated link rather than hard-coding the filename. Apps without generated images need no changes ([ADR 0084](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0084-social-images-live-on-the-route.md)).
+
+### Changed
+
+- The template's Dockerfiles, the examples and the repository's `global.json` now pin the .NET 10.0.16 runtime and SDK 10.0.405, which address CVE-2026-136581 and CVE-2026-128145. An app made with `netjes new` keeps the image tags it was made with. In an existing app's Dockerfile, set the runtime image to `aspnet:10.0.16-*` and the SDK image to `sdk:10.0.405-*`, then rebuild and redeploy: updating the host's SDK or runtime doesn't change an image that's already built.
+
+### Fixed
+
+- Middleware that makes buffered reads through the output-cache adapter gets the bytes flushed on a cache hit even if the app's custom store only implements `IOutputCacheStore`. Custom stores need no changes.
+- Slow readers do not keep image optimizer slots busy while cached images, fresh images or error bodies are sent; outstanding source cleanup still keeps its slot until the source scope closes. Existing apps need no changes.
 
 ## [0.0.6] - 2026-11-30
 
@@ -9776,14 +10181,15 @@ The work in progress, what comes next, what is planned without a date, and what 
 ## Now
 
 - **The releases after 0.0.6.** More 0.0.x releases of the packages `netjes` on npm and `Netjes` and `Netjes.Images.SkiaSharp` on NuGet, released together under one version, with the documentation, `llms.txt` and the app template. They take up the items under Next, among them what 0.0.3 left open: a route warning for a loader that binds a query key its page's `CacheQueryKeys` leaves out, and exported files written to match `TrailingSlash`, with a `TrailingSlash.Always`. 0.0.4 brought [page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md), which the [help center example](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/examples/HelpCenter/README.md) shows. 0.0.5 brought a state per history entry (`useHistoryState`), a navigation guard that holds Back and Forward too (`useNavigationGuard`), failed navigations reported through `useNavigation().error`, `<html lang>` from loaders, a sign-in redirect that client navigations follow, a form shown again after a rate limit, and test helpers for page packages. What each release changed is in the [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md).
-- **What 0.0.6 brought.** [Redirects from paths without a locale](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect), the [default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix) and generated `hreflang` alternates that the sitemap and the export follow; [offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md) from `.AvailableOffline()` and a service worker; [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest) in `app/` (icons, a manifest) that the server serves and links, `export const viewport`, `SiteUrl` and `metadataBase` for absolute URLs, and with them [an installable app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#an-installable-app); pnpm workspaces and `netjes new` for pnpm; and streamed responses that tell proxies not to buffer them (`X-Accel-Buffering: no`, which an app's own value overrides; a proxy can still buffer, see [streamed responses through proxies](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies)).
+- **What 0.0.6 brought.** [Redirects from paths without a locale](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-locale-redirect), the [default locale without a prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#the-default-locale-without-a-prefix) and generated `hreflang` alternates that the sitemap and export follow; [offline pages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/offline.md) from `.AvailableOffline()` and a service worker; root [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest), `export const viewport`, `SiteUrl` and [an installable app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#an-installable-app); pnpm workspaces and `netjes new` for pnpm; and unbuffered [streamed responses](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies).
+- **What 0.0.7 brings.** [Redirects and 410 responses for missing addresses](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#redirects-for-missing-addresses) (`MapNotFoundHandler`), run only after routing and page loaders; [tags added by loaders at render time](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders) (`IPageCacheTags` and `WithCacheTags`) with eviction-overlap protection; [public image sources](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#public-images-from-an-apps-file-store) (`AddNetjesImageSource`), [aspect cuts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#cutting-to-an-aspect) around a source's crop and focal point, and [private raster resizing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#private-images) (`IImageTransformer`); [static](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) and [generated](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) social images beside routes (`opengraph-image`, `twitter-image`) with optional C# loaders and cache tags; and the .NET 10.0.16 runtime and SDK 10.0.405 update.
 
 ## Next
 
 - **Apps without Node in production.** An option to render every page in the browser, from the client-rendered document Netjes already serves while no Node process is ready, so an app runs on .NET alone. Loaders, actions, typed props and client navigation keep working. What goes is what server rendering gives: HTML for crawlers and link previews, the metadata in that HTML, forms that work before the JavaScript loads, and caching of documents (a client-rendered document goes out `no-store`; data payloads can still be cached). It revisits [ADR 0001](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0001-react-renders-in-node-sidecars.md), which chose server rendering, so it starts with a new decision record.
 - **Instant loading.** On a client navigation, show the target's `loading.tsx` at once inside the layouts it shares with the current page, then stream in the layout loaders' props and the page as they are ready, instead of waiting for the whole payload.
-- **Caching depth.** Stale-while-revalidate for cached pages, cache profiles, tags added by a loader at render time, revalidation by route pattern or layout, a route warning for a loader that binds a query key its page's `CacheQueryKeys` leaves out, and a cached shell that is filled for an anonymous visitor, for pages with a part that differs per visitor.
-- **Metadata and images.** The metadata file conventions that are still missing (`opengraph-image` and `twitter-image`), generated Open Graph images, richer sitemaps and `robots.txt`, and more of `<Image>`: `fill`, blur placeholders and static imports.
+- **Caching depth.** Stale-while-revalidate for cached pages, cache profiles, revalidation by route pattern or layout, a route warning for a loader that binds a query key its page's `CacheQueryKeys` leaves out, and a cached shell that is filled for an anonymous visitor, for pages with a part that differs per visitor.
+- **Metadata and images.** Richer sitemaps and `robots.txt`, and more of `<Image>`: `fill`, blur placeholders and static imports.
 - **Client navigation in static exports.** Write each page's payload next to its HTML, so exported sites navigate without full page loads, files written to match `TrailingSlash` (and a `TrailingSlash.Always`), and images resized at export time.
 - **Bundle size.** Smaller first-load JavaScript: generated schemas split per route and free of side effects, so bundlers can drop what a page does not use, and `dynamic()` chunks preloaded from the build manifest.
 - **Error handling.** An id for each server error, logged with the exception and shown to the user, a way to retry the failed segment from `error.tsx`, and a global error boundary in the browser.
