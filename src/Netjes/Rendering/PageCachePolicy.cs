@@ -68,6 +68,11 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 
         http.Items[AppliedKey] = true;
         context.CacheVaryByRules.VaryByValues["netjes-build"] = http.RequestServices.GetRequiredService<IAssetResolver>().Version;
+        if (http.RequestServices.GetRequiredService<GeneratedSocialImages>().BuildVersion is { } images)
+        {
+            context.CacheVaryByRules.VaryByValues["netjes-image-build"] = images;
+        }
+
         if (http.Features.Get<UnprefixedLocaleFeature>() is not null
             && http.RequestServices.GetService<LocalizationMarker>() is { Redirects: true })
         {
@@ -96,6 +101,12 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
     public async ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
     {
         var http = context.HttpContext;
+        if (!Applied(http) && http.GetEndpoint()?.Metadata.GetMetadata<GeneratedSocialImages.ImageRoute>() is not null)
+        {
+            // Output caching without the image's endpoint policy (for example ahead of routing) must not store it.
+            context.AllowCacheStorage = false;
+        }
+
         if (Applied(http))
         {
             await Paths(http).ServeResponseAsync(context, cancellation);

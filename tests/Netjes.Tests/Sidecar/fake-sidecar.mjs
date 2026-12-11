@@ -11,6 +11,8 @@ const waiting = new Map();
 const early = new Map();
 // Health pings answered so far, which the `pings` page reports.
 let pings = 0;
+let imageRendering = false;
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 /** Blocks this process's only thread: nothing is answered until it returns, or ever, without a time limit. */
 const block = (/** @type {number | undefined} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const server = http.createServer(async (req, res) => {
@@ -32,6 +34,30 @@ const server = http.createServer(async (req, res) => {
     if (waiting.has(renderId)) waiting.get(renderId)(text);
     else early.set(renderId, text);
     res.writeHead(204).end();
+    return;
+  }
+  if (req.url === '/image') {
+    // Matches server.mjs: one generated image at a time per process, 503 to a second.
+    if (imageRendering) {
+      res.writeHead(503, { 'retry-after': '1' }).end();
+      return;
+    }
+    imageRendering = true;
+    const { props } = JSON.parse(body);
+    const finish = () => {
+      imageRendering = false;
+      res.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.concat([pngSignature, Buffer.from(String(process.pid))]));
+    };
+    if (props?.release) {
+      if (props.started) writeFileSync(props.started, '');
+      const check = setInterval(() => {
+        if (!existsSync(props.release)) return;
+        clearInterval(check);
+        finish();
+      }, 10);
+      return;
+    }
+    finish();
     return;
   }
   const payload = JSON.parse(body);

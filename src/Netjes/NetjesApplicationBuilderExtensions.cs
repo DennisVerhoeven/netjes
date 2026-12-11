@@ -166,6 +166,7 @@ public static class NetjesApplicationBuilderExtensions
             app.Use(spellings.InvokeAsync);
         }
 
+        app.Use(GeneratedSocialImages.PrepareAsync);
         app.Use(ImageEndpoint.CompleteSourceWorkAsync);
         return app;
     }

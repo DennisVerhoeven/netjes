@@ -144,9 +144,10 @@ internal sealed class StaticExportService(
         // Requested under the base path, so app.UsePathBase sees it and every URL the app writes carries it, as served.
         var mount = BuildBasePath(problems);
         var social = services.GetRequiredService<MetadataFiles>().SocialImages;
+        var generated = services.GetRequiredService<GeneratedSocialImages>();
         var routesByPattern = services.GetRequiredService<IRouteTableProvider>().Current;
         var images = pages.SelectMany(page => routesByPattern.Find(page.Pattern) is { } route
-                ? social.ForExport(route, page)
+                ? social.ForExport(route, page).Concat(generated.ForExport(route, page))
                 : [])
             .Distinct().ToArray();
         List<OutputFile> files =
@@ -166,7 +167,7 @@ internal sealed class StaticExportService(
         foreach (var file in endpointFiles)
         {
             // Even a page left out of the export can have an image that answers this request before routing.
-            if (!imageUrls.Contains(file.Url) && social.IsServedAt(file.Url))
+            if (!imageUrls.Contains(file.Url) && (social.IsServedAt(file.Url) || generated.IsServedAt(file.Url)))
             {
                 problems.Add($"the endpoint {file.Route} cannot answer {file.Url} because the server serves a social image there. " +
                     "Give one of them another path or exclude the endpoint with .ExcludeFromExport().");

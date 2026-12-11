@@ -37,6 +37,7 @@ internal sealed class PageRenderer(
     RouteSources sources,
     OfflinePages offline,
     MetadataFiles metadataFiles,
+    GeneratedSocialImages generatedImages,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -619,6 +620,20 @@ internal sealed class PageRenderer(
         IReadOnlyList<string> modules = [.. segments.SelectMany(s => s.Modules()), .. page is null ? Array.Empty<string>() : [page]];
         var documentAssets = isData ? null : UnderBasePath(http, assets.Resolve(modules));
         var errorPage = routes.Current.Error;
+        var (fileMetadata, descriptionsComplete) = pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
+            ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
+                metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()), cachedOnly: clientRender)
+            : (null, true);
+        if (!descriptionsComplete)
+        {
+            if (http.Features.Get<IOutputCacheFeature>() is { } cache)
+            {
+                cache.Context.AllowCacheStorage = false;
+            }
+
+            NoStore.Force(http, "no-store");
+        }
+
         var payload = new PagePayload(
             Route: route,
             Page: page,
@@ -635,9 +650,7 @@ internal sealed class PageRenderer(
             Queries: QueriesFor([.. LayoutQueries(http, segments), .. queries ?? []], renderedAt),
             ActionState: actionState,
             Metadata: metadata,
-            FileMetadata: pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
-                ? metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent())
-                : null,
+            FileMetadata: fileMetadata,
             Lang: metadata?.Lang,
             // Only client navigations can be intercepted; a document always shows the real page.
             Intercepts: isData && pageKind is null && route is not null && routes.Current.InterceptsFor(route) is { Count: > 0 } intercepts
@@ -669,7 +682,7 @@ internal sealed class PageRenderer(
 
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         OfflinePages.MarkPageResponse(http);
-        if (Storable(http, pageKind, status, draftMode, clientRender))
+        if (descriptionsComplete && Storable(http, pageKind, status, draftMode, clientRender))
         {
             // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
             http.Response.Headers[NetjesHeaders.Offline] = "1";

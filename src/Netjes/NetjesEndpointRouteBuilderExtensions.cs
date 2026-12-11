@@ -39,6 +39,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             MapAntiforgeryTokenEndpoint(endpoints);
         }
 
+        endpoints.ServiceProvider.GetRequiredService<GeneratedImageEndpoints>().AttachTo(endpoints);
         BuiltInEndpoints.MapOnce(endpoints);
         return dataSource;
     }

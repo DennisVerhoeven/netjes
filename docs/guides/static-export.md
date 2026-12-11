@@ -23,7 +23,7 @@ As with Next.js, the loaders run once, at export time. The pages then hydrate in
 
 ## Social image files
 
-The export writes the [social images](metadata.md#social-image-files) that apply to its pages. For a dynamic page it uses the concrete URLs from `.StaticParams(...)`, so an image for `/blog/hello` goes under `out/blog/hello/` with the same filename the page links. Shared images are written once. The export includes the route folder files even when a page overrides one in its metadata. The request must return 200 with the expected image type, or the export fails.
+The export writes the [static](metadata.md#social-image-files) and [generated](metadata.md#generated-social-images) social images that apply to its pages. A generated image runs its own C# image loader, if mapped, and the Node sidecar. The image endpoint inherits the page's authorization and must be available to an anonymous request. For a dynamic page it uses the concrete URLs from `.StaticParams(...)`, so a generated image for `/blog/hello` goes under `out/blog/hello/` with the same filename the page links, even if it is inherited. Shared static images are written once. The export includes the route folder files even when a page overrides one in its metadata. The request must return 200 with the expected image type, or the export fails.
 
 The image's hash query is not part of its filename. The export does not copy the alt text file or the source path with route groups and parameter names. Under a base path, it requests the images there, but writes them from the root of the output, just as it writes the HTML.
 

@@ -89,9 +89,72 @@ For example, `app/opengraph-image.png` sets the site's default. `app/blog/opengr
 
 Netjes supplies the Open Graph image type and the dimensions it can read from the header. The tags appear on the server-rendered page and update after client navigation. Set [`Netjes:SiteUrl`](#the-metadata-base) so crawlers get absolute URLs. Images are served next to their route, such as `/blog/opengraph-image.jpg?…`, under the app's base path. A group does not add a URL segment. Grouped and dynamic folders add a short folder hash to the filename to distinguish their images. Dynamic segments use actual route values. An image in a locale folder keeps its locale segment even if that locale's pages omit the prefix.
 
-These are public static files, even when the page requires sign-in. A folder contributes images only if it holds a page or is an ancestor of one. Private folders and parallel route slots do not supply social image files. A mounted page inherits them from the app's route folders, not from inside the page package. Use an app's own image URL in its metadata when each route value needs a different image.
+These are public static files, even when the page requires sign-in. A folder contributes images only if it holds a page or is an ancestor of one. Private folders and parallel route slots do not supply social image files. A mounted page inherits them from the app's route folders, not from inside the page package. Use a generator or set an explicit image URL when each route value needs a different picture.
 
 Open Graph images are limited to 8 MiB and Twitter images to 5 MiB. A file in `public/`, including one under a linked directory, must not use a social image's build path or public URL. The client build checks app page folders and their ancestors. For folders that might only contribute to mounted pages, the build records folders it cannot list and image candidates it cannot resolve or read, including broken or looping links. It also records oversized images. It does not copy failed candidates. These failures stop production startup only if the mount uses the folder. The server also checks those folders for conflicts with the public files once the mount paths are known. [Static export](static-export.md#social-image-files) writes files at their concrete image URLs.
+
+### Generated social images
+
+To draw a different card for each post, put `opengraph-image.tsx` next to the page. Use `twitter-image.tsx` for a Twitter-only card, or let Twitter fall back to Open Graph. Both also accept `.jsx`. Install the optional peers in the app that builds the image.
+
+```bash
+npm install satori @resvg/resvg-wasm
+```
+
+```tsx
+// app/blog/[slug]/opengraph-image.tsx
+import type { MetadataImageProps } from 'netjes';
+import { ImageResponse } from 'netjes/og';
+
+export const alt = 'Blog post preview';
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+export default function SocialCard({ props }: MetadataImageProps<{ title: string }>) {
+  return new ImageResponse(
+    <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: '100%',
+      backgroundColor: '#182419', color: '#ffffff', padding: 64, fontSize: 64 }}>
+      {props.title}
+    </div>,
+    size,
+  );
+}
+```
+
+If the card needs data, give it its own C# loader before `app.MapPages()`. The route pattern names the app folder and the filename without its extension. The image loader never runs when someone requests just the page.
+
+```csharp
+app.MapMetadataImageLoader("/blog/[slug]/opengraph-image",
+    async (string slug, PostStore posts) =>
+        await posts.FindPublicAsync(slug) is { } post
+            ? Page.Props(new { post.Title }).WithCacheTags($"post:{slug}")
+            : Page.NotFound())
+    .CachePage(TimeSpan.FromMinutes(10));
+```
+
+The generator receives `{ params, props }`, where `params` holds the generator folder's route values and `props` is the C# image result serialized with the app's JSON settings. Without an image loader, `props` is empty. Image loaders bind route values and services, not query strings, headers, the HTTP request or custom `BindAsync` parameters. `Page.NotFound()` returns a plain 404.
+
+The URL is under the concrete page's path, even when the generator is inherited. An image in a grouped or dynamic folder, or inherited from an ancestor, has a short hash of the generator folder in its filename. Follow the URL from the metadata instead of constructing it. Use app page folders or their ancestors. Generators inside page packages, private folders, parallel slots and catch-all folders are not supported. An ancestor outside a catch-all can still supply an image for a concrete address that the catch-all page answers. If the app maps an exact endpoint at that PNG URL, the app's endpoint takes precedence over the inherited catch-all image. Keep either a static image or a generator of each kind per folder. Restart development after adding or removing a generator.
+
+The image merges into metadata just like a static file. Explicit page metadata still wins. Export `alt` for a short label and `size` to change the default 1200 × 630 dimensions. The PNG produced by `ImageResponse` must match that size. The limits are 4096 pixels per side, 4,194,304 pixels total, and 8 MiB for Open Graph or 5 MiB for Twitter.
+
+`ImageResponse` draws JSX through Satori's CSS subset and ships with Geist Regular. It supports plain function components, not React providers or hooks. To use a font from your app, import a TTF or OTF with Vite's `?inline` suffix and pass the decoded bytes. This keeps the font available in the server build without exposing a URL for it.
+
+```tsx
+import brandFont from './Brand-Regular.ttf?inline';
+
+// In the generator, alongside width and height:
+const bytes = Uint8Array.from(atob(brandFont.slice(brandFont.indexOf(',') + 1)), char => char.charCodeAt(0));
+const fonts = [{ name: 'Brand', data: bytes.buffer }];
+```
+
+Pass `fonts` to `new ImageResponse(card, { ...size, fonts })` and set `fontFamily: 'Brand'` on the card. Pictures must be inline raster data URLs. If a card needs a picture, read it from a trusted source in C# and pass its bytes as a data URL. `loadAdditionalAsset` lets an app provide embedded emoji and fallback fonts. There is no emoji CDN option.
+
+The image is its own endpoint. It inherits the page's authorization metadata, including `[Authorize]`, named policies and `AllowAnonymous`. The app's authentication and authorization middleware evaluate the real image request, and the fallback policy applies as it does to the page. Other middleware sees the image's own path. If your middleware guards a page by exact path, have it guard that page's image paths too. Put those guards before `UseOutputCache()` so they also run on cache hits. An image keeps its locale segment even when the default-locale page is unprefixed.
+
+Page and layout loaders do not run for an image. If a dynamic resource may not exist, check for it in the image loader. A `Page.NotFound()` from that loader gives a plain 404, even if a cached image exists. Without a mapped loader, there is no per-resource existence check.
+
+Do not mark an image endpoint `.ShortCircuit()`. Use `CachePage` only for cards whose data is public and independent of the visitor. An image inherits its page endpoint's cache conventions unless configured separately on the image loader. The image uses the shared output cache and can send `Cache-Control: public` only if no authorization policy applies and the request has no `Cookie` or `Authorization` header or authenticated user. The image loader runs before every server cache lookup, but the generator does not run on a hit. A browser, CDN or crawler with a cached copy can reuse it without running the app's checks. [Tag eviction](caching.md#tags-from-loaders) clears the server cache, not those external copies. See [deployment and sizing](deployment.md#generated-social-images).
 
 ### Special pages
 

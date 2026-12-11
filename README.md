@@ -182,4 +182,4 @@ Questions and ideas go to [GitHub Discussions](https://github.com/DennisVerhoeve
 
 ## Licence
 
-Netjes is released under the [MIT licence](LICENSE).
+Netjes is released under the [MIT licence](LICENSE). Apps that opt into [generated social images](docs/guides/metadata.md#generated-social-images) bundle the optional [Satori](https://github.com/vercel/satori) and [resvg-wasm](https://github.com/thx/resvg-js) peers under MPL-2.0. The bundled [Geist font](https://github.com/vercel/geist-font) is under the SIL Open Font License.

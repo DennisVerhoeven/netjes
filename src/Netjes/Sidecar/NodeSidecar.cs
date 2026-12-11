@@ -288,6 +288,55 @@ internal sealed partial class NodeSidecar(
             ?? throw Refused();
     }
 
+    internal async Task<MetadataImageInfo?> ImageInfoAsync(string file, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(context.Options.RenderTimeout);
+        var json = JsonSerializer.Serialize(new MetadataImageRequest(file), MetadataImageProtocol.Json);
+        using var response = await PostImageAsync("image-info", json, timeout.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
+        {
+            throw new SsrRenderException("The sidecar did not describe the generated image.", null);
+        }
+
+        var bytes = await MetadataImageProtocol.ReadAsync(response.Content, 16 * 1024, timeout.Token);
+        return JsonSerializer.Deserialize<MetadataImageInfo>(bytes, MetadataImageProtocol.Json);
+    }
+
+    internal async Task<MetadataImageResponse> RenderImageAsync(
+        MetadataImageRequest request, int limit, JsonSerializerOptions json, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(context.Options.RenderTimeout);
+        // The app controls the props contract, not the sidecar's envelope or the spelling of route parameters.
+        var wire = request with { Props = JsonSerializer.SerializeToElement(request.Props, json) };
+        using var response = await PostImageAsync("image", JsonSerializer.Serialize(wire, MetadataImageProtocol.Json), timeout.Token);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable)
+        {
+            return new((int)response.StatusCode, null);
+        }
+
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentType?.MediaType != MetadataImageProtocol.Png)
+        {
+            throw new SsrRenderException("The sidecar did not return a generated PNG image.", null);
+        }
+
+        var bytes = await MetadataImageProtocol.ReadAsync(response.Content, limit, timeout.Token);
+        return bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+            ? new MetadataImageResponse((int)response.StatusCode, bytes)
+            : throw new SsrRenderException("The generated image has an invalid PNG signature.", null);
+    }
+
+    private async Task<HttpResponseMessage> PostImageAsync(string path, string json, CancellationToken cancellationToken) =>
+        await TryPostAsync(null, path, json, null, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        ?? await TryPostAsync(null, path, json, null, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        ?? throw Refused();
+
     /// <summary>
     /// Posts JSON to <paramref name="ready"/>, or else to the process that is ready next, with the token and, for a
     /// streamed render, its options. Returns null when the process had exited or did not take the connection (see
