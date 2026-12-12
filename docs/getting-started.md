@@ -21,7 +21,7 @@ npx netjes new my-app
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.6 packages)
+Created MyApp in my-app (using the Netjes 0.0.7 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -549,7 +549,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 Add Netjes to an existing ASP.NET Core project in these steps:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.6`. The package adds build targets that:
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.7`. The package adds build targets that:
 
    - add `using Netjes` when `ImplicitUsings` is on;
    - keep `node_modules`, `dist` and Playwright's output folders out of the build;
@@ -573,10 +573,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package (`netjes@0.0.6` with `Netjes` 0.0.6), and the tools the template uses to build, run Vitest and type-check. The Playwright suite's package is installed with the suite, as [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package (`netjes@0.0.7` with `Netjes` 0.0.7), and the tools the template uses to build, run Vitest and type-check. The Playwright suite's package is installed with the suite, as [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
+   npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
    npm install -D vite typescript @types/node @types/react @types/react-dom tailwindcss @tailwindcss/vite \
      vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event
    ```

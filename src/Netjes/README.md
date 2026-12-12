@@ -8,11 +8,11 @@ The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.6 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.7 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.6
-npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.7
+npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp

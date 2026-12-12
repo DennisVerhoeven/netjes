@@ -315,13 +315,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.6 in /home/me/my-shop
+netjes 0.0.7 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.6, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.6, the version of the npm package
+✓ npm packages: netjes 0.0.7, vite 8.3.5, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.7, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages

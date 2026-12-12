@@ -4,6 +4,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-12
+
 ### Added
 
 - [Tags from loaders](docs/guides/caching.md#tags-from-loaders): a cached loader tags its response with the records it read.
@@ -286,7 +288,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.3...v0.0.4

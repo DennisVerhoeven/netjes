@@ -172,7 +172,7 @@ The three are released together under one version. An app uses the same version 
 
 ## Status
 
-Netjes is at 0.0.6. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.7. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
 
 Not supported:
 
@@ -220,7 +220,7 @@ npx netjes new my-app
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.6 packages)
+Created MyApp in my-app (using the Netjes 0.0.7 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -748,7 +748,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 Add Netjes to an existing ASP.NET Core project in these steps:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.6`. The package adds build targets that:
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.7`. The package adds build targets that:
 
    - add `using Netjes` when `ImplicitUsings` is on;
    - keep `node_modules`, `dist` and Playwright's output folders out of the build;
@@ -772,10 +772,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package (`netjes@0.0.6` with `Netjes` 0.0.6), and the tools the template uses to build, run Vitest and type-check. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package (`netjes@0.0.7` with `Netjes` 0.0.7), and the tools the template uses to build, run Vitest and type-check. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
+   npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
    npm install -D vite typescript @types/node @types/react @types/react-dom tailwindcss @tailwindcss/vite \
      vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event
    ```
@@ -3557,7 +3557,7 @@ At startup Netjes checks the two halves against each other and against Netjes. E
 '@acme/help-center' is mounted but not installed: npm install @acme/help-center@1.2.0
 '@acme/help-center' is mounted but not in the client build: add it to netjes({ packages }) in vite.config.ts and build again
 @acme/help-center is 1.2.0 on npm and Acme.HelpCenter is 1.1.0 on NuGet: install one version of both
-@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.6
+@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.7
 ```
 
 The Vite plugin runs the last check too, against the installed `netjes`, and stops the config on it. It stops the config as well for a listed package that is not installed or is no page package.
@@ -3755,7 +3755,7 @@ Develop a page package inside an app that mounts it, as the help center is devel
   "type": "module",
   "files": ["app", "src", "styles", "generated"],
   "exports": { ".": "./src/index.ts", "./generated": "./generated/netjes.ts" },
-  "peerDependencies": { "netjes": "^0.0.6", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
+  "peerDependencies": { "netjes": "^0.0.7", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Acme.HelpCenter" }
 }
 ```
@@ -3961,7 +3961,7 @@ All entries of one export need the same `appOnly`. An export that mixes them thr
 
 Release both halves together, at one version. The C# half takes it from the project's `<Version>` and the npm half from its `package.json`. An app that runs two versions stops at startup.
 
-Write the range of Netjes versions once, in `peerDependencies.netjes`. The .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.6` holds 0.0.6 alone. A package that works with later 0.0.x releases states a wider range, such as `>=0.0.6 <0.1.0`.
+Write the range of Netjes versions once, in `peerDependencies.netjes`. The .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.7` holds 0.0.7 alone. A package that works with later 0.0.x releases states a wider range, such as `>=0.0.6 <0.1.0`.
 
 ## What is not there
 
@@ -11483,13 +11483,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.6 in /home/me/my-shop
+netjes 0.0.7 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.6, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.6, the version of the npm package
+✓ npm packages: netjes 0.0.7, vite 8.3.5, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.7, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages
@@ -11681,8 +11681,8 @@ A page package brings pages, layouts and boundaries that an app mounts at a pref
 ```json
 {
   "name": "@netjes-examples/help-center",
-  "version": "0.0.6",
-  "peerDependencies": { "netjes": "^0.0.6" },
+  "version": "0.0.7",
+  "peerDependencies": { "netjes": "^0.0.7" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Netjes.Examples.HelpCenter" }
 }
 ```
@@ -11721,7 +11721,7 @@ The config fails with one line that names the package and the fix when:
 The config also fails when a package's `peerDependencies.netjes` does not include the installed `netjes`:
 
 ```text
-netjes: @netjes-examples/help-center 0.0.5 supports Netjes ^0.0.5; this app runs Netjes 0.0.6
+netjes: @netjes-examples/help-center 0.0.5 supports Netjes ^0.0.5; this app runs Netjes 0.0.7
 ```
 
 The plugin reads the range as npm does:
@@ -11883,7 +11883,7 @@ npm run dev          # http://localhost:5080
 ## Add it to a project
 
 ```bash
-npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
+npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
 npm install -D vite tailwindcss @tailwindcss/vite
 ```
 
@@ -11956,11 +11956,11 @@ The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.6 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.7 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.6
-npm install netjes@0.0.6 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.7
+npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp
@@ -12031,7 +12031,7 @@ Image processing for the [Netjes](https://www.nuget.org/packages/Netjes) `<Image
 ## Install
 
 ```bash
-dotnet add package Netjes.Images.SkiaSharp --version 0.0.6
+dotnet add package Netjes.Images.SkiaSharp --version 0.0.7
 ```
 
 ```csharp
@@ -12067,7 +12067,7 @@ Restrict `Netjes:Images:RemoteHosts` to hosts you trust and leave `AllowSvg` off
 
 ## Versions
 
-Use the same version as `Netjes` (0.0.6 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
+Use the same version as `Netjes` (0.0.7 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/SKILL.md -->
 
@@ -13306,6 +13306,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-12
+
 ### Added
 
 - [Tags from loaders](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders): a cached loader tags its response with the records it read.
@@ -13588,7 +13590,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.3...v0.0.4
@@ -13604,7 +13607,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
 
 ## Now
 
-- **The releases after 0.0.6.** More 0.0.x releases of `netjes` on npm, and of `Netjes` and `Netjes.Images.SkiaSharp` on NuGet. They share one version with the documentation, `llms.txt` and the app template. They take up the items under Next, including two that 0.0.3 left open:
+- **The releases after 0.0.7.** More 0.0.x releases of `netjes` on npm, and of `Netjes` and `Netjes.Images.SkiaSharp` on NuGet. They share one version with the documentation, `llms.txt` and the app template. They take up the items under Next, including two that 0.0.3 left open:
   - A route warning for a loader that binds a query key its page's `CacheQueryKeys` leaves out.
   - Exported files written to match `TrailingSlash`, with a `TrailingSlash.Always`.
 
@@ -13619,7 +13622,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - Root [metadata files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#icons-and-the-manifest), `export const viewport`, `SiteUrl` and [an installable app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#an-installable-app).
   - pnpm workspaces, and `netjes new` for pnpm.
   - Unbuffered [streamed responses](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#streamed-responses-through-proxies).
-- **What 0.0.7 brings.**
+- **What 0.0.7 brought.**
   - [Redirects and 410 responses for missing addresses](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#redirects-for-missing-addresses) (`MapNotFoundHandler`). They run only after routing and page loaders.
   - [Tags added by loaders at render time](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#tags-from-loaders) (`IPageCacheTags` and `WithCacheTags`), with eviction-overlap protection.
   - [Public image sources](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#public-images-from-an-apps-file-store) (`AddNetjesImageSource`), [aspect cuts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#cutting-to-an-aspect) around a source's crop and focal point, and [private raster resizing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/images.md#private-images) (`IImageTransformer`).

@@ -5,7 +5,7 @@ Image processing for the [Netjes](https://www.nuget.org/packages/Netjes) `<Image
 ## Install
 
 ```bash
-dotnet add package Netjes.Images.SkiaSharp --version 0.0.6
+dotnet add package Netjes.Images.SkiaSharp --version 0.0.7
 ```
 
 ```csharp
@@ -41,4 +41,4 @@ Restrict `Netjes:Images:RemoteHosts` to hosts you trust and leave `AllowSvg` off
 
 ## Versions
 
-Use the same version as `Netjes` (0.0.6 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
+Use the same version as `Netjes` (0.0.7 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.

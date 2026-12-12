@@ -81,8 +81,8 @@ A page package brings pages, layouts and boundaries that an app mounts at a pref
 ```json
 {
   "name": "@netjes-examples/help-center",
-  "version": "0.0.6",
-  "peerDependencies": { "netjes": "^0.0.6" },
+  "version": "0.0.7",
+  "peerDependencies": { "netjes": "^0.0.7" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Netjes.Examples.HelpCenter" }
 }
 ```
@@ -121,7 +121,7 @@ The config fails with one line that names the package and the fix when:
 The config also fails when a package's `peerDependencies.netjes` does not include the installed `netjes`:
 
 ```text
-netjes: @netjes-examples/help-center 0.0.5 supports Netjes ^0.0.5; this app runs Netjes 0.0.6
+netjes: @netjes-examples/help-center 0.0.5 supports Netjes ^0.0.5; this app runs Netjes 0.0.7
 ```
 
 The plugin reads the range as npm does:

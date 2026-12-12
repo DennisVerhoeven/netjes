@@ -4,7 +4,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
 
 ## Now
 
-- **The releases after 0.0.6.** More 0.0.x releases of `netjes` on npm, and of `Netjes` and `Netjes.Images.SkiaSharp` on NuGet. They share one version with the documentation, `llms.txt` and the app template. They take up the items under Next, including two that 0.0.3 left open:
+- **The releases after 0.0.7.** More 0.0.x releases of `netjes` on npm, and of `Netjes` and `Netjes.Images.SkiaSharp` on NuGet. They share one version with the documentation, `llms.txt` and the app template. They take up the items under Next, including two that 0.0.3 left open:
   - A route warning for a loader that binds a query key its page's `CacheQueryKeys` leaves out.
   - Exported files written to match `TrailingSlash`, with a `TrailingSlash.Always`.
 
@@ -19,7 +19,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - Root [metadata files](guides/metadata.md#icons-and-the-manifest), `export const viewport`, `SiteUrl` and [an installable app](guides/metadata.md#an-installable-app).
   - pnpm workspaces, and `netjes new` for pnpm.
   - Unbuffered [streamed responses](guides/deployment.md#streamed-responses-through-proxies).
-- **What 0.0.7 brings.**
+- **What 0.0.7 brought.**
   - [Redirects and 410 responses for missing addresses](guides/routing.md#redirects-for-missing-addresses) (`MapNotFoundHandler`). They run only after routing and page loaders.
   - [Tags added by loaders at render time](guides/caching.md#tags-from-loaders) (`IPageCacheTags` and `WithCacheTags`), with eviction-overlap protection.
   - [Public image sources](guides/images.md#public-images-from-an-apps-file-store) (`AddNetjesImageSource`), [aspect cuts](guides/images.md#cutting-to-an-aspect) around a source's crop and focal point, and [private raster resizing](guides/images.md#private-images) (`IImageTransformer`).

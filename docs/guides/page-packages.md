@@ -59,7 +59,7 @@ At startup Netjes checks the two halves against each other and against Netjes. E
 '@acme/help-center' is mounted but not installed: npm install @acme/help-center@1.2.0
 '@acme/help-center' is mounted but not in the client build: add it to netjes({ packages }) in vite.config.ts and build again
 @acme/help-center is 1.2.0 on npm and Acme.HelpCenter is 1.1.0 on NuGet: install one version of both
-@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.6
+@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.7
 ```
 
 The Vite plugin runs the last check too, against the installed `netjes`, and stops the config on it. It stops the config as well for a listed package that is not installed or is no page package.
@@ -257,7 +257,7 @@ Develop a page package inside an app that mounts it, as the help center is devel
   "type": "module",
   "files": ["app", "src", "styles", "generated"],
   "exports": { ".": "./src/index.ts", "./generated": "./generated/netjes.ts" },
-  "peerDependencies": { "netjes": "^0.0.6", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
+  "peerDependencies": { "netjes": "^0.0.7", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Acme.HelpCenter" }
 }
 ```
@@ -463,7 +463,7 @@ All entries of one export need the same `appOnly`. An export that mixes them thr
 
 Release both halves together, at one version. The C# half takes it from the project's `<Version>` and the npm half from its `package.json`. An app that runs two versions stops at startup.
 
-Write the range of Netjes versions once, in `peerDependencies.netjes`. The .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.6` holds 0.0.6 alone. A package that works with later 0.0.x releases states a wider range, such as `>=0.0.6 <0.1.0`.
+Write the range of Netjes versions once, in `peerDependencies.netjes`. The .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.7` holds 0.0.7 alone. A package that works with later 0.0.x releases states a wider range, such as `>=0.0.6 <0.1.0`.
 
 ## What is not there
 
