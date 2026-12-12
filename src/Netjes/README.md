@@ -1,6 +1,6 @@
 # Netjes
 
-The ASP.NET Core half of [Netjes](https://github.com/DennisVerhoeven/netjes), a React framework for apps and sites on ASP.NET Core. Pages live in `app/` with the Next.js App Router conventions. This package turns them into endpoints, runs their C# loaders and server actions, renders them through a supervised pool of Node processes, and handles caching, images and the generated TypeScript types. The npm package [`netjes`](https://www.npmjs.com/package/netjes), released at the same version, is the other half: the Vite plugin, the client router and the renderer.
+The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps and sites on ASP.NET Core. Pages live in `app/` and follow the Next.js App Router conventions. This package turns them into endpoints, runs their C# loaders and server actions, and renders them through a supervised pool of Node processes. It handles caching, images and the generated TypeScript types. The npm package [`netjes`](https://www.npmjs.com/package/netjes), released at the same version, is the other half: the Vite plugin, the client router and the renderer.
 
 ## Start an app
 
@@ -8,7 +8,7 @@ The ASP.NET Core half of [Netjes](https://github.com/DennisVerhoeven/netjes), a 
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, reference this package and install the npm half at the same version (0.0.6 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.6 here; the two are released together):
 
 ```bash
 dotnet add package Netjes --version 0.0.6
@@ -39,21 +39,28 @@ public sealed record Greeting(string Text);
 
 Beyond pages and actions, Netjes:
 
-- serves the icons and manifest in `app/` and social images in route folders ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md));
-- redirects paths without a locale to the visitor's locale with `MapLocaleRedirect()`, and generates `hreflang` alternates for localized pages with `AddNetjesLocalization`, where the default locale can go unprefixed ([Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#locales));
+- serves the icons and manifest in `app/`, and social images in route folders ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md));
+- redirects paths without a locale to the visitor's locale with `MapLocaleRedirect()`;
+- generates `hreflang` alternates for localized pages with `AddNetjesLocalization`, and can leave the default locale unprefixed ([Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md#locales));
 - stores pages offline for the app's service worker when they opt in with `.AvailableOffline()` ([Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md));
 - tells proxies not to buffer streamed responses.
 
-A page package is a NuGet package and an npm package of one version that bring pages, layouts, loaders and actions. Mount it with the extension it provides, which calls `MapPagePackage`, before `app.MapPages()`: `app.MapHelpCenter("/help")`. List the npm half in `netjes({ packages })` ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)). Its pages merge into the app's folders under the prefix. The app stops at startup when the two halves, or the package and Netjes, have versions that do not fit.
+A page package is a NuGet package and an npm package of one version. They bring pages, layouts, loaders and actions. Mount it before `app.MapPages()` with the extension it provides, which calls `MapPagePackage`:
+
+```csharp
+app.MapHelpCenter("/help");
+```
+
+List the npm half in `netjes({ packages })`. Its pages merge into the app's folders under the prefix. The app stops at startup when the two halves, or the package and Netjes, have mismatched versions. See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md).
 
 The package adds these build targets to the project:
 
-- `using Netjes` when implicit usings are on;
-- `node_modules`, `dist` and Playwright's output folders are kept out of the build;
-- `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file are kept out of the build output and the publish folder;
+- `using Netjes` when implicit usings are on.
+- `node_modules`, `dist` and Playwright's output folders stay out of the build.
+- `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file stay out of the build output and the publish folder.
 - `dotnet publish` runs `npm run build` and ships `dist/`.
 
-The app needs the .NET 10 SDK and, at build time and in production, Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer).
+The app needs the .NET 10 SDK. At build time and in production it needs Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`: 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer.
 
 ## Documentation
 
@@ -63,6 +70,6 @@ The app needs the .NET 10 SDK and, at build time and in production, Node.js `^22
 - [Options](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/options.md)
 - [Architecture](https://github.com/DennisVerhoeven/netjes/blob/main/docs/architecture.md)
 
-To let the image optimizer read specific public revisions from an app's file store, use `AddNetjesImageSource`. For private raster files, use `IImageTransformer` inside the app's own permission-checked endpoint. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
+To let the image optimizer read public revisions from an app's file store, use `AddNetjesImageSource`. For private raster files, use `IImageTransformer` inside the app's own permission-checked endpoint. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
 
 Report bugs in the [issue tracker](https://github.com/DennisVerhoeven/netjes/issues). Report security problems privately, as the [security policy](https://github.com/DennisVerhoeven/netjes/security/policy) describes. MIT licensed.
