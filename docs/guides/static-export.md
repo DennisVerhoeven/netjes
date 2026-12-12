@@ -35,7 +35,14 @@ The export writes the [static](metadata.md#social-image-files) and [generated](m
 - The alt text file and the source path, with route groups and parameter names, are not copied.
 - Under a base path, the export requests the images there but writes them from the root of the output, as it writes the HTML.
 
-The export follows live routing for generated image URLs. An exact endpoint that wins over an inherited catch-all image can export its response with `.IncludeInExport()`. If an included endpoint loses its URL to a generated image or to the static social image middleware, the export stops before it writes anything. This holds even when the page is excluded or its route value is absent from `.StaticParams(...)`. Give the endpoint another URL or leave it out of the export.
+The export follows live routing for generated image URLs. If an app endpoint wins a card URL for an exported page, the export fetches its PNG even without `.IncludeInExport()`. An included endpoint that already writes the URL supplies the file.
+
+The export stops before it replaces any output in two cases:
+
+- Routing is ambiguous at a planned PNG URL. Change an endpoint's path or order to resolve the tie.
+- An included endpoint loses its URL to a generated image or to the static social image middleware. Give the endpoint another path or exclude it from the export.
+
+Both cases hold even when the page is excluded or its route value is absent from `.StaticParams(...)`.
 
 ## Dynamic pages: StaticParams
 

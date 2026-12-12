@@ -8,7 +8,7 @@ namespace Netjes.Routing;
 /// <summary>Asks the app's routing middleware which endpoint would match, without executing the endpoint.</summary>
 internal sealed class RouteProbe(ShortCircuitRoutes shortCircuits, ReExecute reExecute)
 {
-    public sealed record Match(Endpoint? Endpoint, RouteValueDictionary Values);
+    public sealed record Match(Endpoint? Endpoint, RouteValueDictionary Values, bool Ambiguous = false);
 
     private sealed class Capture : IEndpointFeature
     {
@@ -60,8 +60,7 @@ internal sealed class RouteProbe(ShortCircuitRoutes shortCircuits, ReExecute reE
         }
         catch (Exception ex) when (IsRoutingsTie(ex))
         {
-            // The request would have no endpoint to redirect from.
-            return null;
+            return new Match(null, [], Ambiguous: true);
         }
         finally
         {

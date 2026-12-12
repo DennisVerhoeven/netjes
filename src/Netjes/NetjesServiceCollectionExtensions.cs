@@ -61,6 +61,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<GeneratedImageEndpoints>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.AspNetCore.Routing.MatcherPolicy, CatchAllImagePrecedence>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.AspNetCore.Routing.MatcherPolicy, GeneratedImageOwnership>());
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();

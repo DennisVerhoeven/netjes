@@ -275,7 +275,8 @@ internal sealed class GeneratedSocialImages(
 
         if (http.Request.QueryString.HasValue || image.PagePathFor(http.Request.Path, out var values) is not { } pagePath
             || !MetadataFiles.IsPlainRequest(http, pagePath.TrimEnd('/') + "/" + image.Name)
-            || !await PageOwnsRequestAsync(http, endpoint, pagePath))
+            || endpoint.Metadata.GetMetadata<GeneratedImageEndpoints.Owner>() is not { } owner
+            || !ReferenceEquals(owner.Page, await FindPageOwnerAsync(http, pagePath)))
         {
             http.Response.StatusCode = StatusCodes.Status404NotFound;
             NoStore.Force(http, "private, no-store");
@@ -419,15 +420,18 @@ internal sealed class GeneratedSocialImages(
 
     internal sealed record Inventory(string Version, string[] Files);
 
-    private async Task<bool> PageOwnsRequestAsync(HttpContext http, Endpoint image, string pagePath)
+    internal async Task<PageRouteMetadata?> FindPageOwnerAsync(HttpContext http, string pagePath)
     {
-        if (Routing is null || image.Metadata.GetMetadata<GeneratedImageEndpoints.Owner>() is not { } owner)
+        if (Routing is null)
         {
-            return false;
+            return null;
         }
 
-        var match = await Routing.MatchAsync(http, PathString.FromUriComponent(pagePath).Value!, matchShortCircuits: true);
-        return ReferenceEquals(owner.Page, match?.Endpoint?.Metadata.GetMetadata<PageRouteMetadata>());
+        var decoded = PathString.FromUriComponent(pagePath).Value!;
+        var match = http.RequestServices.GetService<LocalizationMarker>()?.Routing is { } locales
+            ? await locales.MatchPageAsync(http, decoded)
+            : await Routing.MatchAsync(http, decoded, matchShortCircuits: true);
+        return match?.Endpoint?.Metadata.GetMetadata<PageRouteMetadata>();
     }
 
     internal sealed record Generator(string File, string Pattern, string Kind, string Folder, string Suffix,

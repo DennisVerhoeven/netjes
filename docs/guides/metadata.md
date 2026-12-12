@@ -200,7 +200,9 @@ const fonts = [{ name: 'Brand', data: bytes.buffer }];
 
 Pass `fonts` to `new ImageResponse(card, { ...size, fonts })` and set `fontFamily: 'Brand'` on the card. Pictures must be inline raster data URLs: read the picture from a trusted source in C# and pass its bytes as a data URL. `loadAdditionalAsset` provides embedded emoji and fallback fonts. There is no emoji CDN option.
 
-The image is its own endpoint. Before it runs the loader or uses the output cache, Netjes checks that routing selects the owning page at the concrete page URL. If a more specific page owns that URL, the dynamic page's image returns 404.
+The image is its own endpoint. Before authorization, the cache lookup or the image loader, Netjes checks the concrete page URL with live routing, including the default-locale rewrite. If a more specific page owns that URL, the dynamic page's image returns 404.
+
+When several generated images match a PNG URL, the concrete page owner supplies the image if it has a matching generator. A generated endpoint that wins the PNG URL while its page does not own the page URL returns 404.
 
 - The image inherits its owning page's authorization metadata, including `[Authorize]`, named policies and `AllowAnonymous`.
 - The app's authentication and authorization middleware evaluate the real image request, and the fallback policy applies as it does to the page.

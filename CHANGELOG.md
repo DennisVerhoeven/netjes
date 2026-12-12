@@ -44,9 +44,11 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
   - For public cards, opt into `CachePage` with cache tags. Use the generated link, not a hard-coded filename.
   - Each generated image is its own endpoint and inherits the page's authorization, including `AllowAnonymous` and the fallback policy. If middleware guards a page by exact path, guard the image's path too.
   - The image loader can return 404 before cache lookup. Only public images requested without cookies or authorization credentials are shared-cacheable.
-  - The concrete page URL must resolve to the owning endpoint before the image loader or cache runs.
+  - Netjes checks the concrete page URL with live routing, including the default-locale rewrite, before the image loader or cache runs. The owning page's endpoint must be the one that routing selects.
+  - When several generated images match a PNG URL, the concrete page owner supplies the image. App endpoints keep their routing precedence.
   - For a page that needs its own card, put a generator on that page.
-  - An exact app endpoint that wins over an inherited catch-all image exports its response with `.IncludeInExport()`.
+  - An app endpoint that wins a card URL for an exported page must return a PNG, unless an included endpoint already writes that response.
+  - If export reports an ambiguous PNG URL, change an endpoint's path or order and export again. Export stops before it replaces the previous output. See [ADR 0085](docs/decisions/0085-social-image-ownership-follows-routing.md).
   - Apps without generated images need no changes. See [ADR 0084](docs/decisions/0084-social-images-live-on-the-route.md).
 
 ### Changed

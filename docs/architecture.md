@@ -678,7 +678,9 @@ See [ADR 0085](decisions/0085-social-image-ownership-follows-routing.md).
 
 Generated social images use a separate, server-only inventory of app generator modules. Each image is an endpoint at its own URL with the owning page endpoint's authorization metadata.
 
-- Before the image loader or output cache runs, a routing probe checks that the concrete page URL still selects the endpoint that supplied that metadata. Static export also probes the PNG URL to find which endpoint wins.
+- Before authorization, the cache lookup or the image loader, a routing probe checks that the concrete page URL still selects the endpoint that supplied that metadata. The probe applies the default-locale rewrite, as a page request does.
+- When several generated endpoints match one PNG URL, a matcher policy keeps the candidates of the concrete page owner. App endpoints keep their routing precedence.
+- Static export probes the PNG URL during preflight. A routing tie fails the preflight before any existing output is replaced. When no included endpoint is scheduled to write the card, the export fetches it.
 - The app's middleware evaluates the actual image request once.
 - For public output-cached images, the output cache policy runs the image loader before lookup. For uncached images, the endpoint runs it directly.
 - The optional image loader supplies its own props. When it returns not found, the image answers 404 without rendering or serving cached bytes. No page or layout loader runs for the image.

@@ -173,7 +173,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
         }
 
         var routed = WithLocale(_default, path);
-        if (!IsLeftOver(http.GetEndpoint()) || await routes.MatchAsync(http, routed) is not { Endpoint: { } endpoint } target || !IsLocalized(endpoint))
+        if (await MatchDefaultLocaleAsync(http, routed, http.GetEndpoint()) is not { Endpoint: { } endpoint } target)
         {
             return null;
         }
@@ -198,6 +198,21 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
 
         return null;
     }
+
+    /// <summary>Finds the endpoint that owns a concrete page path, including the default-locale rewrite.</summary>
+    internal async Task<RouteProbe.Match?> MatchPageAsync(HttpContext http, string path)
+    {
+        var match = await routes.MatchAsync(http, path, matchShortCircuits: true);
+        var first = FirstSegment(path);
+        return match is { Ambiguous: false } && !options.PrefixDefaultLocale && !IsReserved(first) && Locale(first) is null
+            ? await MatchDefaultLocaleAsync(http, WithLocale(_default, path), match.Endpoint) ?? match
+            : match;
+    }
+
+    private async ValueTask<RouteProbe.Match?> MatchDefaultLocaleAsync(HttpContext http, string routed, Endpoint? original) =>
+        IsLeftOver(original) && await routes.MatchAsync(http, routed) is { } target && IsLocalized(target.Endpoint)
+            ? target
+            : null;
 
     /// <summary>
     /// The location without the default culture's prefix, or null where that URL would not be routed back to
@@ -245,7 +260,7 @@ internal sealed class LocaleRouting(NetjesLocalizationOptions options, Localizat
     }
 
     private async Task<bool> ResolvesWithoutLocaleAsync(HttpContext http, string path, string pattern, bool allowRootRedirect) =>
-        await routes.MatchAsync(http, path) is { } target
+        await routes.MatchAsync(http, path) is { Ambiguous: false } target
         && (IsLeftOver(target.Endpoint) || (allowRootRedirect && target.Endpoint?.Metadata.GetMetadata<LocaleRedirectMetadata>() is not null))
         && await routes.MatchAsync(http, WithLocale(_default, path)) is { Endpoint: { } endpoint }
         && IsLocalizedPage(endpoint)

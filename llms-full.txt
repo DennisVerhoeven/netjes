@@ -5495,7 +5495,9 @@ const fonts = [{ name: 'Brand', data: bytes.buffer }];
 
 Pass `fonts` to `new ImageResponse(card, { ...size, fonts })` and set `fontFamily: 'Brand'` on the card. Pictures must be inline raster data URLs: read the picture from a trusted source in C# and pass its bytes as a data URL. `loadAdditionalAsset` provides embedded emoji and fallback fonts. There is no emoji CDN option.
 
-The image is its own endpoint. Before it runs the loader or uses the output cache, Netjes checks that routing selects the owning page at the concrete page URL. If a more specific page owns that URL, the dynamic page's image returns 404.
+The image is its own endpoint. Before authorization, the cache lookup or the image loader, Netjes checks the concrete page URL with live routing, including the default-locale rewrite. If a more specific page owns that URL, the dynamic page's image returns 404.
+
+When several generated images match a PNG URL, the concrete page owner supplies the image if it has a matching generator. A generated endpoint that wins the PNG URL while its page does not own the page URL returns 404.
 
 - The image inherits its owning page's authorization metadata, including `[Authorize]`, named policies and `AllowAnonymous`.
 - The app's authentication and authorization middleware evaluate the real image request, and the fallback policy applies as it does to the page.
@@ -5870,7 +5872,14 @@ The export writes the [static](https://raw.githubusercontent.com/DennisVerhoeven
 - The alt text file and the source path, with route groups and parameter names, are not copied.
 - Under a base path, the export requests the images there but writes them from the root of the output, as it writes the HTML.
 
-The export follows live routing for generated image URLs. An exact endpoint that wins over an inherited catch-all image can export its response with `.IncludeInExport()`. If an included endpoint loses its URL to a generated image or to the static social image middleware, the export stops before it writes anything. This holds even when the page is excluded or its route value is absent from `.StaticParams(...)`. Give the endpoint another URL or leave it out of the export.
+The export follows live routing for generated image URLs. If an app endpoint wins a card URL for an exported page, the export fetches its PNG even without `.IncludeInExport()`. An included endpoint that already writes the URL supplies the file.
+
+The export stops before it replaces any output in two cases:
+
+- Routing is ambiguous at a planned PNG URL. Change an endpoint's path or order to resolve the tie.
+- An included endpoint loses its URL to a generated image or to the static social image middleware. Give the endpoint another path or exclude it from the export.
+
+Both cases hold even when the page is excluded or its route value is absent from `.StaticParams(...)`.
 
 ## Dynamic pages: StaticParams
 
@@ -13337,9 +13346,11 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
   - For public cards, opt into `CachePage` with cache tags. Use the generated link, not a hard-coded filename.
   - Each generated image is its own endpoint and inherits the page's authorization, including `AllowAnonymous` and the fallback policy. If middleware guards a page by exact path, guard the image's path too.
   - The image loader can return 404 before cache lookup. Only public images requested without cookies or authorization credentials are shared-cacheable.
-  - The concrete page URL must resolve to the owning endpoint before the image loader or cache runs.
+  - Netjes checks the concrete page URL with live routing, including the default-locale rewrite, before the image loader or cache runs. The owning page's endpoint must be the one that routing selects.
+  - When several generated images match a PNG URL, the concrete page owner supplies the image. App endpoints keep their routing precedence.
   - For a page that needs its own card, put a generator on that page.
-  - An exact app endpoint that wins over an inherited catch-all image exports its response with `.IncludeInExport()`.
+  - An app endpoint that wins a card URL for an exported page must return a PNG, unless an included endpoint already writes that response.
+  - If export reports an ambiguous PNG URL, change an endpoint's path or order and export again. Export stops before it replaces the previous output. See [ADR 0085](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0085-social-image-ownership-follows-routing.md).
   - Apps without generated images need no changes. See [ADR 0084](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0084-social-images-live-on-the-route.md).
 
 ### Changed
