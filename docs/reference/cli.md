@@ -1,8 +1,8 @@
 # The netjes command
 
-`netjes` comes with the `netjes` npm package. It creates apps, runs them in development and production, builds them, and asks the app itself for its generated types and its route table ([ADR 0007](../decisions/0007-a-node-cli-that-asks-the-app.md)).
+`netjes` ships in the `netjes` npm package. It creates apps, runs them in development and production, and builds them. For the generated types and the route table it starts the app and asks it. See [ADR 0007](../decisions/0007-a-node-cli-that-asks-the-app.md).
 
-In an app, run it with `npx netjes <command>` or through the npm scripts the template sets up (`npm run dev`, `npm run generate`, `npm run routes`). It needs Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (the range the `netjes` package and the app template declare as `engines`) and the .NET 10 SDK or newer; `netjes info` checks both.
+Run it with `npx netjes <command>` or with the template's npm scripts: `npm run dev`, `npm run generate` and `npm run routes`. It needs Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`, the `engines` range of the `netjes` package and the app template. It also needs the .NET 10 SDK or newer. `netjes info` checks both.
 
 ```text
 netjes <command> [arguments] [options]
@@ -22,7 +22,7 @@ netjes --version
 | [`info`](#netjes-info) | Check the tools and the project setup |
 | [`agents [dir]`](#netjes-agents) | Add `AGENTS.md`, `CLAUDE.md` and the Netjes skill for coding agents to an existing app |
 
-`netjes`, `netjes help` and `netjes --help` list the commands and the options every command takes, and end with a link to this page at the release tag of the installed version (`https://github.com/DennisVerhoeven/netjes/blob/v<version>/docs/reference/cli.md`), which describes that version's commands and options. `netjes help <command>`, `netjes <command> --help` and `netjes <command> -h` print a command's usage, its options with their defaults, and examples.
+`netjes`, `netjes help` and `netjes --help` list the commands and the options every command takes. They end with a link to this page at the release tag of the installed version: `https://github.com/DennisVerhoeven/netjes/blob/v<version>/docs/reference/cli.md`. `netjes help <command>`, `netjes <command> --help` and `netjes <command> -h` print the command's usage, its options with their defaults, and examples.
 
 ## Options and arguments
 
@@ -30,13 +30,20 @@ Every command takes these:
 
 | Option | What it does | Default |
 |---|---|---|
-| `--cwd <dir>` | Run in another directory, usually the app's folder. It must exist. | the current directory |
+| `--cwd <dir>` | Run in another directory, such as the app's folder. It must exist. | the current directory |
 | `-h`, `--help` | Show help, for the command when one is given. | |
 | `-v`, `--version` | Print the version of netjes and exit. | |
 
-Options can come before or after the command and its arguments. `--name Shop` and `--name=Shop` are the same; a value that starts with `-` needs the `=` form (`--cwd=-site`). `--` ends the options: what follows is an argument even if it starts with `-`.
+Options can go before or after the command and its arguments. `--name Shop` and `--name=Shop` are the same. A value that starts with `-` needs the `=` form: `--cwd=-site`. `--` ends the options, so what follows is an argument even if it starts with `-`.
 
-Each command accepts only its own options and the ones above. An unknown command or option, an option without its value, a value for a flag, or one argument too many is a usage error: netjes prints one line on stderr, with a suggestion when one is close, starts nothing, and exits 1.
+Each command accepts its own options and the ones above. These are usage errors:
+
+- an unknown command or option
+- an option without its value
+- a value given to a flag
+- one argument too many
+
+On a usage error netjes prints one line on stderr, with a suggestion when one is close. It starts nothing and exits 1.
 
 ```console
 $ netjes nwe my-shop
@@ -51,7 +58,10 @@ netjes generate: unknown option '--chek'; did you mean '--check'?
 netjes new <dir> [--name <Name>] [--packages] [--package-manager npm|pnpm] [--compose] [--skip-install]
 ```
 
-Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](../guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](../guides/testing.md#the-suite-of-a-new-app)). Fetch Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
+Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. The app has pages, the C# side and two test suites:
+
+- a C# test project, `tests/<Name>.Tests`, see [the test project](../guides/testing.md#the-test-project);
+- a Playwright suite, `e2e/` with `playwright.config.ts`, see [the suite of a new app](../guides/testing.md#the-suite-of-a-new-app). Install Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
 
 | Argument or option | What it does | Default |
 |---|---|---|
@@ -68,27 +78,38 @@ npx netjes new my-shop --name Shop --skip-install
 pnpm dlx netjes new apps/my-shop
 ```
 
-`netjes new` selects pnpm when launched by pnpm or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. Use `--package-manager npm` or `--package-manager pnpm` to choose explicitly. With pnpm, the next steps are `pnpm dev` and `pnpm run build`.
+`netjes new` picks pnpm when pnpm launched it, or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. With pnpm, the next steps are `pnpm dev` and `pnpm run build`. See [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
 
-For a standalone pnpm app, run `docker build .` from the app folder to build the production image. Pass `--compose` when creating the app to also get the three Compose files and a `dev` stage. Start the development stack with `docker compose up` or develop on the host with `pnpm dev`. See [pnpm images](../guides/deployment.md#pnpm-images).
+A standalone pnpm app builds its production image with `docker build .` in the app folder. Pass `--compose` to also get the three Compose files and a `dev` stage. `docker compose up` then starts the development stack. Otherwise develop on the host with `pnpm dev`. See [pnpm images](../guides/deployment.md#pnpm-images).
 
-In a pnpm workspace the CLI rejects `--compose` and warns if the new folder is outside the `packages` globs. Add the folder to those globs and run `pnpm install` to include it in the workspace lockfile. The scaffold writes `Dockerfile` and `Dockerfile.dockerignore` in the app and appends any root `.dockerignore` rules to the generated ignore file. From the workspace root, build with `docker build -f apps/my-shop/Dockerfile .`, using the app's actual path.
+In a pnpm workspace, the CLI rejects `--compose` and warns when the new folder is outside the `packages` globs. Add the folder to those globs and run `pnpm install` to put it in the workspace lockfile. The scaffold writes `Dockerfile` and `Dockerfile.dockerignore` in the app. It appends the rules of a root `.dockerignore` to the generated ignore file. Build from the workspace root with the app's actual path:
 
-Names. The project gets three names: a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. From the folder name `my-shop` they are `MyShop`, `my-shop` and `My Shop`; a name that starts with a digit gets `App` in front (`1shop` gives `App1shop`), and accents are dropped (`Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`). `--name` is used as given for the .NET name, and must be letters and digits starting with a letter; the npm name and the title are made from it (`--name MyShop` gives `my-shop` and `My Shop`). netjes refuses, before it writes anything:
+```bash
+docker build -f apps/my-shop/Dockerfile .
+```
 
-- `--name` with anything other than letters and digits, or starting with a digit (`--name my-shop`; it suggests `--name MyShop`);
-- a folder name with no ASCII letters or digits, unless `--name` is given;
-- a C# keyword as `--name`, such as `class` or `event` (a keyword cannot name a namespace);
-- the name of a type the app's code or its test project uses by its simple name: `Program`, `SiteProps`, `Page`, `ServerAction`, `WebApplication`, `ValueTask`, `DateTimeOffset`, `TimeProvider`, `IEndpointRouteBuilder`, `FromFormAttribute`, `IWebHostBuilder`, `NetjesOptions`, `ISsrRenderer`, `Task`, `CancellationToken`, `NetjesHeaders`, `JsonNode`, `TestContext`, `Assert`, `FormUrlEncodedContent` and `HttpStatusCode`. A root namespace of that name hides the type, and the build fails (CS0101, CS0118 or CS0234). A folder named `page` or `task` is refused for the same reason, as it gives `Page` or `Task`;
-- an npm name that is one of the app's own dependencies, such as `react`, `vite` or `netjes` (npm refuses to install a package into one of the same name).
+A project has three names: a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. They come from the folder name. `my-shop` gives `MyShop`, `my-shop` and `My Shop`. Two more cases:
 
-How the app references Netjes. From the published package, the `.csproj` gets `<PackageReference Include="Netjes" Version="[x.y.z]" />` and `package.json` gets `"netjes": "x.y.z"`, both the exact version of the netjes that ran `new`: the C# and npm halves speak one protocol. Run from a Netjes checkout (contributors), it references that checkout instead (a `ProjectReference` and a `file:` dependency), unless `--packages` is given. Such an app imports the package's compiled modules from the checkout's `packages/netjes/dist/`, so build them first, with `npm ci && npm run build` at the checkout's root, and again after changing `packages/netjes`.
+- `1shop` gives `App1shop`: a .NET name that starts with a digit gets `App` in front.
+- `Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`: accents are dropped.
 
-Without `<dir>`, netjes asks for the folder when stdin and stdout are a terminal, and fails as a usage error otherwise, so scripts and CI never hang on a prompt. An empty answer or Ctrl+D at the prompt is a usage error too; Ctrl+C stops netjes with exit code 130, before it writes anything.
+`--name` is the .NET name as given, so it must be letters and digits starting with a letter. The npm name and the title are made from it: `--name MyShop` gives `my-shop` and `My Shop`.
+
+Before it writes anything, netjes refuses:
+
+- a `--name` with anything other than letters and digits, or starting with a digit. `--name my-shop` fails and suggests `--name MyShop`.
+- a folder name with no ASCII letters or digits, unless `--name` is given.
+- a C# keyword as `--name`, such as `class` or `event`, because a keyword cannot name a namespace.
+- the name of a type the app's code or its test project uses by its simple name: `Program`, `SiteProps`, `Page`, `ServerAction`, `WebApplication`, `ValueTask`, `DateTimeOffset`, `TimeProvider`, `IEndpointRouteBuilder`, `FromFormAttribute`, `IWebHostBuilder`, `NetjesOptions`, `ISsrRenderer`, `Task`, `CancellationToken`, `NetjesHeaders`, `JsonNode`, `TestContext`, `Assert`, `FormUrlEncodedContent` and `HttpStatusCode`. A root namespace of that name hides the type, and the build fails with CS0101, CS0118 or CS0234. A folder named `page` or `task` is refused for the same reason, because it gives `Page` or `Task`.
+- an npm name that is one of the app's own dependencies, such as `react`, `vite` or `netjes`. npm refuses to install a package into one of the same name.
+
+From the published package, the `.csproj` gets `<PackageReference Include="Netjes" Version="[x.y.z]" />` and `package.json` gets `"netjes": "x.y.z"`. Both are the exact version of the netjes that ran `new`: the C# and npm halves speak one protocol.
+
+Run from a Netjes checkout (contributors), it references the checkout instead, through a `ProjectReference` and a `file:` dependency. Such an app imports the package's compiled modules from the checkout's `packages/netjes/dist/`. Build them first with `npm ci && npm run build` at the checkout's root, and again after each change to `packages/netjes`.
+
+Without `<dir>`, netjes asks for the folder when stdin and stdout are a terminal. Otherwise it fails with a usage error, so scripts and CI never wait on a prompt. An empty answer or Ctrl+D at the prompt is a usage error too. Ctrl+C stops netjes with exit code 130 before it writes anything.
 
 When installation fails, netjes prints where the app is and returns the package manager's exit code. Fix the error and run `npm install` or `pnpm install` in the app.
-
-Why it follows the package manager: [ADR 0078](../decisions/0078-netjes-new-follows-the-package-manager.md).
 
 ## netjes dev
 
@@ -96,7 +117,7 @@ Why it follows the package manager: [ADR 0078](../decisions/0078-netjes-new-foll
 netjes dev [--no-watch]
 ```
 
-Runs `dotnet watch run` in Development. The app starts its Node sidecar, which runs the Vite dev server, so C# changes hot reload and pages update through Vite HMR. The app listens on `http://localhost:5080` unless `ASPNETCORE_URLS` is set; the Vite dev server uses port 5173 (`Netjes:ViteDevPort`).
+Runs `dotnet watch run` in Development. The app starts its Node sidecar, which runs the Vite dev server. C# changes hot reload, and pages update through Vite HMR. The app listens on `http://localhost:5080` unless `ASPNETCORE_URLS` is set. The Vite dev server uses port 5173 (`Netjes:ViteDevPort`).
 
 | Option | What it does | Default |
 |---|---|---|
@@ -107,17 +128,32 @@ netjes dev
 ASPNETCORE_URLS=http://localhost:3000 netjes dev
 ```
 
-There is no `--port` option (nor `-p`): the app's URL sets the port, so `netjes dev --port 3000` fails and says to set `ASPNETCORE_URLS=http://localhost:3000` when you run `netjes dev`. `netjes start` answers the same way. netjes runs the app without its launch profiles, so a profile's `applicationUrl` does not apply either.
+There is no `--port` or `-p` option. The app's URL sets the port. `netjes dev --port 3000` fails and tells you to run `netjes dev` with `ASPNETCORE_URLS=http://localhost:3000`. `netjes start` answers the same way. netjes runs the app without its launch profiles, so a profile's `applicationUrl` does not apply either.
 
-Before it starts anything, netjes checks that the folder has a `.csproj`, that `netjes` and `vite` are installed (`npm install`), that the app's port is free when the app gets one localhost URL, and that the Vite dev server's port is free. It reads Vite's port from the same settings as the app: `Netjes__ViteDevPort` from the environment, else `Netjes:ViteDevPort` from `appsettings.Development.json` (or the file of the environment `ASPNETCORE_ENVIRONMENT` names) or `appsettings.json`, else 5173. A port the app sets in code is not seen: netjes checks the one it read instead, and the app itself reports when the port it set is taken. Setting `Netjes__ViteDevPort` to the same port makes netjes check that one. Each of the checks fails with one line saying what to do, and exit code 1:
+Before it starts anything, netjes checks that:
+
+- the folder has a `.csproj`;
+- `netjes` and `vite` are installed (`npm install`);
+- the app's port is free, when the app gets one localhost URL;
+- the Vite dev server's port is free.
+
+A failed check prints one line saying what to do, and exits 1:
 
 ```text
 netjes dev: port 5173 is in use, and the Vite dev server needs it; stop what is using it, or move Vite to another port: Netjes__ViteDevPort=5174 netjes dev
 ```
 
-When the Vite dev server or the Node.js processes cannot start, such as for an error in `vite.config.ts` or a package it imports that is not installed, the app logs why in one log entry and exits with code 1, and `dotnet watch` waits for a file to change before it starts the app again (Ctrl+R starts it at once).
+netjes reads Vite's port from the same settings as the app, in this order:
 
-Stop it with Ctrl+C. `dotnet watch` does not stop on SIGTERM, so a tool that runs `netjes dev` for you (an IDE task, a process manager) should stop it with SIGINT.
+1. `Netjes__ViteDevPort` from the environment.
+2. `Netjes:ViteDevPort` from `appsettings.Development.json` (or the file for the environment `ASPNETCORE_ENVIRONMENT` names), then from `appsettings.json`.
+3. 5173.
+
+netjes does not see a port the app sets in code. It checks the port it read, and the app reports a taken port itself. Set `Netjes__ViteDevPort` to the same port to make netjes check it.
+
+When the Vite dev server or the Node.js processes cannot start, the app logs why in one log entry and exits with code 1. An error in `vite.config.ts`, or a package it imports that is not installed, does this. `dotnet watch` then waits for a file to change before it starts the app again. Ctrl+R starts it at once.
+
+Stop `netjes dev` with Ctrl+C. `dotnet watch` does not stop on SIGTERM, so a tool that runs `netjes dev` for you, such as an IDE task or a process manager, must stop it with SIGINT.
 
 ## netjes build
 
@@ -125,9 +161,9 @@ Stop it with Ctrl+C. `dotnet watch` does not stop on SIGTERM, so a tool that run
 netjes build
 ```
 
-Writes `generated/netjes.ts` (as `netjes generate` does), then runs `vite build` and `vite build --ssr`, which write `dist/client/` and `dist/server/`. It stops at the first step that fails, with that step's exit code. It runs the vite installed in the app's `node_modules`; when there is none it says to run `npm install`, and never downloads one.
+Writes `generated/netjes.ts` (as `netjes generate` does), then runs `vite build` and `vite build --ssr`. They write `dist/client/` and `dist/server/`. It stops at the first step that fails, with that step's exit code. It runs the vite installed in the app's `node_modules`. When there is none, it says to run `npm install` and never downloads one.
 
-`dotnet publish` runs `npm run build` itself (through `build/Netjes.targets`) and ships `dist/` with the app.
+`dotnet publish` runs `npm run build` itself, through `build/Netjes.targets`, and ships `dist/` with the app.
 
 ## netjes start
 
@@ -135,7 +171,7 @@ Writes `generated/netjes.ts` (as `netjes generate` does), then runs `vite build`
 netjes start [--dll <path>]
 ```
 
-Runs the app in Production: `dotnet run -c Release` in the project, or `dotnet <path>` for a published app. In Production the app in the project serves the build in `dist/`; when `dist/` has none, netjes says to run `netjes build` first and starts the app anyway (an app can keep its build elsewhere with `NetjesOptions.DistDirectory`), which then stops with one line saying there is no build, and exit code 1. A published app runs from the folder the `.dll` is in, as it does when you start it by hand there: it serves the published `dist/` and reads the published `appsettings*.json`, not the project's. A relative path is resolved against the folder `netjes` runs in, or `--cwd`. `netjes` stops with an error when the path is not a file.
+Runs the app in Production: `dotnet run -c Release` in the project, or `dotnet <path>` for a published app.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -146,6 +182,10 @@ netjes build && netjes start
 dotnet publish -c Release -o bin/publish && netjes start --dll bin/publish/MyShop.dll
 ```
 
+- In the project, the app serves the build in `dist/`. When `dist/` has none, netjes says to run `netjes build` first and starts the app anyway, because an app can keep its build elsewhere with `NetjesOptions.DistDirectory`. An app with no build stops with one line saying so, and exit code 1.
+- A published app runs from the folder the `.dll` is in, as when you start it by hand there. It serves the published `dist/` and reads the published `appsettings*.json`, not the project's.
+- A relative `--dll` path resolves against the folder `netjes` runs in, or `--cwd`. `netjes` stops with an error when the path is not a file.
+
 ASP.NET Core listens on `http://localhost:5000` unless `ASPNETCORE_URLS` says otherwise.
 
 ## netjes generate
@@ -154,16 +194,20 @@ ASP.NET Core listens on `http://localhost:5000` unless `ASPNETCORE_URLS` says ot
 netjes generate [--check] [-c <name>]
 ```
 
-Writes `generated/netjes.ts`: zod schemas for what the loaders and actions return, typed server action references, typed routes and typed endpoint URLs. The app also rewrites it when it starts with `Netjes:Mode` set to `Development`, in any environment, a test host's `Testing` included (see `TypesFile` in [the options](options.md#files-and-mode)); commit it. It also writes the generated file of each page package whose mount has `.WriteTypes(path)` ([C# API](csharp-api.md#pagepackagebuilder)), and `--check` checks each of those as well, naming every file that is out of date.
+Writes `generated/netjes.ts`: zod schemas for what the loaders and actions return, typed server action references, typed routes and typed endpoint URLs. Commit the file. The app rewrites it at startup when `Netjes:Mode` is `Development`, in any environment, including a test host's `Testing`. See `TypesFile` in [the options](options.md#files-and-mode).
+
+It also writes the generated file of each page package whose mount has `.WriteTypes(path)`, see [C# API](csharp-api.md#pagepackagebuilder). `--check` checks those files as well and names every file that is out of date.
 
 | Option | What it does | Default |
 |---|---|---|
 | `--check` | Write nothing, and exit 1 when `generated/netjes.ts`, or a page package's file that a mount writes, is out of date. For CI. | off |
-| `-c, --configuration <name>` | The build configuration to run the app in, such as `Release`: it is passed to `dotnet run -c`, so the command reuses an existing build of that configuration instead of making a Debug one. | `dotnet`'s own: Debug |
+| `-c, --configuration <name>` | The build configuration to run the app in, such as `Release`. It is passed to `dotnet run -c`, so the command reuses an existing build of that configuration instead of making a Debug one. | `dotnet`'s own: Debug |
 
-When `--check` finds the file out of date, the error shows where it differs: the first block of changed lines, as `- 12: old line` from the committed file and `+ 12: new line` from the generated one, with line numbers, up to 20 lines and then a count of the rest. When the file differs again further down, a last line says up to which line. A missing file is reported as missing.
+The `--check` error shows the first block of changed lines: `- 12: old line` from the committed file and `+ 12: new line` from the generated one. It shows up to 20 lines, then a count of the rest. When the file differs again further down, a last line says up to which line. A missing file is reported as missing.
 
-Like `routes`, it runs the app once in command mode: the app starts as usual, so every `Map...` call and option applies, but it binds only a throwaway loopback port, starts no Node sidecar and needs no build; it writes its result and exits. Startup code that needs a database can skip that work with `if (app.GetNetjesCommand() is null)`. A `Map...` call that throws, such as a loader whose parameters minimal APIs cannot bind, stops the app before it writes anything: the app prints the exception's message, then its stack trace, and the command exits with the app's exit code, which is not 0. It exits 2 when `NetjesOptions.TypesFile` is null, and then writes no page package's file either.
+Like `routes`, `generate` runs the app once in command mode. Every `Map...` call and option applies. The app binds only a throwaway loopback port, starts no Node sidecar, needs no build, writes its result and exits. Wrap startup code that needs a database in `if (app.GetNetjesCommand() is null)`.
+
+A `Map...` call that throws stops the app before it writes anything. An example is a loader whose parameters minimal APIs cannot bind. The app prints the exception's message, then its stack trace, and the command exits with the app's exit code, which is not 0. It exits 2 when `NetjesOptions.TypesFile` is null, and then writes no page package's file either.
 
 ## netjes routes
 
@@ -171,7 +215,13 @@ Like `routes`, it runs the app once in command mode: the app starts as usual, so
 netjes routes [--json] [-c <name>]
 ```
 
-Prints the pages as the app maps them (pattern, file, loader, page action, props type, output caching, authorization), the other endpoints (the built-in ones such as `/_netjes/image`, your own minimal API endpoints and the [server actions](../guides/actions-and-forms.md) at `/_netjes/actions/<name>`), and the [route warnings](../guides/routing.md#route-warnings). Warnings do not change the exit code. When the app mounts a [page package](csharp-api.md#page-packages), the table gets a Package column, after File, which names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`; a Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix and its overrides. Without a mount the table is as before.
+It prints:
+
+- the pages as the app maps them: pattern, file, loader, page action, props type, output caching and authorization;
+- the other endpoints: built-in ones such as `/_netjes/image`, your own minimal API endpoints and the [server actions](../guides/actions-and-forms.md) at `/_netjes/actions/<name>`;
+- the [route warnings](../guides/routing.md#route-warnings), which do not change the exit code.
+
+When the app mounts a [page package](csharp-api.md#page-packages), the table adds a Package column after File. It names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`. A Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix and its overrides. Without a mount, none of this appears.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -195,25 +245,32 @@ The report is the only thing on stdout; the build and app output go to stderr, s
 }
 ```
 
-`method` is the HTTP method an endpoint answers, or `"*"` for one that answers every method, as `MapHealthChecks` does.
+- `method` is the HTTP method an endpoint answers, or `"*"` for every method, as `MapHealthChecks` does.
+- A route's `package` is the npm name of the page package that owns the page, and `null` for the app's own. A page the app's file replaces with `.Override()` still belongs to the package, because it renders with the package's loader and page action. Its `file` is the app's and `overrides` is the package's file it replaces. `overrides` is `null` for every other page.
+- An endpoint's `package` is the package whose mount maps it, such as a server action or an endpoint that one `MapPost` maps. The app's own endpoints below the mount's URL, and Netjes's, have `null`. Page loaders and page actions are listed with their pages.
+- `packages` lists the mounted page packages in the order of their mounts, and is empty without one. Each entry has these fields:
 
-A route's `package` is the npm name of the page package whose page it is, and `null` for the app's own. A page the app's file replaces with `.Override()` is still the package's, since it renders with the package's loader and page action: its `file` is the app's, and `overrides` the package's file it replaces (`null` for every other page). An endpoint's `package` is the package whose mount it is mapped through: a server action, or a minimal API endpoint such as one `MapPost` maps. The package's loaders and page actions serve its pages, so they show in `routes`, not here. The app's own endpoints below the mount's URL, and Netjes's, have `null`.
-
-`packages` lists the mounted page packages in the order of their mounts, and is empty without one: `version` is the npm half's, `nuget` and `nugetVersion` the NuGet half's (`nuget` as the npm half's `netjes` field names it, or else the assembly's name), `prefix` the mount's prefix in folder syntax as `MapPagePackage` took it (`/(marketing)/help`), `pattern` its URL pattern without route groups (`/help`), and `overrides` the URL patterns where the app's file replaces one of the package's pages.
+| Field | What it holds |
+|---|---|
+| `version` | The npm half's version. |
+| `nuget`, `nugetVersion` | The NuGet half's name and version. `nuget` is the name the npm half's `netjes` field gives, else the assembly's name. |
+| `prefix` | The mount's prefix in folder syntax, as `MapPagePackage` took it: `/(marketing)/help`. |
+| `pattern` | The mount's URL pattern without route groups: `/help`. |
+| `overrides` | The URL patterns where the app's file replaces a package page. |
 
 A warning's `kind` names one of the [route warnings](../guides/routing.md#route-warnings):
 
 | `kind` | What it means |
 |---|---|
-| `query-binding` | A loader parameter reads the query string instead of a route value. A page package's loaders and layout loaders are not held to bind the parameters of the prefix it is mounted at (`tenant` under `/[tenant]/help`); the app's loaders under the mount are. |
-| `overlap` | Two pages match the same URLs. A literal page next to a parameter one (`/blog/new` next to `/blog/[slug]`) counts only when both come from the app, or from one package: the app's `app/help/[section]/page.tsx` next to a package's `settings/page.tsx` at `/help/settings` is warned, both ways round. An app page that replaces a package's page counts as the package's. |
+| `query-binding` | A loader parameter reads the query string instead of a route value. A page package's loaders and layout loaders are not held to bind the parameters of the prefix it is mounted at, such as `tenant` under `/[tenant]/help`. The app's loaders under the mount are. |
+| `overlap` | Two pages match the same URLs. A literal page next to a parameter page (`/blog/new`, `/blog/[slug]`) is no overlap when both come from the app or both from one package. Between the app and a package it is one: the app's `app/help/[section]/page.tsx` next to a package's `settings/page.tsx` at `/help/settings` is warned, whichever side has the parameter. An app page that replaces a package's page counts as the package's. |
 | `ambiguous-endpoint` | An endpoint ties with a page or a page action. |
 | `form-input` | A form input refuses a post without a checkbox. |
-| `package-shell` | A page package that draws its own shell (`PagePackage.DrawsItsOwnShell`) is mounted, and the app has a root layout of its own, which wraps every page, but no route group layout directly below it, such as `app/(site)/layout.tsx`. The fix is to keep the root layout to what every page needs and move the app's header and footer into such a group. |
-| `package-unmounted` | In production, the client build holds a page package, listed in `netjes({ packages })`, that the app does not mount, so its pages ship and no URL serves them. Development and the commands read `node_modules` and no build, so they do not report it. |
-| `package-nonce` | A page package whose pages stream (`PagePackage.RequiresNonce`) is mounted, and `NetjesOptions.ContentSecurityPolicy` is a policy without `{nonce}` that refuses inline scripts, as a hash-based policy does: its `script-src-elem`, else `script-src`, else `default-src` allows none, so it blocks what streams. No warning without a policy, or under one that allows inline scripts or restricts no scripts. |
+| `package-shell` | A page package that draws its own shell (`PagePackage.DrawsItsOwnShell`) is mounted, and the app's root layout, which wraps every page, has no route group layout directly below it, such as `app/(site)/layout.tsx`. Keep the root layout to what every page needs, and move the app's header and footer into such a group. |
+| `package-unmounted` | In production, the client build holds a page package, listed in `netjes({ packages })`, that the app does not mount. Its pages ship and no URL serves them. Development and the commands read `node_modules`, not a build, so they do not report it. |
+| `package-nonce` | A page package whose pages stream (`PagePackage.RequiresNonce`) is mounted, and `NetjesOptions.ContentSecurityPolicy` has no `{nonce}` and refuses inline scripts, as a hash-based policy does: its `script-src-elem`, else `script-src`, else `default-src` allows none. No warning without a policy, or under one that allows inline scripts or restricts no scripts. |
 
-`files` lists the page and layout files the warning is about: for `package-shell` the app's root layout. It is empty for a server action's form input, `package-unmounted` and `package-nonce`.
+`files` lists the page and layout files the warning is about. For `package-shell` it is the app's root layout. It is empty for a server action's form input, `package-unmounted` and `package-nonce`.
 
 ## netjes export
 
@@ -221,23 +278,31 @@ A warning's `kind` names one of the [route warnings](../guides/routing.md#route-
 netjes export [dir] [--no-build]
 ```
 
-Builds the app (as `netjes build` does), then runs it once in Production and writes every page as static HTML into `dir`, with `404.html`, the client assets, and a file for each endpoint marked `.IncludeInExport()`, such as `sitemap.xml` and `robots.txt` from `MapSitemap` and `MapRobotsTxt`. [Static export](../guides/static-export.md) has the rules: which pages and endpoints can be exported, `.StaticParams(...)` for dynamic pages, and where the output may go.
-
-The export logs a warning, in the category `Netjes.Export.QueryString`, for each page loader of a page it writes, each layout loader above one, and each endpoint marked `.IncludeInExport()` that reads the query string, which the export never sends. The file is still written and the exit code does not change. A loader or an endpoint that requires a query value still fails the export, and its warning says so ([loaders that read the query string](../guides/static-export.md#loaders-that-read-the-query-string)). It also logs a warning, in `Netjes.Export.StaticExportService`, when `MapSitemap` or `MapRobotsTxt` has a loopback `siteUrl` ([sitemap and robots.txt](../guides/static-export.md#sitemap-and-robotstxt)).
+Builds the app (as `netjes build` does), then runs it once in Production and writes every page as static HTML into `dir`. The folder also gets `404.html`, the client assets, and a file for each endpoint marked `.IncludeInExport()`, such as `sitemap.xml` and `robots.txt` from `MapSitemap` and `MapRobotsTxt`. [Static export](../guides/static-export.md) has the rules: which pages and endpoints can be exported, `.StaticParams(...)` for dynamic pages, and where the output may go.
 
 | Argument or option | What it does | Default |
 |---|---|---|
-| `[dir]` | The folder to write the site to, inside the app. A relative path is resolved against the folder `netjes` runs in, or `--cwd`. | `out` |
+| `[dir]` | The folder to write the site to, inside the app. A relative path resolves against the folder `netjes` runs in, or `--cwd`. | `out` |
 | `--no-build` | Export the build already in `dist/`. | off: build first |
 
-Before it builds, netjes checks that `dir` is inside the folder it runs in. A folder outside it, such as `..`, `../site` or a path elsewhere on the disk, or that folder itself, ends the command with one line on stderr and exit code 1, and nothing is built:
+The export logs two warnings:
+
+- Category `Netjes.Export.QueryString`: a page loader of a page it writes, a layout loader above one, or an endpoint marked `.IncludeInExport()` reads the query string, which the export never sends. The file is still written and the exit code does not change. A loader or an endpoint that requires a query value still fails the export, and its warning says so. See [loaders that read the query string](../guides/static-export.md#loaders-that-read-the-query-string).
+- Category `Netjes.Export.StaticExportService`: `MapSitemap` or `MapRobotsTxt` has a loopback `siteUrl`. See [sitemap and robots.txt](../guides/static-export.md#sitemap-and-robotstxt).
+
+Before it builds, netjes checks that `dir` is inside the folder it runs in. A folder outside it (`..`, `../site`, a path elsewhere on the disk) or that folder itself ends the command with one line on stderr and exit code 1. Nothing is built.
 
 ```console
 $ netjes export ../site
 netjes export: the output folder /home/me/site must be inside the app (/home/me/my-shop), such as 'out'; nothing was built
 ```
 
-On macOS and Windows that check ignores letter case, as .NET does. On macOS and Linux, netjes takes the folder it runs in by its real path, with any symlink resolved, since that is the folder the app finds itself in, and resolves a relative `dir` against it. After the build, the app checks the folder again, with the rest of the rules, against `Netjes:Root`. With `--no-build`, netjes still resolves a relative `dir` that way, but does not check the folder, and the app alone decides: an app whose `Netjes:Root` is above the project folder can export to a folder inside it, such as `../site`, and a folder the app refuses costs a compile and a start before the export stops.
+How the check works:
+
+- On macOS and Windows the check ignores letter case, as .NET does.
+- On macOS and Linux, netjes takes the folder it runs in by its real path, with any symlink resolved, because that is the folder the app finds itself in. It resolves a relative `dir` against that path.
+- After the build, the app checks the folder again against `Netjes:Root`, together with the rest of the rules.
+- With `--no-build`, netjes still resolves a relative `dir` that way but does not check the folder. The app alone decides. An app whose `Netjes:Root` is above the project folder can export to a folder inside it, such as `../site`. A folder the app refuses costs a compile and a start before the export stops.
 
 ## netjes info
 
@@ -245,7 +310,9 @@ On macOS and Windows that check ignores letter case, as .NET does. On macOS and 
 netjes info
 ```
 
-Checks the tools and the project, one line each: `✓` for what is in order, `!` for a warning, `✗` for a problem. Every `!` and `✗` line is followed by an indented line that says how to fix it. It exits 1 when there is a `✗`, and 0 otherwise. When the app depends on [page packages](csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config names them with their versions (`✓ page packages: @acme/help-center 1.2.0`), and a line follows for each problem with one; without them there is no such line.
+Checks the tools and the project, one line each. `✓` marks what is in order, `!` a warning and `✗` a problem. Every `!` and `✗` line is followed by an indented line that says how to fix it. The exit code is 1 when there is a `✗`, and 0 otherwise.
+
+When the app depends on [page packages](csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
 netjes 0.0.6 in /home/me/my-shop
@@ -264,15 +331,15 @@ netjes 0.0.6 in /home/me/my-shop
 
 | Check | Fails (`✗`) when | Warns (`!`) when |
 |---|---|---|
-| Node.js | outside `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0`: older than 22.22.2, or a 24 older than 24.15.0. A prerelease is placed by its version, as npm checks `engines`: `24.16.0-rc.1` passes, and `26.0.0-rc.1`, which comes before 26.0.0, does not | an odd release line (23, 25), which falls between the supported ones |
-| .NET SDK | `dotnet` is missing, `dotnet --version` fails (often a `global.json` that asks for an SDK that is not installed), or the SDK is older than the app's `TargetFramework` (and 10.0): any .NET 10 SDK builds an app that targets `net10.0` | |
-| npm packages | `netjes`, `vite`, `react` or `react-dom` is not installed, or a version is outside the installed netjes's peer range, read as npm reads ranges: `^0.0.4` holds 0.0.4 alone, and a prerelease is in a range only when the range names a prerelease of that version | the netjes running `info` is another version than the app's (run `npx netjes info`) |
-| Netjes reference | the `.csproj` references an exact Netjes version (`x.y.z` or `[x.y.z]`) other than the npm package's, or a checkout that is not there. A range, a floating version or an MSBuild property such as `$(NetjesVersion)` is shown, not compared. | the `.csproj` references no Netjes package (fine when `Directory.Packages.props` does) |
-| Vite config | there is no `vite.config.*`, or it does not use `netjes()` | |
-| `package.json` | it is missing, is not valid JSON, or has no `build` script | |
-| `app/` | it is missing; or `pages/` still has pages router files (named with their `app/` files) or API routes in `pages/api/` | it has no `page.tsx` |
-| Page packages | a page package the app depends on has no `peerDependencies.netjes`, or one that leaves out the installed netjes (`@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.5`), read strictly as npm reads ranges; or the `.csproj` references the NuGet package its `netjes` field names at another exact version than the npm package's. A range, a floating version or an MSBuild property is not compared, as for Netjes | it is not in `netjes({ packages })` in the Vite config, so no build holds its pages |
-| `generated/netjes.ts` | it is missing | a `.cs` file in the app is newer, the root `tests/` folder left out (a hint only: `netjes generate --check` is exact) |
+| Node.js | Outside `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0`: older than 22.22.2, or a 24 older than 24.15.0. A prerelease counts by its version, as npm checks `engines`: `24.16.0-rc.1` passes, `26.0.0-rc.1` fails. | An odd release line (23, 25), between the supported ones. |
+| .NET SDK | `dotnet` is missing. `dotnet --version` fails, often because `global.json` asks for an SDK that is not installed. The SDK is older than 10.0 or than the app's `TargetFramework`. Any .NET 10 SDK builds a `net10.0` app. | |
+| npm packages | `netjes`, `vite`, `react` or `react-dom` is not installed. An installed version is outside the peer range of the installed netjes. Ranges are read as npm reads them: `^0.0.4` holds 0.0.4 alone, and a prerelease matches only a range that names a prerelease of that version. | The netjes running `info` is not the app's version. Run `npx netjes info`. |
+| Netjes reference | The `.csproj` references an exact Netjes version (`x.y.z` or `[x.y.z]`) other than the npm package's, or a checkout that is not there. A range, a floating version or an MSBuild property such as `$(NetjesVersion)` is shown, not compared. | The `.csproj` references no Netjes package (fine when `Directory.Packages.props` does). |
+| Vite config | There is no `vite.config.*`, or it does not use `netjes()`. | |
+| `package.json` | It is missing, is not valid JSON, or has no `build` script. | |
+| `app/` | It is missing, or `pages/` still has pages router files (each named with its `app/` file) or API routes in `pages/api/`. | It has no page file, such as `page.tsx`. |
+| Page packages | It has no `peerDependencies.netjes`, or its range leaves out the installed netjes (`@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.5`). Ranges are read strictly. Or the `.csproj` references the NuGet package of its `netjes` field at an exact version other than the npm package's. A range, a floating version or an MSBuild property is not compared. | It is not in `netjes({ packages })` in the Vite config, so no build holds its pages. |
+| `generated/netjes.ts` | It is missing. | A `.cs` file in the app is newer; the root `tests/` folder is left out. A hint only: `netjes generate --check` is exact. |
 
 ## netjes agents
 
@@ -280,7 +347,7 @@ netjes 0.0.6 in /home/me/my-shop
 netjes agents [dir] [--name <Name>] [--force]
 ```
 
-Writes what `netjes new` gives coding agents into an existing app: `AGENTS.md` (how this app is built and tested, with links to the Netjes docs and `llms.txt`), a `CLAUDE.md` that imports it, and the Netjes skill in `.claude/skills/netjes/`. `AGENTS.md` lists the C# test command only when `tests/<Name>.Tests/<Name>.Tests.csproj` exists, with `<Name>` the name it gives the app, and `npm run test:e2e` only when `playwright.config.ts`, an `e2e/` folder and a `test:e2e` script exist. It looks when it writes `AGENTS.md`: after adding a suite, run `npx netjes agents --force`, and keep your own additions with `git diff`. It prints each file as `wrote` or `kept`: a file that exists is kept unless `--force` is given. When it keeps a `CLAUDE.md` that does not import `AGENTS.md`, it says to add the `@AGENTS.md` line. When the folder has no `.csproj` (or more than one) and `--name` is not given, it warns on stderr that the app is named after the folder, and still writes the files. After upgrading Netjes, `rm -r .claude/skills/netjes && npx netjes agents` refreshes the skill and keeps the rest. The [coding agents guide](../guides/coding-agents.md) has more.
+Writes the coding-agent files of `netjes new` into an existing app: `AGENTS.md`, a `CLAUDE.md` that imports it, and the Netjes skill in `.claude/skills/netjes/`.
 
 | Argument or option | What it does | Default |
 |---|---|---|
@@ -288,38 +355,61 @@ Writes what `netjes new` gives coding agents into an existing app: `AGENTS.md` (
 | `--name <Name>` | The app's name in `AGENTS.md`, and the `<Name>` of the test project it looks for. | the name of its `.csproj`, else the folder name |
 | `--force` | Replace the files that exist. | off: keep them |
 
+`AGENTS.md` says how the app is built and tested, with links to the Netjes docs and `llms.txt`. It lists two commands only when the app has what they need:
+
+- The C# test command, when `tests/<Name>.Tests/<Name>.Tests.csproj` exists. `<Name>` is the name `netjes agents` gives the app.
+- `npm run test:e2e`, when `playwright.config.ts`, an `e2e/` folder and a `test:e2e` script exist.
+
+It prints each file as `wrote` or `kept`. A file that exists is kept unless you pass `--force`:
+
+```console
+$ npx netjes agents
+In /home/me/my-shop:
+  kept  AGENTS.md
+  wrote CLAUDE.md
+  wrote .claude/skills/netjes/SKILL.md
+  ...
+```
+
+- It looks for the test suites when it writes `AGENTS.md`. After you add a suite, run `npx netjes agents --force`, and keep your own additions with `git diff`.
+- When it keeps a `CLAUDE.md` that does not import `AGENTS.md`, it says to add the `@AGENTS.md` line.
+- When `--name` is missing and the folder has no `.csproj`, or more than one, it warns on stderr that the app is named after the folder. It still writes the files.
+- After you upgrade Netjes, `rm -r .claude/skills/netjes && npx netjes agents` refreshes the skill and keeps the rest.
+
+The [coding agents guide](../guides/coding-agents.md) has more.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | A usage error; a check that failed before anything ran (no `.csproj`, packages not installed, the port is in use, a name or folder that `netjes new` refuses, an output folder outside the app, which `netjes export` refuses before it builds); or a failed check (`netjes info` found a `✗`, `netjes generate --check` found the types out of date). |
+| 1 | A usage error; a check that failed before anything ran (no `.csproj`, packages not installed, the port is in use, a name or folder `netjes new` refuses, an output folder outside the app that `netjes export` refuses before it builds); or a failed check: `netjes info` found a `✗`, or `netjes generate --check` found the types out of date. |
 | 127 | `dotnet` or `npm` is not installed, or not on `PATH`. netjes says what to install. |
 | 130 | Ctrl+C at the `netjes new` prompt. |
-| other | The exit code of the process netjes ran (`dotnet`, `npm` or `vite`), passed on unchanged; 128 + n when signal n ended it (130 for SIGINT, 143 for SIGTERM). |
+| other | The exit code of the process netjes ran (`dotnet`, `npm` or `vite`), passed on unchanged. When signal n ended it: 128 + n, such as 130 for SIGINT and 143 for SIGTERM. |
 
 ## Output
 
-- Results go to stdout: help, the version, the route table or its JSON, the `info` report, what `new` created. Errors and hints go to stderr.
-- A reader that stops early, as in `netjes routes | head`, is not an error: netjes drops the rest of its output and exits as it would have.
-- `dotnet`, `npm` and `vite` write to the terminal directly, with their own formatting. Under `routes`, the app's stdout goes to stderr, so that stdout holds only the report.
-- In command mode (`generate`, `routes`, `export`) the host's own lifetime messages ("Now listening on" a throwaway port, "Press Ctrl+C to shut down") are left out; the app's other logs are not.
-- Colour only where it helps: the marks of `netjes info` and the label of an error, when the stream is a terminal. See `NO_COLOR` and `FORCE_COLOR` below.
-- netjes asks a question in one case only: `netjes new` without a folder, in a terminal. Everything else takes its input from arguments, so it runs the same in scripts and CI.
+- Results go to stdout: help, the version, the route table or its JSON, the `info` report, and what `new` created. Errors and hints go to stderr.
+- A reader that stops early, as in `netjes routes | head`, is not an error. netjes drops the rest of its output and exits as usual.
+- `dotnet`, `npm` and `vite` write to the terminal with their own formatting. Under `routes`, the app's stdout goes to stderr, so stdout holds only the report.
+- In command mode (`generate`, `routes`, `export`), the host's lifetime messages are left out: "Now listening on" a throwaway port and "Press Ctrl+C to shut down". The app's other logs stay.
+- Colour is for terminals only: the marks of `netjes info` and the label of an error. See `NO_COLOR` and `FORCE_COLOR` below.
+- Only `netjes new` without a folder, in a terminal, asks a question. Everything else reads arguments, so it runs the same in scripts and CI.
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `NO_COLOR` | Any non-empty value turns colour off ([no-color.org](https://no-color.org)). It wins over `FORCE_COLOR`. |
-| `FORCE_COLOR` | Colour even when the output is not a terminal; `0` or `false` turns it off. |
+| `FORCE_COLOR` | Turns colour on even when the output is not a terminal. `0` or `false` turns it off. |
 | `TERM=dumb` | No colour. |
-| `ASPNETCORE_URLS` | Where the app listens. `netjes dev` sets `http://localhost:5080` unless it is set; `start` leaves it to ASP.NET Core; command mode uses `http://127.0.0.1:0`. |
-| `ASPNETCORE_ENVIRONMENT` | `dev`, `generate`, `routes` and the type step of `build` run in `Development`, `start` and `export` in `Production`, unless it is set. |
-| `Logging__LogLevel__Microsoft.Hosting.Lifetime` | In command mode netjes sets it to `Warning`, unless it is set. |
-| `NETJES_COMMAND`, `NETJES_OUTPUT`, `NETJES_CHECK` | Set by netjes to put the app in command mode. netjes removes inherited ones (in any letter case) from every process it starts, so a leftover one cannot turn `netjes start` into an export. The app reads them only from its process environment. |
-| `NETJES_VITE_HOST`, `NETJES_VITE_ORIGIN` | Passed on to the app's sidecar: the Vite dev server's host (localhost unless set; `0.0.0.0` exposes it, see [the dev server](vite-plugin.md#the-dev-server)) and origin. `netjes dev` checks the Vite port on that host. |
-| `Netjes__*` | ASP.NET Core configuration for `NetjesOptions`, passed on, such as `Netjes__ViteDevPort=5174`. |
+| `ASPNETCORE_URLS` | Where the app listens. `netjes dev` sets `http://localhost:5080` unless it is set. `start` leaves it to ASP.NET Core. Command mode uses `http://127.0.0.1:0`. |
+| `ASPNETCORE_ENVIRONMENT` | A value you set wins. Otherwise `dev`, `generate`, `routes` and the type step of `build` run in `Development`, and `start` and `export` in `Production`. |
+| `Logging__LogLevel__Microsoft.Hosting.Lifetime` | Command mode sets it to `Warning`, unless it is set. |
+| `NETJES_COMMAND`, `NETJES_OUTPUT`, `NETJES_CHECK` | Set by netjes to put the app in command mode. netjes removes inherited ones, in any letter case, from every process it starts, so a leftover one cannot turn `netjes start` into an export. The app reads them only from its process environment. |
+| `NETJES_VITE_HOST`, `NETJES_VITE_ORIGIN` | Passed on to the app's sidecar. `NETJES_VITE_HOST` is the Vite dev server's host: `localhost` unless set, and `0.0.0.0` exposes it ([the dev server](vite-plugin.md#the-dev-server)). `NETJES_VITE_ORIGIN` is its origin. `netjes dev` checks the Vite port on that host. |
+| `Netjes__*` | ASP.NET Core configuration for `NetjesOptions`, passed on: `Netjes__ViteDevPort=5174`. |
 
 ## In CI
 
@@ -334,6 +424,6 @@ dotnet publish -c Release -o bin/publish   # runs npm run build, and ships dist/
 
 [Testing](../guides/testing.md#in-ci) adds the Playwright suite to these steps.
 
-To build the client in a step of its own (`npx netjes build`), pass `-p:NetjesSkipClientBuild=true` to `dotnet publish`, as the template's `Dockerfile` does, so that it is not built twice.
+If a step of its own builds the client (`npx netjes build`), pass `-p:NetjesSkipClientBuild=true` to `dotnet publish`, as the template's `Dockerfile` does. Otherwise the client is built twice.
 
-`netjes info` makes a quick first step in a CI job, too: it fails, with a reason, on a missing or old SDK or Node.js and on packages that do not match.
+`netjes info` is a quick first CI step. It fails with a reason on a missing or old SDK or Node.js, and on packages that do not match.
