@@ -37,6 +37,8 @@ internal sealed class GeneratedSocialImages(
         QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
     });
 
+    internal RouteProbe? Routing { get; set; }
+
     internal string? BuildVersion => context.ScansPageFiles ? null : _inventory.Value?.Version;
     internal IReadOnlyList<Generator> Current => _perTable.GetValue(routes.Current, Discover);
 
@@ -256,9 +258,6 @@ internal sealed class GeneratedSocialImages(
         }
     }
 
-    internal bool IsServedAt(string url) => Current.SelectMany(RoutesFor).Any(route =>
-        route.PagePathFor(PathString.FromUriComponent(url)) is not null);
-
     internal sealed record PreparedRequest(Endpoint Endpoint, PathString PathBase, PathString Path, bool Private)
     {
         internal bool Loaded { get; set; }
@@ -266,7 +265,7 @@ internal sealed class GeneratedSocialImages(
     }
 
     // Check address spelling before the app's auth and cache middleware. Authorization itself is left to the app.
-    internal static async Task PrepareAsync(HttpContext http, RequestDelegate next)
+    internal async Task PrepareAsync(HttpContext http, RequestDelegate next)
     {
         if (http.GetEndpoint() is not { } endpoint || endpoint.Metadata.GetMetadata<ImageRoute>() is not { } image)
         {
@@ -275,7 +274,8 @@ internal sealed class GeneratedSocialImages(
         }
 
         if (http.Request.QueryString.HasValue || image.PagePathFor(http.Request.Path, out var values) is not { } pagePath
-            || !MetadataFiles.IsPlainRequest(http, pagePath.TrimEnd('/') + "/" + image.Name))
+            || !MetadataFiles.IsPlainRequest(http, pagePath.TrimEnd('/') + "/" + image.Name)
+            || !await PageOwnsRequestAsync(http, endpoint, pagePath))
         {
             http.Response.StatusCode = StatusCodes.Status404NotFound;
             NoStore.Force(http, "private, no-store");
@@ -419,6 +419,17 @@ internal sealed class GeneratedSocialImages(
 
     internal sealed record Inventory(string Version, string[] Files);
 
+    private async Task<bool> PageOwnsRequestAsync(HttpContext http, Endpoint image, string pagePath)
+    {
+        if (Routing is null || image.Metadata.GetMetadata<GeneratedImageEndpoints.Owner>() is not { } owner)
+        {
+            return false;
+        }
+
+        var match = await Routing.MatchAsync(http, PathString.FromUriComponent(pagePath).Value!, matchShortCircuits: true);
+        return ReferenceEquals(owner.Page, match?.Endpoint?.Metadata.GetMetadata<PageRouteMetadata>());
+    }
+
     internal sealed record Generator(string File, string Pattern, string Kind, string Folder, string Suffix,
         bool NeedsSuffix, string[] Parameters)
     {
@@ -440,8 +451,6 @@ internal sealed class GeneratedSocialImages(
         internal string Template => HasCatchAll
             ? Page.Template[..Page.Template.LastIndexOf('/')] + "/{**netjes-image-path:regex((^|/)" + Regex.Escape(Name) + "$)}"
             : Page.Template.TrimEnd('/') + "/" + Name;
-
-        internal string? PagePathFor(PathString path) => PagePathFor(path, out _);
 
         internal string? PagePathFor(PathString path, out Dictionary<string, object?>? values)
         {

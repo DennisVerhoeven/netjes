@@ -8,7 +8,7 @@ This guide is for app developers who want a few pages to open without a network:
 - **Your service worker stores and serves.** `offlinePages()` from `netjes/service-worker` takes the worker's events, stores what the server marked and shows the stored copy when the network fails.
 - **Your pages can keep and clear.** The page can ask the worker to store pages ahead of time, and delete every stored page itself after a sign-out.
 
-Opting a page in never changes its `Cache-Control`. Netjes's own pages go out `no-store, private`, so browsers and proxies keep nothing; a page the app gives its own policy (a `CachePage` page, say) keeps that policy, and what browsers and proxies keep of it follows the app's rules, scope header included ([What it leaves to you](#what-it-leaves-to-you)). The worker's cache is its own and ignores that header.
+Opting a page in never changes its `Cache-Control`. Netjes's own pages go out `no-store, private`, so browsers and proxies keep nothing; a page the app gives its own policy (a `CachePage` page, say) keeps that policy, and what browsers and proxies keep of it follows the app's rules, scope header included ([What it leaves to you](#what-it-leaves-to-you)). The worker's cache is its own and ignores that header. If a generated social image description is temporarily unavailable, an otherwise eligible page still gets the offline marker. The server output cache skips that response so a later request can pick up the description.
 
 ## Putting it in an app
 

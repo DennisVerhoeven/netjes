@@ -1,9 +1,35 @@
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Image, ImageConfigProvider } from '../src/image.tsx';
+import { Image, type ImageProps } from '../src/index.ts';
+import { ImageConfigProvider } from '../src/image.tsx';
 import { parseInitialPayload } from '../src/payload.ts';
 
+interface CaptionedImageProps extends ImageProps {
+  caption: string;
+}
+
+function CaptionedImage({ caption, ...image }: CaptionedImageProps) {
+  return <figure><Image {...image} /><figcaption>{caption}</figcaption></figure>;
+}
+
 describe('Image aspect', () => {
+  it('lets wrappers extend the public ImageProps interface', () => {
+    const require = createRequire(import.meta.url);
+    const result = spawnSync(process.execPath, [
+      join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc'), fileURLToPath(import.meta.url),
+      '--allowImportingTsExtensions', '--jsx', 'react-jsx', '--module', 'nodenext',
+      '--ignoreConfig', '--types', 'node', '--noEmit', '--skipLibCheck', '--strict',
+    ], { encoding: 'utf8' });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+
+    render(<CaptionedImage caption="A walk by the sea" src="/coast.png" width={320} height={180} alt="Coast" />);
+    expect(screen.getByRole('img', { name: 'Coast' }).getAttribute('height')).toBe('180');
+  });
+
   it('uses a CSS cut when the processor cannot cut', () => {
     const config = { path: '/_netjes/image', widths: [640], aspects: ['16:9'], cuts: false };
     const options = { aspect: '16/9', focus: { x: 0.75, y: 0.25 } };

@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -218,30 +219,51 @@ public class GeneratedSocialImageTests
             Assert.Contains("clientRender", await response.Content.ReadAsStringAsync(ct));
         }
 
-        [Fact]
-        public async Task Navigation_WithFailedImageDescription_IsNotCached()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task FailedImageDescription_KeepsOfflineEligibilityAndSkipsOutputCache(bool data)
         {
             var ct = TestContext.Current.CancellationToken;
+            var loads = 0;
             await using var app = new ImageApp(endpoints => endpoints
-                .MapPageLoader("/posts/[slug]", () => Page.Props())
+                .MapPageLoader("/posts/[slug]", () => Page.Props(new { Load = ++loads }))
+                .AvailableOffline()
                 .CachePage(TimeSpan.FromMinutes(5)), prepare: root =>
                 {
                     WriteBuild(root);
                     File.WriteAllText(Path.Combine(root, "fail-image-info"), "");
                 });
             using var client = app.CreateClient();
-            Assert.Null((await GetDataAsync())["fileMetadata"]);
+            using var incomplete = await GetPageAsync();
+            Assert.Equal("1", Assert.Single(incomplete.Headers.GetValues(NetjesHeaders.Offline)));
+            await CheckDescriptionAsync(incomplete, null);
 
             File.Delete(Path.Combine(app.Services.GetRequiredService<IHostEnvironment>().ContentRootPath, "fail-image-info"));
-            Assert.Equal("A share card", (string?)(await GetDataAsync())["fileMetadata"]?[0]?["openGraph"]?["alt"]);
+            using var complete = await GetPageAsync();
+            await CheckDescriptionAsync(complete, "A share card");
+            Assert.Equal(2, loads);
 
-            async Task<JsonNode> GetDataAsync()
+            async Task<HttpResponseMessage> GetPageAsync()
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, "/posts/welcome");
-                request.Headers.Add(NetjesHeaders.Data, "1");
-                using var response = await client.SendAsync(request, ct);
+                if (data)
+                {
+                    request.Headers.Add(NetjesHeaders.Data, "1");
+                }
+
+                var response = await client.SendAsync(request, ct);
                 response.EnsureSuccessStatusCode();
-                return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!;
+                return response;
+            }
+
+            async Task CheckDescriptionAsync(HttpResponseMessage response, string? expectedAlt)
+            {
+                if (data)
+                {
+                    var payload = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!;
+                    Assert.Equal(expectedAlt, (string?)payload["fileMetadata"]?[0]?["openGraph"]?["alt"]);
+                }
             }
         }
     }
@@ -268,6 +290,38 @@ public class GeneratedSocialImageTests
             Assert.Equal(HttpStatusCode.OK, image.StatusCode);
             Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
             Assert.DoesNotContain(app.Logs, entry => entry.Message.Contains("AmbiguousMatchException", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task DynamicImage_RequiresItsPageToWinRouting()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var loads = 0;
+            var name = GeneratedName("posts/[slug]", "opengraph-image");
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/[slug]", () => Page.Props()).AllowAnonymous().CachePage(TimeSpan.FromMinutes(5));
+                endpoints.MapPageLoader("/posts/private", () => Page.Props()).RequireAuthorization("denied-page");
+                endpoints.MapMetadataImageLoader("/posts/[slug]/opengraph-image", () => Page.Props(new { Title = $"Card {++loads}" }));
+            }, services =>
+            {
+                services.AddAuthorizationBuilder().AddPolicy("denied-page", policy => policy.RequireAssertion(_ => false));
+                services.AddSingleton<IAuthorizationMiddlewareResultHandler, PlainDenial>();
+            }, prepare: root => WriteBuild(root, ["posts/[slug]/page.tsx", "posts/private/page.tsx"],
+                ["posts/[slug]/opengraph-image.tsx"]));
+            using var client = app.CreateClient();
+            using var publicImage = await client.GetAsync(ImageUrl, ct);
+            Assert.Equal(HttpStatusCode.OK, publicImage.StatusCode);
+            using var protectedPage = await client.GetAsync("/posts/private", ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, protectedPage.StatusCode);
+
+            foreach (var address in new[] { "private", "PRIVATE", "pr%69vate" })
+            {
+                using var image = await client.GetAsync($"/posts/{address}/{name}", ct);
+                Assert.Equal(1, loads);
+                Assert.Equal(HttpStatusCode.NotFound, image.StatusCode);
+                Assert.True(image.Headers.CacheControl?.NoStore);
+            }
         }
 
         [Fact]
@@ -546,6 +600,86 @@ public class GeneratedSocialImageTests
         var path = Path.Combine(app.Root, "out", "posts", "welcome", GeneratedName("posts/[slug]", "opengraph-image"));
         Assert.True(File.Exists(path));
         Assert.Equal(ImageHeaderTests.Png(320, 180), await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Export_UsesTheEndpointThatWinsTheImageUrl(bool exportPage, bool appEndpointWins)
+    {
+        var url = "/welcome/details/a/b/" + GeneratedName("[slug]", "opengraph-image");
+        int? exitCode = null;
+        await using var app = new ImageApp(endpoints =>
+        {
+            var page = endpoints.MapPageLoader("/[slug]/details/[...rest]", () => Page.Props())
+                .StaticParams(_ => [new { slug = "welcome", rest = new[] { "a", "b" } }]);
+            if (!exportPage)
+            {
+                page.ExcludeFromExport();
+            }
+
+            endpoints.MapGet(url, () => "app endpoint").WithOrder(appEndpointWins ? 0 : 1).IncludeInExport();
+        }, services =>
+        {
+            services.Configure<NetjesOptions>(options => options.Command = new NetjesCommandOptions { Name = "export", Output = "out" });
+            services.AddSingleton(new CommandExit(code => exitCode = code));
+            services.AddSingleton(sp => new ExportClient(() => ((TestServer)sp.GetRequiredService<IServer>()).CreateClient()));
+        }, prepare: root => WriteBuild(root, ["[slug]/details/[...rest]/page.tsx"], ["[slug]/opengraph-image.tsx"]));
+
+        var root = app.Services.GetRequiredService<IHostEnvironment>().ContentRootPath;
+        Assert.Equal(appEndpointWins ? 0 : 1, exitCode);
+        var path = Path.Combine(root, "out", url.TrimStart('/'));
+        if (!appEndpointWins)
+        {
+            Assert.False(File.Exists(path));
+            return;
+        }
+
+        Assert.Equal("app endpoint", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaticSocialImageOnlyBuildChange_SeparatesSharedPageCacheEntries(bool changeAlt)
+    {
+        await using var cache = new ServiceCollection().AddOptions().AddOutputCache().BuildServiceProvider();
+        var store = cache.GetRequiredService<IOutputCacheStore>();
+        await using var before = Instance(320, "First caption");
+        await using var after = Instance(changeAlt ? 320 : 640, changeAlt ? "Second caption" : "First caption");
+        using var oldClient = before.CreateClient();
+        using var newClient = after.CreateClient();
+
+        var oldImage = await GetImageAsync(oldClient);
+        var newImage = await GetImageAsync(newClient);
+        Assert.Equal(changeAlt ? 320 : 640, (int?)newImage["width"]);
+        Assert.Equal(changeAlt ? "Second caption" : "First caption", (string?)newImage["alt"]);
+        Assert.Equal(changeAlt, (string?)oldImage["url"] == (string?)newImage["url"]);
+        Assert.True(JsonNode.DeepEquals(oldImage, await GetImageAsync(oldClient)));
+
+        ImageApp Instance(int width, string alt) => new(endpoints => endpoints
+            .MapPageLoader("/", () => Page.Props()).CachePage(TimeSpan.FromMinutes(5)),
+            services => services.AddSingleton(store), prepare: root =>
+            {
+                TestPagePackage.WriteBuild(root, ["app/page.tsx"], []);
+                var client = Path.Combine(root, "dist", "client");
+                File.WriteAllText(Path.Combine(client, ".vite", "metadata-files.json"),
+                    """{"files":["opengraph-image.png","opengraph-image.alt.txt"]}""");
+                File.WriteAllBytes(Path.Combine(client, "opengraph-image.png"), ImageHeaderTests.Png(width, 180));
+                File.WriteAllText(Path.Combine(client, "opengraph-image.alt.txt"), alt);
+            });
+
+        static async Task<JsonNode> GetImageAsync(HttpClient client)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+            request.Headers.Add(NetjesHeaders.Data, "1");
+            using var response = await client.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            var payload = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+            return payload!["fileMetadata"]![0]!["openGraph"]!;
+        }
     }
 
     private static string ImageUrl => "/posts/welcome/" + GeneratedName("posts/[slug]", "opengraph-image");

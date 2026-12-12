@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
@@ -19,8 +20,29 @@ internal sealed partial class SocialImageFiles(NetjesContext context, IRouteTabl
     private readonly Lazy<ILookup<string, string>> _mountedBuild = new(() => MetadataFiles.BuildNames(context, "mountedSocialImages")
         .Distinct(StringComparer.Ordinal).Where(IsBuildName).ToLookup(FolderOf, StringComparer.Ordinal));
     private HashSet<string>? _buildSources;
+    private string? _buildVersion;
     private readonly ConditionalWeakTable<RouteTable, Folder[]> _folders = new();
     private readonly ConcurrentDictionary<string, (DateTime Modified, long Length, ImageInfo Image)> _images = new(StringComparer.Ordinal);
+
+    internal string? BuildVersion => context.ScansPageFiles ? null : LazyInitializer.EnsureInitialized(ref _buildVersion, Fingerprint);
+
+    private string Fingerprint()
+    {
+        var images = new List<string?[]>();
+        foreach (var folder in RouteFolders().OrderBy(folder => folder.Relative, StringComparer.Ordinal))
+        {
+            var names = NamesIn(folder).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            foreach (var name in names.Where(IsImageName))
+            {
+                if (ReadImage(folder, name) is { } image)
+                {
+                    images.Add([folder.Relative, name, image.Hash, AltFor(folder, name, names)]);
+                }
+            }
+        }
+
+        return images.Count == 0 ? "" : Hash(JsonSerializer.SerializeToUtf8Bytes(images));
+    }
 
     [GeneratedRegex(@"^(?:opengraph-image|twitter-image)\.(?:png|jpe?g|gif)\z", RegexOptions.CultureInvariant)]
     private static partial Regex ImageName();

@@ -139,6 +139,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 - [0082 – Not-found handlers run only after routing and page loaders](decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md)
 - [0083 – Image sources are public and private endpoints transform their own files](decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)
 - [0084 – Social images live on the route](decisions/0084-social-images-live-on-the-route.md)
+- [0085 – Social image ownership follows routing](decisions/0085-social-image-ownership-follows-routing.md)
 
 ## The project
 

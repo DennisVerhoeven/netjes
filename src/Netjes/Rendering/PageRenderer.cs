@@ -682,7 +682,7 @@ internal sealed class PageRenderer(
 
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         OfflinePages.MarkPageResponse(http);
-        if (descriptionsComplete && Storable(http, pageKind, status, draftMode, clientRender))
+        if (Storable(http, pageKind, status, draftMode, clientRender))
         {
             // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
             http.Response.Headers[NetjesHeaders.Offline] = "1";

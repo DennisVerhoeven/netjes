@@ -144,12 +144,7 @@ internal sealed class StaticExportService(
         // Requested under the base path, so app.UsePathBase sees it and every URL the app writes carries it, as served.
         var mount = BuildBasePath(problems);
         var social = services.GetRequiredService<MetadataFiles>().SocialImages;
-        var generated = services.GetRequiredService<GeneratedSocialImages>();
-        var routesByPattern = services.GetRequiredService<IRouteTableProvider>().Current;
-        var images = pages.SelectMany(page => routesByPattern.Find(page.Pattern) is { } route
-                ? social.ForExport(route, page).Concat(generated.ForExport(route, page))
-                : [])
-            .Distinct().ToArray();
+        var images = await PlanImagesAsync(pages, endpointFiles, social, client, mount, problems, cancellationToken);
         List<OutputFile> files =
         [
             new("/" + Marker, "the export's marker"),
@@ -163,17 +158,6 @@ internal sealed class StaticExportService(
                 .Concat(images.Select(image => (image.Url, Name: $"the social image {image.Url}", IsEndpoint: false))).ToArray(),
             social));
         problems.AddRange(CollisionProblems(files));
-        var imageUrls = images.Select(image => image.Url).ToHashSet(StringComparer.Ordinal);
-        foreach (var file in endpointFiles)
-        {
-            // Even a page left out of the export can have an image that answers this request before routing.
-            if (!imageUrls.Contains(file.Url) && (social.IsServedAt(file.Url) || generated.IsServedAt(file.Url)))
-            {
-                problems.Add($"the endpoint {file.Route} cannot answer {file.Url} because the server serves a social image there. " +
-                    "Give one of them another path or exclude the endpoint with .ExcludeFromExport().");
-            }
-        }
-
         problems.AddRange(DeviceNameProblems(files));
         problems.AddRange(OutputProblems(output));
 
@@ -278,6 +262,72 @@ internal sealed class StaticExportService(
 
         logger.LogInformation("Exported {Count} pages and {Files} files to {Output}", pages.Count, endpointFiles.Count + images.Length, output);
         return 0;
+    }
+
+    private async Task<(string Url, string Type)[]> PlanImagesAsync(
+        List<LocaleRouteEntry> pages, List<PlannedFile> endpointFiles, SocialImageFiles social,
+        HttpClient client, string mount, List<string> problems, CancellationToken cancellationToken)
+    {
+        var generated = services.GetRequiredService<GeneratedSocialImages>();
+        var routes = services.GetRequiredService<IRouteTableProvider>().Current;
+        var winners = new Dictionary<string, Endpoint?>(StringComparer.Ordinal);
+        var images = new List<(string Url, string Type)>();
+        await using var scope = services.CreateAsyncScope();
+        foreach (var page in pages)
+        {
+            if (routes.Find(page.Pattern) is not { } route)
+            {
+                continue;
+            }
+
+            images.AddRange(social.ForExport(route, page));
+            foreach (var image in generated.ForExport(route, page))
+            {
+                // Leave unresolved routes for the request to report. A different endpoint can legitimately win.
+                if (await WinnerAsync(image.Url) is not { } winner || IsGenerated(winner))
+                {
+                    images.Add(image);
+                }
+            }
+        }
+
+        var imageUrls = images.Select(image => image.Url).ToHashSet(StringComparer.Ordinal);
+        foreach (var file in endpointFiles)
+        {
+            // Static image middleware runs before routing. Generated images must win routing even for excluded pages.
+            if (!imageUrls.Contains(file.Url) && (social.IsServedAt(file.Url)
+                || (file.Url.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && IsGenerated(await WinnerAsync(file.Url)))))
+            {
+                problems.Add($"the endpoint {file.Route} cannot answer {file.Url} because the server serves a social image there. " +
+                    "Give one of them another path or exclude the endpoint with .ExcludeFromExport().");
+            }
+        }
+
+        return images.Distinct().ToArray();
+
+        async Task<Endpoint?> WinnerAsync(string url)
+        {
+            if (!winners.TryGetValue(url, out var winner) && generated.Routing is { } routing && generated.Current.Count > 0)
+            {
+                var probe = LocaleRouteValues.CreateDocumentProbe(scope.ServiceProvider, client.BaseAddress);
+                probe.Request.Method = HttpMethods.Get;
+                probe.Request.PathBase = PathString.FromUriComponent(mount);
+                probe.Request.Headers.Clear();
+                foreach (var header in client.DefaultRequestHeaders)
+                {
+                    probe.Request.Headers[header.Key] = header.Value.ToArray();
+                }
+
+                probe.RequestAborted = cancellationToken;
+                winner = (await routing.MatchAsync(probe, PathString.FromUriComponent(url).Value!, matchShortCircuits: true))?.Endpoint;
+                winners.Add(url, winner);
+            }
+
+            return winner;
+        }
+
+        static bool IsGenerated(Endpoint? endpoint) =>
+            endpoint?.Metadata.GetMetadata<GeneratedSocialImages.ImageRoute>() is not null;
     }
 
     /// <summary>
