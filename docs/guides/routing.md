@@ -31,7 +31,7 @@ A page without a C# loader renders with no props. A page with one reads its prop
 
 Page files are `.tsx` or `.jsx`. Tests next to them (`page.test.tsx`, `page.spec.jsx`) are not pages, and any other file in a folder is an ordinary module you can import.
 
-Each page file becomes an ASP.NET Core endpoint with a route template: `blog/[slug]` is `/blog/{slug}`, `docs/[...path]` is `/docs/{**path:minlength(1)}` and `shop/[[...filters]]` is `/shop/{**filters}`. `app.MapPages()` maps every page that has no loader of its own, plus a fallback that renders the 404 page; `app.MapPageLoader(pattern, ...)` maps a page with a loader. Because they are endpoints, the ASP.NET Core matcher decides precedence, and conventions such as `.RequireAuthorization()` work as they do on any minimal API. The browser never matches routes itself: it asks the server for every page ([ADR 0002](../decisions/0002-server-owns-routing.md)).
+Each page file becomes an ASP.NET Core endpoint with a route template: `blog/[slug]` is `/blog/{slug}`, `docs/[...path]` is `/docs/{**path:minlength(1)}` and `shop/[[...filters]]` is `/shop/{**filters}`. `app.MapPages()` maps every page that has no loader of its own, plus a fallback that renders the 404 page; `app.MapPageLoader(pattern, ...)` maps a page with a loader. Pages are endpoints, so the ASP.NET Core matcher decides precedence and conventions such as `.RequireAuthorization()` work as on any minimal API. The browser never matches routes itself: it asks the server for every page ([ADR 0002](../decisions/0002-server-owns-routing.md)).
 
 ## Layouts, boundaries and other special files
 
@@ -78,7 +78,7 @@ export default function RootLayout({ children }: LayoutProps) {
 
 React renders the whole document ([ADR 0003](../decisions/0003-react-renders-the-whole-document.md)): Netjes writes `<html>`, `<head>` and `<body>` around the root layout, so a layout returns what goes inside the body. Tags such as `<title>` and `<link rel="icon">` that a layout or page renders end up in the head.
 
-A layout cannot put attributes on `<html>` or `<body>`, but a script can before React hydrates the document: a theme script ([a `beforeInteractive` `<Script>`](metadata.md#code-that-runs-before-the-first-paint)), a browser extension or a translator. In development React logs a hydration error for each attribute on an element that the element's props do not have, such as one a script added (it does not check attributes in production), so Netjes renders both elements with `suppressHydrationWarning`. React then logs nothing for the attributes of those two elements, `lang` included, and when it hydrates the page it leaves an attribute as the script set it. In production, a page that the browser renders itself because no sidecar was ready ([When no sidecar is ready](rendering-and-streaming.md#when-no-sidecar-is-ready)) loses such attributes: React then replaces the attributes of both elements with its own. The `lang` of `<html>` is Netjes's to set: `NetjesOptions.Lang`, or a loader's `PageMetadata.Lang` ([The `lang` attribute](metadata.md#the-lang-attribute)).
+A layout cannot put attributes on `<html>` or `<body>`. A script can, before React hydrates the document: a theme script ([a `beforeInteractive` `<Script>`](metadata.md#code-that-runs-before-the-first-paint)), a browser extension or a translator. In development React logs a hydration error for each attribute on an element that the element's props do not have, such as one a script added (it does not check attributes in production), so Netjes renders both elements with `suppressHydrationWarning`. React then logs nothing for the attributes of those two elements, `lang` included, and when it hydrates the page it leaves an attribute as the script set it. In production, a page that the browser renders itself because no sidecar was ready ([When no sidecar is ready](rendering-and-streaming.md#when-no-sidecar-is-ready)) loses such attributes: React then replaces the attributes of both elements with its own. The `lang` of `<html>` is Netjes's to set: `NetjesOptions.Lang`, or a loader's `PageMetadata.Lang` ([The `lang` attribute](metadata.md#the-lang-attribute)).
 
 The prop also covers the text directly in `<body>`, with no element or `<Suspense>` boundary around it, such as text that a root layout returns next to `{children}`, or that a page returns outside any element when its layouts add none. React does not compare that text with the server's, in development or in production: when the two differ, nothing is reported and the page keeps showing the server's text until that text changes. Text inside an element is compared as usual, so put top-level text that can differ between the server and the browser, such as a time, in an element. A mismatch in the head, or in any element in the body, is reported as before ([ADR 0026](../decisions/0026-netjes-html-and-body-skip-reacts-attribute-check.md)), apart from the text of the `<style>` elements that hold a page's CSS in development, which Vite's client owns once it runs ([ADR 0035](../decisions/0035-development-styles-are-inlined-from-the-client-build.md)).
 
@@ -122,11 +122,11 @@ To send the visitor to a sign-in page instead, with the URL to come back to, ans
 
 An unknown URL renders the root `not-found.tsx` inside the root layout, with status 404. Its endpoint, the fallback that `MapPages()` adds, serves no page and carries none of the layout loaders' conventions, so Netjes authorizes the layout loaders on the way first, each as the pages in its folder would be: with its own conventions and those of the loaders above it, which every page there carries, and for a file page `MapPages()`'s too, or the fallback policy. A visitor one of them refuses gets the not-found page inside the layouts above that loader's layout, still with 404, since `MapPages()`'s conventions never challenge an unknown URL: with `app.MapLayoutLoader("/", ...).RequireAuthorization()`, or with `app.MapPages().RequireAuthorization()` and any root layout loader, a signed-out visitor of `/nope` gets `app/not-found.tsx` without the root layout. The pages of other endpoints that serve no page, such as a server action's empty 401 or a minimal API's `Page.NotFound()`, a page's `unauthorized.tsx` and `forbidden.tsx`, and a page's status and error pages from before its authorization ran, such as a rate limiter's 429, render the same way, with their own status ([Security](security.md#layout-loaders-around-404-and-error-pages)). A fallback policy is different: it covers the fallback as every endpoint without authorization metadata, so a visitor it refuses gets its challenge for an unknown URL, a 401 or a login redirect, before any page renders. Below a page package's mount, `ConfigureNotFound(...)` gives the unknown URLs an endpoint with conventions of their own, such as `AllowAnonymous()` ([Page packages](page-packages.md#404-and-error-pages-under-a-mount)).
 
-Netjes has built-in 404 and error pages for apps that have neither file. Special pages can export `metadata` like any page, and the layouts' title templates apply to them ([Metadata](metadata.md)).
+An app with no `not-found.tsx` or `error.tsx` gets Netjes's built-in 404 and error pages. Special pages export `metadata` like any page, and the layouts' title templates apply to them ([Metadata](metadata.md)).
 
 ### Redirects for missing addresses
 
-Use `app.MapNotFoundHandler(...)` to move or retire an old URL without taking it away from a working page. On `GET` and `HEAD`, the handler runs if the request reaches a Netjes not-found endpoint or reaches the end of the pipeline without a matching endpoint. It also runs if a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. A live page, a served static file, an authorization denial and anything under `/_netjes` bypass the handler.
+`app.MapNotFoundHandler(...)` moves or retires an old URL without touching any working page. On `GET` and `HEAD`, the handler runs when the request reaches a Netjes not-found endpoint or the end of the pipeline without a matching endpoint. It also runs when a page loader returns `Page.NotFound()` and endpoint filters leave it not-found. A live page, a served static file, an authorization denial and anything under `/_netjes` bypass the handler.
 
 ```csharp
 app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Request.Path.Value switch
@@ -137,11 +137,11 @@ app.MapNotFoundHandler(http => ValueTask.FromResult<NotFoundResponse?>(http.Requ
 }));
 ```
 
-Handlers run in registration order. Return `null` to let the next one try or let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Read `Request.PathBase` too if the app runs under a base path. Use a trusted destination from your app's redirect rules, not a destination supplied by the visitor.
+Handlers run in registration order. Return `null` to let the next handler try, or to let Netjes send the usual 404. The request keeps the visitor's path and query, including any page-package mount or locale prefix. Under a base path, read `Request.PathBase` too. Take the destination from your own redirect rules, never from the visitor's input.
 
 Netjes checks each same-origin hop of its own spelling and locale redirects. A destination counts as a pass if any checked chain could lead back to the same address or reach eight hops. For example, with `TrailingSlash.Never`, `/posts/old//` can match `/posts/[...rest]` and redirect to `/posts/old/`, which matches `/posts/[slug]` and redirects back to `/posts/old`. A different slug, such as `/posts/Old` when `/posts/old` is missing, is still allowed.
 
-The browser might not send the same locale preference to the destination. Netjes checks every supported locale and the default with no cookie or language header. A handler cannot redirect a missing `/en` to a root that negotiates back to `/en`, even if the current request prefers `nl`.
+The destination can negotiate a different locale than the request did. Netjes checks the destination for every supported locale and for the default, each with no cookie and no language header. A handler cannot redirect a missing `/en` to a root that negotiates back to `/en`, even when the current request prefers `nl`.
 
 See [Error handling](../error-handling.md) for what runs before the handler, how client navigations follow its redirect and when a cache can keep its answer.
 
@@ -209,7 +209,7 @@ A folder in parentheses, `(marketing)`, adds nothing to the URL. Use it to give 
 
 A folder whose name starts with `_`, such as `_components`, is not routed, so components can live next to the pages that use them.
 
-A group can also hold the site's chrome, so that pages outside it do without: keep `app/layout.tsx` to the providers and the skip link, and put the header and footer in `app/(site)/layout.tsx`, with the site's pages in `app/(site)/`. The URLs stay as they were, and the client router moves between groups without loading a new document. An app that mounts a [page package](#page-packages) that draws its own shell does this, so the package's pages do not render inside the site's header.
+A group can hold the site's chrome, so pages outside it do not get it. Keep `app/layout.tsx` to the providers and the skip link, and put the header and footer in `app/(site)/layout.tsx`, with the site's pages in `app/(site)/`. The URLs stay as they were, and the client router moves between groups without loading a new document. An app that mounts a [page package](#page-packages) that draws its own shell does this, so the package's pages do not render inside the site's header.
 
 ## Parallel routes
 
@@ -373,7 +373,7 @@ const [list] = useHistoryState('list', null, listHref);
 
 ### Refreshing a page Back shows
 
-Back and Forward show a page the router remembered as it was when the reader left it. When something on the next page changed what it shows, such as a record's state on a list, the page can load itself again: `useHistoryRestore(callback)` calls back each time the page on screen was shown from memory.
+Back and Forward show a page as the router remembered it when the reader left it. When something on the next page changed what that page shows, such as a record's state on a list, reload it with `useHistoryRestore(callback)`, which calls back each time the page on screen was shown from memory.
 
 ```tsx
 import { useHistoryRestore, useRouter } from 'netjes';
@@ -386,7 +386,7 @@ It also calls back when the browser shows the whole document again from its back
 
 ### Holding a navigation
 
-A form with changes that are not saved loses them when the reader leaves its page. `useNavigationGuard({ when, onAttempt })` holds every client navigation while `when` is true and asks `onAttempt` first; the navigation waits until the attempt's `proceed()` lets it go on or its `stay()` keeps the page. The page draws the question itself:
+A form with unsaved changes loses them when the reader leaves its page. `useNavigationGuard({ when, onAttempt })` holds every client navigation while `when` is true and calls `onAttempt` first. The navigation waits until the attempt's `proceed()` lets it go on or its `stay()` keeps the page. The page draws the question itself:
 
 ```tsx
 import { Form, type NavigationAttempt, useAction, useNavigationGuard } from 'netjes';
@@ -447,7 +447,7 @@ Once it has scrolled, the router moves the focus by the first of these rules tha
 
 No focus call scrolls, so the scroll position the router set stays, the one Back and Forward restore included. Back and Forward restore the scroll position the router saved for the entry instead of scrolling to a fragment, so rule 1 does not apply to them: the element a `#fragment` names does not take the focus. Rules 2 to 5 apply as after a link: after Back to another page, the next Tab starts from the top of that page, not from the link the user followed from it. A page that wants the focus somewhere else, on its heading say, moves it there in an effect: the page's `useEffect` runs after the router has moved the focus, and the router leaves the focus where the page's layout effects put it (rule 3).
 
-A few things follow from these rules:
+These rules have the following consequences:
 
 - **Skip links.** After each navigation to another page, Tab goes through everything above the page again, such as the header and its navigation, unless the root layout starts with a skip link, as the layout of a new app does:
 
@@ -515,7 +515,7 @@ type NavigationError = {
 - **What still loads a document.** When the browser says it is offline (`navigator.onLine` is false), the router loads the URL as a document, as it did before, so the browser's own offline page shows, or a service worker's. So does an answer that is no Netjes page and no server error (see the next section), and a URL that redirects somewhere `fetch` cannot follow, such as an identity provider's sign-in page on another origin: that fails as a lost connection does, so before it keeps the page the router asks once more without following redirects, and a redirect it finds there is left to the browser.
 - **Prefetched pages.** A prefetch that failed is not used: following the link asks the server again.
 
-Show the failure where the app's shell is. TaskBoard's app layout renders this above every page (`components/navigation-failed.tsx`):
+Render the failure in the app's shell. TaskBoard's app layout renders this above every page (`components/navigation-failed.tsx`):
 
 ```tsx
 import { useNavigation, useRouter } from 'netjes';
@@ -686,7 +686,7 @@ The alternates, the sitemap and the export follow the prefix mode: [ADR 0079](..
 
 ### A language switcher
 
-Use `useAlternateLocales()` to build a switcher that follows the current page on client navigations. Each `href` is relative to the app root and follows its prefix mode. Skip `x-default` when listing languages. If you use the locale redirect, remember the choice in the cookie `LocaleCookie` names so the redirect follows it next time.
+`useAlternateLocales()` returns the current page's alternates and follows client navigations. Each `href` is relative to the app root and follows the prefix mode. Leave out `x-default` when listing languages. With the locale redirect, write the visitor's choice into the cookie that `LocaleCookie` names, so the redirect follows it on the next visit.
 
 ```csharp
 builder.Services.AddNetjesLocalization(o =>
@@ -717,9 +717,9 @@ export function LanguageSwitcher() {
 }
 ```
 
-Netjes reads the cookie. The app can set it from a server action as well. The hook uses the generated URLs even when metadata supplies its own language links.
+Netjes reads the cookie; a server action can set it too. The hook uses the generated URLs even when metadata supplies its own language links.
 
-[Redirects, rewrites and headers](redirects-rewrites-headers.md) shows how to send translated strings to the client through shared props.
+To send translated strings to the client, use shared props ([Internationalized routing](redirects-rewrites-headers.md#internationalized-routing)).
 
 ## Endpoints next to pages
 
@@ -891,5 +891,5 @@ In development Netjes reads the page files from `app/` and reads them again when
   - An API route in `pages/api/` becomes a C# minimal API endpoint (`app.MapGet`, `app.MapPost`), like a route handler.
 
   `404`, `500`, `_error`, `_app` and `_document` count at the root of `pages/` only, as in Next.js: `pages/blog/404.tsx` is a page, `app/blog/404/page.tsx`. The check looks at `.tsx`, `.jsx` and `.js` pages and at `.ts`, `.tsx`, `.js` and `.jsx` files in `pages/api/`. It skips tests, declaration files, anything in a `_` folder, other files whose names start with `_`, and `.ts` files outside `pages/api/`, which cannot hold JSX. The message names every special file and up to five other files, and counts the rest. [`netjes info`](../reference/cli.md#netjes-info) checks the `pages/` folder in the app's root by the same rule, flagging the same files but listing up to three pages and three API routes.
-- **Intercepting folders outside a slot.**
+- **Intercepting folders outside a slot.** An intercepting folder works only inside a `@slot` folder ([Intercepting routes](#intercepting-routes)).
 - **Redirects, rewrites and headers in configuration.** These are ASP.NET Core middleware: see [Redirects, rewrites and headers](redirects-rewrites-headers.md).

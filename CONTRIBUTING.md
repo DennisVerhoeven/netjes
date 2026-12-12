@@ -1,19 +1,19 @@
 # Contributing to Netjes
 
-Thanks for helping. Netjes is small and its design is deliberate, so a short conversation before a big change saves everyone time.
+Netjes keeps a small API on purpose. Open an issue before a big change so the design can be agreed before you build it.
 
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
 
 ## Talk first
 
 - **Bugs:** open an issue with the bug report form, with a minimal repro. A pull request with a failing test is even better.
-- **Features and API changes:** open an issue (or a discussion) before writing code, and describe the problem you have, not only the change you want. Netjes keeps its public API small, so some good ideas will be turned down or reshaped; better to find out before you build them.
+- **Features and API changes:** open an issue or a discussion before writing code. Describe the problem you have, not only the change you want. Netjes keeps its public API small, so a proposal is sometimes reshaped or declined.
 - **Questions:** use GitHub Discussions.
-- Small fixes (typos, docs, an obvious bug) can go straight to a pull request.
+- **Small fixes** (a typo, a docs error, an obvious bug) go straight to a pull request.
 
 ## Build and test
 
-[AGENTS.md](AGENTS.md) has the requirements, the commands for every suite, and the rules for end-to-end tests and generated files. You need the .NET SDK 10.0.405 or newer and Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. In short: `npm ci && npm run build`, then run the suites that your change can affect. CI runs all of them on your pull request on Linux, and the .NET and JavaScript tests on macOS and Windows too, apart from the ones that need Docker.
+[AGENTS.md](AGENTS.md) has the requirements, the commands for every suite, and the rules for end-to-end tests and generated files. You need the .NET SDK 10.0.405 or newer and Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. To start: `npm ci && npm run build`, then run the suites your change touches. CI runs all of them on your pull request on Linux, and the .NET and JavaScript tests on macOS and Windows too, except the ones that need Docker.
 
 ## How a change is made
 
@@ -28,7 +28,7 @@ The longer procedures are in the repository's skills, written for people and cod
 
 ## Reviews
 
-Every pull request is reviewed before it merges. A reviewer checks that the change does what it says, that the new tests fail without it, that nothing else regressed, and that the docs are accurate. Expect questions and requests for changes; reply in the pull request, and push fixes as new commits so the review can follow them. Maintainers may reshape or decline a change that does not fit the project's direction, and will say why.
+Every pull request is reviewed before it merges. A reviewer checks that the change does what it says, that the new tests fail without it, that nothing else regressed, and that the docs are accurate. Reply to review comments in the pull request and push fixes as new commits so the review can follow them. A maintainer who reshapes or declines a change that does not fit the project's direction says why.
 
 ## Licence of contributions
 

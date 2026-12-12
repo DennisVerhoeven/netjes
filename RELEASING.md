@@ -20,7 +20,7 @@ Each publishing step skips a version that is already published, so a run that fa
 
 ## One-time setup
 
-The workflow does nothing useful until the repository, the environment and the registry accounts exist. All of this happens in the web interfaces; nothing in the repository changes.
+The workflow needs the repository, the `release` environment and the registry accounts. Set them up in the web interfaces; nothing in the repository changes.
 
 ### GitHub
 
@@ -49,7 +49,7 @@ npm sets up trusted publishing per package, in the package's settings, so it can
 
 1. Sign in to npmjs.com with the account that will own `netjes`, with two-factor authentication on.
 2. For the first release, create a granular access token: "Read and write (publish and stage)" (the stage-only permission cannot run `npm publish`), all packages (`netjes` does not exist yet), "Bypass two-factor authentication" checked, and an expiry a few days out. Store it as the `NPM_TOKEN` secret of the `release` environment.
-3. When cutting the release after that one, first open **netjes → Settings → Trusted publishing** and add GitHub Actions with owner `DennisVerhoeven`, repository `netjes`, workflow `release.yml` and environment `release`, and allow direct `npm publish` (new configurations allow only `npm stage publish` by default). A new configuration expires if nothing publishes through it within two days, so add it just before the release that uses it. npm then publishes through trusted publishing rather than the token. Afterwards, set the package's publishing access to "Require two-factor authentication and disallow tokens", revoke the token and delete the `NPM_TOKEN` secret.
+3. For the release after that, first open **netjes → Settings → Trusted publishing** and add GitHub Actions with owner `DennisVerhoeven`, repository `netjes`, workflow `release.yml` and environment `release`, and allow direct `npm publish` (new configurations allow only `npm stage publish` by default). A new configuration expires if nothing publishes through it within two days, so add it just before the release that uses it. npm then publishes through trusted publishing rather than the token. Afterwards, set the package's publishing access to "Require two-factor authentication and disallow tokens", revoke the token and delete the `NPM_TOKEN` secret.
 
 The publish job installs npm 11, which trusted publishing needs (11.5.1 or later). Node.js 22 comes with npm 10.
 
@@ -61,7 +61,7 @@ The publish job installs npm 11, which trusted publishing needs (11.5.1 or later
    - set the same version where the docs pin it. `VERSION_PINS` in [scripts/release.mjs](scripts/release.mjs) lists every pinned text, such as the install commands in the getting-started page and the package READMEs, and the version in the README's "Status" paragraph. `node scripts/release.mjs check` reports a pin that carries another version, or one that has gone from its file, so when you reword a pinned text in a doc, change it in `VERSION_PINS` too. Then run `npm run docs:llms`, which carries them into `llms-full.txt`; `npm run docs:check` fails until it has run;
    - leave the links in the package READMEs on `main`: the workflow moves them to the tag in the packages it publishes, so they need no edit, and `node scripts/release.mjs check` reports a `blob`, `tree` or `raw.githubusercontent.com` link to this repository, in one of the package READMEs in the checkout, on any other ref;
    - in `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new `## [<version>] - <yyyy-mm-dd>` section and update the comparison links at the bottom;
-   - `node scripts/release.mjs check v<version> --repository DennisVerhoeven/netjes` should report no problems.
+   - `node scripts/release.mjs check v<version> --repository DennisVerhoeven/netjes` reports no problems.
 2. Merge it, and wait for CI to pass on `main` for the merge commit.
 3. Tag that commit and push the tag:
    ```bash
@@ -77,6 +77,6 @@ The publish job installs npm 11, which trusted publishing needs (11.5.1 or later
 
 ## When something goes wrong
 
-- **A check, test or pack step fails.** Nothing has been published. Fix it on `main`. Then delete the tag (locally and on GitHub) and tag the fixed commit with the same version.
+- **A check, test or pack step fails.** Nothing has been published. Fix it on `main`. Then delete the tag, locally and on GitHub, and tag the fixed commit with the same version.
 - **The publish job fails halfway**, for example on an expired npm token. Fix the cause and re-run the failed jobs. What was published already is skipped.
 - **A published release is broken.** A version cannot be published twice: npm never reuses one, and nuget.org can unlist a version but not delete it. Release a fixed patch version, then mark the broken one with `npm deprecate netjes@<version> "<reason>"` and unlist it on nuget.org.

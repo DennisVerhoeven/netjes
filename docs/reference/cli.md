@@ -2,7 +2,7 @@
 
 `netjes` comes with the `netjes` npm package. It creates apps, runs them in development and production, builds them, and asks the app itself for its generated types and its route table ([ADR 0007](../decisions/0007-a-node-cli-that-asks-the-app.md)).
 
-In an app, run it with `npx netjes <command>` or through the npm scripts the template sets up (`npm run dev`, `npm run generate`, `npm run routes`). It needs Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (the range the `netjes` package and the app template declare as `engines`) and the .NET 10 SDK or newer; `netjes info` checks both.
+In an app, run it with `npx netjes <command>` or through the template's npm scripts (`npm run dev`, `npm run generate`, `npm run routes`). It needs Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (the range the `netjes` package and the app template declare as `engines`) and the .NET 10 SDK or newer; `netjes info` checks both.
 
 ```text
 netjes <command> [arguments] [options]
@@ -22,7 +22,7 @@ netjes --version
 | [`info`](#netjes-info) | Check the tools and the project setup |
 | [`agents [dir]`](#netjes-agents) | Add `AGENTS.md`, `CLAUDE.md` and the Netjes skill for coding agents to an existing app |
 
-`netjes`, `netjes help` and `netjes --help` list the commands and the options every command takes, and end with a link to this page at the release tag of the installed version (`https://github.com/DennisVerhoeven/netjes/blob/v<version>/docs/reference/cli.md`), which describes that version's commands and options. `netjes help <command>`, `netjes <command> --help` and `netjes <command> -h` print a command's usage, its options with their defaults, and examples.
+`netjes`, `netjes help` and `netjes --help` list the commands and the options every command takes, and end with a link to this page at the release tag of the installed version (`https://github.com/DennisVerhoeven/netjes/blob/v<version>/docs/reference/cli.md`). `netjes help <command>`, `netjes <command> --help` and `netjes <command> -h` print a command's usage, its options with their defaults, and examples.
 
 ## Options and arguments
 
@@ -30,7 +30,7 @@ Every command takes these:
 
 | Option | What it does | Default |
 |---|---|---|
-| `--cwd <dir>` | Run in another directory, usually the app's folder. It must exist. | the current directory |
+| `--cwd <dir>` | Run in another directory, such as the app's folder. It must exist. | the current directory |
 | `-h`, `--help` | Show help, for the command when one is given. | |
 | `-v`, `--version` | Print the version of netjes and exit. | |
 
@@ -51,7 +51,7 @@ netjes generate: unknown option '--chek'; did you mean '--check'?
 netjes new <dir> [--name <Name>] [--packages] [--package-manager npm|pnpm] [--compose] [--skip-install]
 ```
 
-Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. Besides the pages and the C# side, the app has a C# test project, `tests/<Name>.Tests` ([the test project](../guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](../guides/testing.md#the-suite-of-a-new-app)). Fetch Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
+Creates an app in `<dir>`, installs its packages, and prints where things are and what to run next. The app has pages, the C# side, a C# test project, `tests/<Name>.Tests` ([the test project](../guides/testing.md#the-test-project)), and a Playwright suite, `e2e/` with `playwright.config.ts` ([the suite of a new app](../guides/testing.md#the-suite-of-a-new-app)). Install Playwright's browser once with `npx playwright install chromium` or `pnpm exec playwright install chromium`.
 
 | Argument or option | What it does | Default |
 |---|---|---|
@@ -68,13 +68,13 @@ npx netjes new my-shop --name Shop --skip-install
 pnpm dlx netjes new apps/my-shop
 ```
 
-`netjes new` selects pnpm when launched by pnpm or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. Use `--package-manager npm` or `--package-manager pnpm` to choose explicitly. With pnpm, the next steps are `pnpm dev` and `pnpm run build`.
+`netjes new` selects pnpm when pnpm launched it or when an ancestor of the target has `pnpm-workspace.yaml` or `pnpm-lock.yaml`. Choose explicitly with `--package-manager npm` or `--package-manager pnpm`. With pnpm, the next steps are `pnpm dev` and `pnpm run build`.
 
 For a standalone pnpm app, run `docker build .` from the app folder to build the production image. Pass `--compose` when creating the app to also get the three Compose files and a `dev` stage. Start the development stack with `docker compose up` or develop on the host with `pnpm dev`. See [pnpm images](../guides/deployment.md#pnpm-images).
 
 In a pnpm workspace the CLI rejects `--compose` and warns if the new folder is outside the `packages` globs. Add the folder to those globs and run `pnpm install` to include it in the workspace lockfile. The scaffold writes `Dockerfile` and `Dockerfile.dockerignore` in the app and appends any root `.dockerignore` rules to the generated ignore file. From the workspace root, build with `docker build -f apps/my-shop/Dockerfile .`, using the app's actual path.
 
-Names. The project gets three names: a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. From the folder name `my-shop` they are `MyShop`, `my-shop` and `My Shop`; a name that starts with a digit gets `App` in front (`1shop` gives `App1shop`), and accents are dropped (`Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`). `--name` is used as given for the .NET name, and must be letters and digits starting with a letter; the npm name and the title are made from it (`--name MyShop` gives `my-shop` and `My Shop`). netjes refuses, before it writes anything:
+Names: the project gets three names, a .NET name (the `.csproj`, the root namespace and the assembly), an npm package name and a title. From the folder name `my-shop` they are `MyShop`, `my-shop` and `My Shop`; a name that starts with a digit gets `App` in front (`1shop` gives `App1shop`), and accents are dropped (`Mijn Café` gives `MijnCafe`, `mijn-cafe` and `Mijn Cafe`). `--name` is used as given for the .NET name, and must be letters and digits starting with a letter; the npm name and the title are made from it (`--name MyShop` gives `my-shop` and `My Shop`). netjes refuses, before it writes anything:
 
 - `--name` with anything other than letters and digits, or starting with a digit (`--name my-shop`; it suggests `--name MyShop`);
 - a folder name with no ASCII letters or digits, unless `--name` is given;
@@ -117,7 +117,7 @@ netjes dev: port 5173 is in use, and the Vite dev server needs it; stop what is 
 
 When the Vite dev server or the Node.js processes cannot start, such as for an error in `vite.config.ts` or a package it imports that is not installed, the app logs why in one log entry and exits with code 1, and `dotnet watch` waits for a file to change before it starts the app again (Ctrl+R starts it at once).
 
-Stop it with Ctrl+C. `dotnet watch` does not stop on SIGTERM, so a tool that runs `netjes dev` for you (an IDE task, a process manager) should stop it with SIGINT.
+Stop it with Ctrl+C. `dotnet watch` does not stop on SIGTERM: a tool that runs `netjes dev` for you (an IDE task, a process manager) must stop it with SIGINT.
 
 ## netjes build
 
@@ -336,4 +336,4 @@ dotnet publish -c Release -o bin/publish   # runs npm run build, and ships dist/
 
 To build the client in a step of its own (`npx netjes build`), pass `-p:NetjesSkipClientBuild=true` to `dotnet publish`, as the template's `Dockerfile` does, so that it is not built twice.
 
-`netjes info` makes a quick first step in a CI job, too: it fails, with a reason, on a missing or old SDK or Node.js and on packages that do not match.
+`netjes info` is a quick first step for a CI job: it fails, with a reason, on a missing or old SDK or Node.js and on packages that do not match.

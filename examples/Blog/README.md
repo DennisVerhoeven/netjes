@@ -1,6 +1,6 @@
 # Blog
 
-A small blog built with Netjes: posts with tags and likes, a docs section, a guestbook and a streaming demo. It is the example to read for the parts of Netjes that most sites use: C# loaders, a layout loader, a catch-all route, a form that works without JavaScript, TanStack Query seeded from C#, streaming, images, metadata and a static export. It also mounts a page package, the [help center](../HelpCenter/README.md), at `/help`, and is the app that package is developed in. It builds against `src/Netjes` and `packages/netjes` in this repository. [TaskBoard](../TaskBoard/README.md) is the larger example, with authentication and a database.
+A small blog built with Netjes: posts with tags and likes, a docs section, a guestbook and a streaming demo. It shows what most sites use: C# loaders, a layout loader, a catch-all route, a form that works without JavaScript, TanStack Query seeded from C#, streaming, images, metadata and a static export. It mounts the [help center](../HelpCenter/README.md) page package at `/help` and is the app that package is developed in. It builds against `src/Netjes` and `packages/netjes` in this repository. [TaskBoard](../TaskBoard/README.md) is the larger example, with authentication and a database.
 
 ## Run it
 
@@ -17,7 +17,7 @@ cd examples/Blog
 dotnet run            # http://localhost:5080, with the Vite dev server on 5173
 ```
 
-`dotnet run` starts the app in Development: the app starts the Vite dev server, so pages update as you edit them. In production mode it serves the build instead:
+`dotnet run` starts the app in Development and the app starts the Vite dev server, so pages update as you edit them. To serve the build instead, run it in Production:
 
 ```bash
 npm run build
@@ -68,9 +68,9 @@ npm run test:e2e                             # Playwright, below
 npm run export                               # netjes export, into out/
 ```
 
-`npm run export` logs four warnings, by design. The `/blog` loader reads `tag` from the query string, which the export never sends, so the exported `/blog` lists every post whatever the tag ([loaders that read the query string](../../docs/guides/static-export.md#loaders-that-read-the-query-string)). `sitemap.xml` and `robots.txt` are written with the `http://localhost:5080` fallback, so their links point at localhost: `SiteUrl=https://www.example.com npm run export` gives them the site's URL and removes those two warnings ([sitemap and robots.txt](../../docs/guides/static-export.md#sitemap-and-robotstxt)). And `/blog/[slug]` is output-cached under a nonce-based policy, so it is rendered each time, as the table above says.
+`npm run export` logs four warnings. The `/blog` loader reads `tag` from the query string, which the export never sends, so the exported `/blog` lists every post whatever the tag ([loaders that read the query string](../../docs/guides/static-export.md#loaders-that-read-the-query-string)). `sitemap.xml` and `robots.txt` are written with the `http://localhost:5080` fallback, so their links point at localhost: `SiteUrl=https://www.example.com npm run export` gives them the site's URL and removes those two warnings ([sitemap and robots.txt](../../docs/guides/static-export.md#sitemap-and-robotstxt)). And `/blog/[slug]` is output-cached under a nonce-based policy, so it renders on every request, as the table above says.
 
-`npm run test:e2e` builds the app and runs Playwright against five servers it starts (the `offline` project shares the production one):
+`npm run test:e2e` builds the app and runs Playwright against the servers below, which it starts (the `offline` project shares the production one):
 
 | Project | What it runs | Port |
 |---|---|---|
@@ -81,4 +81,4 @@ npm run export                               # netjes export, into out/
 | `offline` | `offline.spec.ts` against the production server, with service workers allowed (the other projects block the app's worker, so no other spec sees a request a worker answers) | 5091 |
 | `export` | `netjes export` of the production build, served from its files | any free port |
 
-The `E2E_DEV_PORT`, `E2E_PROD_PORT`, `E2E_VITE_PORT`, `E2E_BASE_PORT`, `E2E_BASE_VITE_PORT`, `E2E_FALLBACK_PORT` and `E2E_EXPORT_PORT` variables move them. Outside CI, Playwright reuses a server that already listens on a port; `CI=1` always starts fresh ones. The suites need Chromium once: `npx playwright install chromium`.
+The `E2E_DEV_PORT`, `E2E_PROD_PORT`, `E2E_VITE_PORT`, `E2E_BASE_PORT`, `E2E_BASE_VITE_PORT`, `E2E_FALLBACK_PORT` and `E2E_EXPORT_PORT` variables move them. Outside CI, Playwright reuses a server that already listens on a port. `CI=1` always starts fresh ones. The suites need Chromium once: `npx playwright install chromium`.

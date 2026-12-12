@@ -1,6 +1,6 @@
 # Rendering and streaming
 
-This guide is for app developers who want to know how a Netjes page becomes HTML: the Node processes that render React, streamed documents and `loading.tsx`, slow data with `Page.Defer`, what crawlers get, what happens when no Node process is ready, components that load late or only in the browser, and the error pages. Routing and loaders have guides of their own: [routing](routing.md) and [data loading](data-loading.md).
+How a Netjes page becomes HTML: the Node processes that render React, streamed documents and `loading.tsx`, slow data with `Page.Defer`, what crawlers get, what happens when no Node process is ready, components that load late or only in the browser, and the error pages. Routing and loaders are in [routing](routing.md) and [data loading](data-loading.md).
 
 ## How a page is rendered
 
@@ -13,10 +13,10 @@ Only document requests need the sidecar. Redirects, not-found and forbidden resu
 
 ## The sidecar pool
 
-Netjes starts the Node processes when the app starts and stops them when it stops. You do not run or deploy them yourself: `UseNetjes()` and `AddNetjes()` are enough, as long as `node` is on the path (`NetjesOptions.NodeExecutable` names another one).
+Netjes starts the Node processes when the app starts and stops them when it stops. `AddNetjes()` and `UseNetjes()` are all an app needs, as long as `node` is on the path (`NetjesOptions.NodeExecutable` names another one).
 
 - In development there is one process. It also runs the Vite dev server (port 5173, `ViteDevPort`), which compiles your pages on demand, so an edit shows on the next request. When the app begins to stop, the dev server lets go of its port at once, while the app finishes its requests: the app that `dotnet watch` starts next can take it. A process that finds the port taken waits up to 5 seconds for it.
-- In production each process imports the server build in `dist/server/`. `NetjesOptions.SidecarProcesses` sets how many run (default 1). A process renders one page at a time on one core, so an app whose pages take real CPU time to render wants about one per core. Each render goes to the ready process with the fewest renders in flight.
+- In production each process imports the server build in `dist/server/`. `NetjesOptions.SidecarProcesses` sets how many run (default 1). A process renders one page at a time on one core. For pages that take real CPU time to render, set about one process per core. Each render goes to the ready process with the fewest renders in flight.
 
 ```json
 {
@@ -45,7 +45,7 @@ In production, a process that stops answering without exiting (stuck in a loop, 
 
 Renders while a process is down go like this:
 
-- A render that has already been sent to the process when it dies fails with the error page. Netjes never sends it again, because it may be the render that brought the process down.
+- A render that has already been sent to the process when it dies fails with the error page. Netjes never sends it again, since it may be the render that brought the process down.
 - A render that finds its process gone before anything was sent goes to another ready process, or, when there is none, waits for the restart within its own `RenderTimeout` (`StreamTimeout` for a complete document). A render with deferred values stays on the process it started on and waits for that one.
 - In production, a document request that finds no process ready at all does not wait: it gets the [client-rendered fallback](#when-no-sidecar-is-ready).
 
@@ -77,7 +77,7 @@ A streamed document, and a client navigation's NDJSON with deferred values, carr
 
 ## Slow data with Page.Defer
 
-`Page.Defer` puts a value in the props that is still being computed. The page renders without waiting for it, and the value streams to the page when it is ready, like a slow `fetch` behind a Suspense boundary in a Next.js server component. Use it for parts of a page that can come a moment later: comments, an activity feed, recommendations.
+`Page.Defer` puts a value in the props that is still being computed. The page renders without waiting for it, and the value streams to the page when it is ready, like a slow `fetch` behind a Suspense boundary in a Next.js server component. Use it for parts of a page that can arrive later: comments, an activity feed, recommendations.
 
 ```csharp
 public sealed record PostProps(PostDetail Post, Deferred<IReadOnlyList<PostSummary>> Related);

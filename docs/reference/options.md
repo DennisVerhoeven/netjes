@@ -1,10 +1,10 @@
 # Options
 
-This page lists every setting of the Netjes NuGet packages: each `NetjesOptions` property with its configuration key, type, default and effect, the nested image and security-header options, the options that are set in code only, the `Netjes:PublicConfig` section, the environment variables Netjes reads, and the MSBuild properties of `build/Netjes.targets`. It is a reference for app developers; the guides explain when to use each. The Vite plugin's options are in the [Vite plugin reference](vite-plugin.md), the CLI's in the [CLI reference](cli.md).
+Every setting of the Netjes NuGet packages: the `NetjesOptions` properties (key, type, default, effect), the nested image and security-header options, the options set in code only, the `Netjes:PublicConfig` section, the environment variables Netjes reads and the MSBuild properties of `build/Netjes.targets`. The guides say when to use each. The Vite plugin's options are in the [Vite plugin reference](vite-plugin.md), the CLI's in the [CLI reference](cli.md).
 
 ## Where options come from
 
-`AddNetjes()` binds `NetjesOptions` from the `Netjes` configuration section, so every ASP.NET Core configuration source can set them, and then runs the delegate you pass, which wins:
+`AddNetjes()` binds `NetjesOptions` from the `Netjes` configuration section, so any ASP.NET Core configuration source sets them. Then it runs the delegate you pass, which wins:
 
 ```csharp
 builder.Services.AddNetjes(options =>
@@ -27,7 +27,7 @@ builder.Services.AddNetjes(options =>
 
 The key of a property is `Netjes:<Name>`, and of a nested one `Netjes:Images:<Name>` or `Netjes:SecurityHeaders:<Name>`. In environment variables the separator is a double underscore (`Netjes__SidecarProcesses=4`, `Netjes__Images__RemoteHosts__0=images.example.com`). Durations are written `hh:mm:ss`.
 
-Configuration adds list items to what a list holds already, while the delegate replaces the list. So configured `PrivateFormFields` are added to the default words. `Images:Widths` and `Images:Qualities` get their defaults only when nothing set them, so configured values replace those.
+Configuration adds list items to what a list already holds, and the delegate replaces the list. Configured `PrivateFormFields` are added to the default words. `Images:Widths` and `Images:Qualities` get their defaults only when nothing set them, so configured values replace those.
 
 ## NetjesOptions
 
@@ -47,7 +47,7 @@ Configuration adds list items to what a list holds already, while the delegate r
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `RedirectLiteralCase` | `bool` | `true` | A `GET` or `HEAD` for a page in another case of the literal segments its file names (`/About` for `app/about/page.tsx`) answers 308 with the file's spelling (`/about`); a client navigation gets a redirect payload. So do the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve, in another case of their literal segments. Route values, the query string, the base path and, under `TrailingSlash.Ignore`, a trailing slash stay as they were sent. Only the URL the client sent is redirected: not a rewritten or re-executed request, nor any on TestServer. `false` answers every case, as ASP.NET Core routing does. See [One URL per page](../guides/routing.md#one-url-per-page). |
-| `TrailingSlash` | `TrailingSlash` | `Ignore` | `Ignore` answers `/about` and `/about/` alike. `Never` answers a `GET` or `HEAD` for `/about/` with a 308 to `/about`, for the same kinds of requests as `RedirectLiteralCase` (the URL the client sent, for a page or for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve), whether `RedirectLiteralCase` is on or off; a catch-all's value loses its last slash, and `/` stays. Set it in configuration as `Netjes:TrailingSlash=Never`. |
+| `TrailingSlash` | `TrailingSlash` | `Ignore` | `Ignore` answers `/about` and `/about/` alike. `Never` answers a `GET` or `HEAD` for `/about/` with a 308 to `/about`, for the same kinds of requests as `RedirectLiteralCase` (the URL the client sent, for a page or for the `/robots.txt` and `/sitemap.xml` that `MapRobotsTxt` and `MapSitemap` serve), whether `RedirectLiteralCase` is on or off; a catch-all's value loses its last slash, and `/` stays. Set it with `Netjes:TrailingSlash=Never`. |
 
 ### Rendering and the sidecar
 
@@ -57,7 +57,7 @@ Configuration adds list items to what a list holds already, while the delegate r
 | `SidecarScript` | `string?` | the `netjes` package's `sidecar/server.mjs` in development (found in `node_modules` here or above), `dist/server/netjes-sidecar.mjs` in production | The sidecar script. Relative to `Root`. When it is not there, the app says to run `npm install` (development) or `npm run build` (production), in one line, and stops with exit code 1. A script of your own must answer `GET /health`, with any status and without reading a request body: in production Netjes sends it to a process that has answered no render for 5 seconds, and restarts one that gives no answer (see `RenderTimeout`). The default script answers it. In development Netjes also writes the line `stopping` on the script's stdin when the app begins to stop, which the default script takes as the moment to let go of the Vite dev server's port; a script of your own can leave it unread. |
 | `SidecarProcesses` | `int` | `1` | How many Node processes render pages in production. Development always runs one. Less than 1 stops the app at startup. See [rendering](../guides/rendering-and-streaming.md#the-sidecar-pool). |
 | `ViteDevPort` | `int` | `5173` | The Vite dev server's port in development. When something else has it, the dev server waits up to 5 seconds for it, for the app before it that `dotnet watch` restarted, which lets go of it as it begins to stop. When something still has it then, such as another app's Vite dev server, the app logs that in one line, naming the port and this setting, and stops with exit code 1. |
-| `StartupTimeout` | `TimeSpan` | 60 s | How long the sidecar processes may take to report ready at startup; past it the app does not start. |
+| `StartupTimeout` | `TimeSpan` | 60 s | How long the sidecar processes get to report ready at startup. Past it the app does not start. |
 | `RenderTimeout` | `TimeSpan` | 15 s | How long a render may take to produce the shell of a streamed document (everything outside Suspense boundaries that are still waiting). Also how long a render waits for a restarting process; a complete document waits up to `StreamTimeout`. In production also how long a health ping waits for an answer, and never less than 5 seconds: a process that answers nothing in that time is killed and restarted. See [rendering](../guides/rendering-and-streaming.md#restarts). |
 | `StreamTimeout` | `TimeSpan` | 60 s | How long a whole document may take, Suspense boundaries and `Page.Defer` values included; a deferred value not there by then fails. Complete documents (crawlers, `StreamDocuments = false`, export) wait up to this long. |
 | `StreamDocuments` | `bool` | `true` | Stream documents: the shell first, with fallbacks for what is still waiting, the rest as it is ready. `false` sends every document complete. |
@@ -71,8 +71,8 @@ Configuration adds list items to what a list holds already, while the delegate r
 
 | Option | Type | Default | What it does |
 |---|---|---|---|
-| `AllowedActionOrigins` | `IReadOnlyList<string>` | none | Origins besides the request's own host that may call server actions and post to page actions, such as `https://shop.example`. A request the browser marks `Sec-Fetch-Site: cross-site` is refused whatever its origin. Prefer forwarded headers, so the app sees its public host. |
-| `ActionBodySizeLimit` | `long?` | `1048576` (1 MB) | The largest request body a server action (`MapAction`) accepts, in bytes; larger ones get 413. It only lowers the server's own limit, never raises it. `null` (or an empty value in configuration) leaves the server's limit. Page actions keep the server's limit. An action with its own `[RequestSizeLimit]` or `[DisableRequestSizeLimit]` uses that. |
+| `AllowedActionOrigins` | `IReadOnlyList<string>` | none | Origins besides the request's own host that may call server actions and post to page actions, such as `https://shop.example`. A request the browser marks `Sec-Fetch-Site: cross-site` is refused whatever its origin. Configure forwarded headers so the app sees its public host. |
+| `ActionBodySizeLimit` | `long?` | `1048576` (1 MB) | The largest request body a server action (`MapAction`) accepts, in bytes; larger ones get 413. It lowers the server's own limit and never raises it. `null` (or an empty value in configuration) leaves the server's limit. Page actions keep the server's limit. An action with its own `[RequestSizeLimit]` or `[DisableRequestSizeLimit]` uses that. |
 | `PrivateFormFields` | `IReadOnlyList<string>` | `password`, `passwd`, `pwd`, `pass`, `pw`, `passcode`, `passphrase`, `secret`, `token`, `apikey`, `privatekey`, `credential`, `pin`, `otp`, `totp`, `mfa`, `recovery`, `cvc`, `cvv`, `csc`, `cc`, `card`, `iban`, `ssn`, `bsn` | Words that mark a form field as private: a failed action never hands its value back. Compared without regard to case; words of five letters or more match anywhere in a name, shorter ones as a word of it or at a word's start or end. Configuration adds words to this list; the delegate replaces it. See [what a failed post hands back](../guides/actions-and-forms.md#what-a-failed-post-hands-back). |
 | `NoReloadCookies` | `IReadOnlyList<string>` | none | Names of cookies an action may set or delete without making the client router forget its pages and load the page again in every tab: a client call whose response writes only these, or these and the antiforgery cookie, is not marked `X-Netjes-Cookies: changed`. For a cookie that changes nothing another page shows, such as a cart's. Compared with their case. A name that ends in `*` is a prefix: `.app.cart.*` covers every cookie whose name starts with `.app.cart.`, such as one per store. A bare `*`, a prefix with nothing before the `*`, a `*` anywhere but at the end and an empty name stop the app at startup with an `OptionsValidationException`. The cookie of every cookie authentication scheme counts whatever the list says, named or covered by a prefix, compared in any case, so signing in or out always reloads. See [cookies that change nothing on screen](../guides/actions-and-forms.md#cookies-that-change-nothing-on-screen). |
 
@@ -123,9 +123,9 @@ Output-cached pages store the shared props with the page, so they must not depen
 | `MaxSourceBytes` | `long` | `20971520` (20 MB) | The largest source image read, including registered public sources and inputs to the transformer. |
 | `MaxConcurrency` | `int` | one per CPU | How many images are processed at once. This includes reads for local files. |
 | `MaxRemoteFetches` | `int` | `16` | How many remote images are fetched at once, in slots of their own, kept until the image is processed. |
-| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups and, separately, how many streams may run at once. A source holds a slot through cleanup, including after a timeout or disconnect. A stream also holds its slot through processing to bound buffered images. |
-| `MaxQueue` | `int` | `1000` | How many requests may wait for a slot in each pool. Beyond that limit, the optimizer answers 503 with `Retry-After`. |
-| `CacheDuration` | `TimeSpan` | 7 days | How long the output cache keeps an optimized image. Browsers may keep local files and remote images for the same time. Copies from registered public sources must revalidate. |
+| `MaxSourceFetches` | `int` | `16` | How many registered-source metadata lookups run at once, and separately how many streams. A source holds a slot through cleanup, including after a timeout or disconnect. A stream also holds its slot through processing to bound buffered images. |
+| `MaxQueue` | `int` | `1000` | How many requests wait for a slot in each pool. Beyond that, the optimizer answers 503 with `Retry-After`. |
+| `CacheDuration` | `TimeSpan` | 7 days | How long the output cache keeps an optimized image. Browsers keep local files and remote images for the same time. Copies from registered public sources must revalidate. |
 | `AllowSvg` | `bool` | `false` | Let the public optimizer serve SVG files unprocessed and sandboxed. The private transformer always rejects SVG inputs. |
 | `Path` | `string` | `/_netjes/image` | The endpoint's path, used with one leading slash and none trailing. Other spellings of it are refused. |
 
@@ -183,7 +183,7 @@ A configuration section sent to the browser with the first document and read wit
 | `NETJES_TOKEN` | the sidecar | The token every request to it must carry. Netjes sets it; set it yourself only to run `sidecar/server.mjs` by hand. |
 | `DOTNET_USE_POLLING_FILE_WATCHER` | ASP.NET Core | In development, polls `app/` for changes (every four seconds) instead of using file system events; the template's development image sets it. |
 
-Netjes passes the sidecar its other settings (mode, root, ports, timeouts) itself.
+Netjes passes the sidecar its other settings (mode, root, ports, timeouts).
 
 ## MSBuild properties
 

@@ -1,6 +1,6 @@
 # Vite plugin
 
-`netjes()` from `netjes/vite` is the Vite plugin every Netjes app uses. This page lists its options and everything it adds to the Vite config, for when you need to change the build, turn part of the default stack off, or understand what the dev server serves.
+`netjes()` from `netjes/vite` is the Vite plugin every Netjes app uses. This page lists its options and what it adds to the Vite config.
 
 ```ts
 // vite.config.ts
@@ -12,7 +12,7 @@ export default defineConfig({
 });
 ```
 
-`netjes()` adds its own `@vitejs/plugin-react` and the Netjes plugin. It integrates `@tailwindcss/vite` unless Tailwind is off and adds a stylesheet hook for listed page packages. Put any plugins of your own next to it in `plugins`.
+`netjes()` includes `@vitejs/plugin-react`, includes `@tailwindcss/vite` unless `tailwind` is `false`, and hooks the stylesheet for listed page packages. Put your own plugins next to it in `plugins`.
 
 ## Options
 
@@ -39,27 +39,27 @@ netjes({
 | `packages` | `readonly string[]` | `[]` | The [page packages](#page-packages) the app mounts, by npm name. Each must be installed, and needs Tailwind on. |
 | `react` | `Options` of `@vitejs/plugin-react` | none | Passed to `@vitejs/plugin-react`, which the plugin includes. |
 
-`query` options are written into the browser bundle as literals, so they can be plain values only: numbers (`Infinity` too), strings, booleans, `null`, arrays and plain objects. A function, such as a `retry` callback, fails when the config loads, with an error naming the option; set those per query, as in `useQuery({ retry })`.
+`query` options are written into the browser bundle as literals, so they take plain values only: numbers (`Infinity` too), strings, booleans, `null`, arrays and plain objects. A function, such as a `retry` callback, fails when the config loads, with an error naming the option. Set functions per query: `useQuery({ retry })`.
 
-With Tailwind on, the plugin uses Node's ESM import conditions to resolve `@tailwindcss/vite` from the app's Vite root, including versions that only export an `import` entry. It falls back to resolution from `netjes` when the app cannot find it. If loading fails, install it (`npm install -D tailwindcss @tailwindcss/vite`) or pass `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
+With Tailwind on, the plugin resolves `@tailwindcss/vite` from the app's Vite root with Node's ESM import conditions, so versions that export only an `import` entry work. When the app does not have it, the plugin resolves it from `netjes`. If loading fails, run `npm install -D tailwindcss @tailwindcss/vite` or set `tailwind: false`. Page packages need Tailwind, so `packages` together with `tailwind: false` fails the config.
 
 ## What it adds
 
 ### The page module map
 
-The plugin provides `virtual:netjes/pages`, a map of every convention file under `appDir`: `page`, `layout`, `template`, `loading`, `error`, `not-found`, `forbidden`, `unauthorized`, `global-error` and `default`, as `.tsx` or `.jsx`, and of every convention file of the [page packages](#page-packages) it lists. The client entry and the server entry load pages from it by the file id the server names in each payload, under the key `/` and that id: `/app/blog/page.tsx`, `/@netjes-examples/help-center/app/page.tsx`. The module also exports `appDir` as the plugin has it, which `renderDocument` in `netjes/testing` builds a page's route and segments from ([the document](../guides/testing.md#the-document)), and `packages`, each listed package's name and folder of pages (`[]` when there are none). Other files in `appDir` are colocated code and not routes, except a route handler, which stops the build ([Builds](#builds)).
+The plugin provides `virtual:netjes/pages`, a map of every convention file under `appDir`: `page`, `layout`, `template`, `loading`, `error`, `not-found`, `forbidden`, `unauthorized`, `global-error` and `default`, as `.tsx` or `.jsx`, and of every convention file of the [page packages](#page-packages) it lists. The client entry and the server entry load pages from it by the file id the server names in each payload, under the key `/` and that id: `/app/blog/page.tsx`, `/@netjes-examples/help-center/app/page.tsx`. The module also exports `appDir` as the plugin has it, which `renderDocument` in `netjes/testing` builds a page's route and segments from ([the document](../guides/testing.md#the-document)), and `packages`, each listed package's name and folder of pages (`[]` when there are none). Other files in `appDir` are colocated code, not routes. A route handler stops the build ([Builds](#builds)).
 
-In development the map is rebuilt when Vite's watcher reports a page file added or removed. When the server routes a page file the map does not have yet, the Node process that renders pages asks the plugin to build the map again from the files on disk and renders once more, so a new page works on its first request.
+In development the map is rebuilt when Vite's watcher reports a page file added or removed. When the server routes a page file the map lacks, the Node process that renders pages asks the plugin to rebuild the map from the files on disk and renders again, so a new page works on its first request.
 
 ### Page packages
 
-A page package brings pages, layouts and boundaries for an app to mount at a prefix, in two halves: an npm package with the page files, and a NuGet package with their C# side, which the .NET app mounts. The npm half's `package.json` marks it with a `netjes` field and names the Netjes versions it supports in `peerDependencies`:
+A page package brings pages, layouts and boundaries that an app mounts at a prefix. It has two halves: an npm package with the page files, and a NuGet package with their C# side, which the .NET app mounts. The npm half's `package.json` has a `netjes` field and names the Netjes versions it supports in `peerDependencies`:
 
 ```json
 {
   "name": "@netjes-examples/help-center",
-  "version": "1.2.0",
-  "peerDependencies": { "netjes": "^0.0.4" },
+  "version": "0.0.6",
+  "peerDependencies": { "netjes": "^0.0.6" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Netjes.Examples.HelpCenter" }
 }
 ```
@@ -71,7 +71,7 @@ A page package brings pages, layouts and boundaries for an app to mount at a pre
 | `css` | none | A stylesheet the app's Tailwind build imports, such as the package's `@theme` tokens. |
 | `nuget` | none | The NuGet package of its C# half. |
 
-Every path is relative and stays inside the package: no `..` or `.`, no leading `/`, no `\`, no drive letter. A package ships its pages as TypeScript, which the app's build compiles; the package type-checks them in its own CI, since the app's `tsc` does not see them.
+Every path is relative and stays inside the package: no `..` or `.`, no leading `/`, no `\`, no drive letter. A package ships its pages as TypeScript, which the app's build compiles. The app's `tsc` does not see them, so the package type-checks them itself.
 
 For each package in `packages`, the plugin:
 
@@ -82,9 +82,9 @@ For each package in `packages`, the plugin:
 - writes it into the client build's record ([Builds](#builds)), and stops both builds on a route handler in it, named by its file id;
 - sets up the dev server for it ([Resolution and dependencies](#resolution-and-dependencies), [The dev server](#the-dev-server)).
 
-The config fails, in one line that names the package and the fix, for a package that is not installed (`npm install <name>`), one whose `package.json` has no `netjes` field or no `peerDependencies.netjes`, a path in the field that leaves the package, a folder of pages, a `css` file or a `sources` folder the package lacks (a package whose `files` leave its pages out of what it publishes, for one), a name listed twice, and a name that equals the app's folder of pages or its first folder (`app`, or `src` for `src/app`), whose ids would look like the app's.
+The config fails, with one line that names the package and the fix, for a package that is not installed (`npm install <name>`), one whose `package.json` has no `netjes` field or no `peerDependencies.netjes`, a path in the field that leaves the package, a folder of pages, a `css` file or a `sources` folder the package lacks (a package whose `files` leave its pages out of what it publishes, for one), a name listed twice, and a name that equals the app's folder of pages or its first folder (`app`, or `src` for `src/app`), whose ids would look like the app's.
 
-It also fails when a package's `peerDependencies.netjes` leaves out the installed `netjes`, with `netjes: @netjes-examples/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.5`. The range is read as npm reads it: `^0.0.4` holds 0.0.4 alone, a prerelease such as `0.0.5-rc.1` is in a range only when the range names a prerelease of 0.0.5, and a range that is none, such as `latest`, holds no version. `vite build` stops on it, and in development the sidecar reports it as the Vite dev server failing to start (`NETJES_FAILED {"reason":"vite-failed",...}`). The .NET app checks the same range against the Netjes it runs ([C# API](csharp-api.md#mappagepackage)).
+It also fails when a package's `peerDependencies.netjes` does not include the installed `netjes`: `netjes: @netjes-examples/help-center 0.0.6 supports Netjes ^0.0.5; this app runs Netjes 0.0.6`. The range is read as npm reads it: `^0.0.5` holds 0.0.5 alone, a prerelease such as `0.0.5-rc.1` is in a range only when the range names a prerelease of 0.0.5, and a value that is not a range, such as `latest`, holds no version. `vite build` stops on it, and in development the sidecar reports it as the Vite dev server failing to start (`NETJES_FAILED {"reason":"vite-failed",...}`). The .NET app checks the same range against the Netjes it runs ([C# API](csharp-api.md#mappagepackage)).
 
 In development, when the .NET app renders a page of an installed page package that `packages` leaves out, the render fails with `netjes: no module for <id> in this build: add '<name>' to netjes({ packages }) in vite.config.ts`, naming the app's Vite config.
 
@@ -108,8 +108,8 @@ In development, when the .NET app renders a page of an installed page package th
   "packages": [
     {
       "name": "@netjes-examples/help-center",
-      "version": "1.2.0",
-      "netjes": "^0.0.4",
+      "version": "0.0.6",
+      "netjes": "^0.0.6",
       "pages": "app",
       "files": { "@netjes-examples/help-center/app/page.tsx": "node_modules/@netjes-examples/help-center/app/page.tsx" },
       "nuget": "Netjes.Examples.HelpCenter"
@@ -130,7 +130,7 @@ Both builds stop on a route handler in `appDir` or in a page package's folder of
 
 ### Service worker
 
-Set `netjes({ serviceWorker: 'sw.ts' })` to compile the app's worker after the client build. Vite bundles the entry and its imports into one classic script at `dist/client/sw.js`. The fixed filename lets browsers check the same URL for updates across deploys. The worker can use `__NETJES_BUILD__`, a string with the first 12 hexadecimal digits of the client manifest's SHA-256 hash. To use it in TypeScript, add `declare const __NETJES_BUILD__: string;` to the worker source.
+`netjes({ serviceWorker: 'sw.ts' })` compiles the app's worker after the client build. Vite bundles the entry and its imports into one classic script at `dist/client/sw.js`. The filename is fixed, so browsers check the same URL for updates across deploys. The worker reads `__NETJES_BUILD__`, a string with the first 12 hexadecimal digits of the client manifest's SHA-256 hash. In TypeScript, add `declare const __NETJES_BUILD__: string;` to the worker source.
 
 Register the worker from browser code with [`registerServiceWorker()`](react-api.md#registerserviceworker). For an app under `/docs`, the script URL is `/docs/sw.js` and its scope is `/docs/`. The dev server skips the worker build.
 
@@ -143,9 +143,9 @@ Register the worker from browser code with [`registerServiceWorker()`](react-api
 
 ### TypeScript setup
 
-`netjes` ships its modules as JavaScript with declaration files (`.d.ts`), so the app's `tsc` checks the app's own code against the declarations of `netjes`, not against its sources. The app may add stricter compiler options, such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature`: the declarations pass under them, with `skipLibCheck` on or off. They resolve under `moduleResolution` `bundler` (the template's), `node16` and `nodenext`, which read the package's `exports`.
+`netjes` ships its modules as JavaScript with declaration files (`.d.ts`), so the app's `tsc` checks the app's own code against the declarations of `netjes`, not against its sources. The declarations pass under stricter compiler options such as `exactOptionalPropertyTypes` and `noPropertyAccessFromIndexSignature`, with `skipLibCheck` on or off. They resolve under `moduleResolution` `bundler` (the template's), `node16` and `nodenext`, which read the package's `exports`.
 
-The TypeScript sources ship in the package too: the declaration maps and source maps point at them, so an editor's go to definition and a stack trace lead to the TypeScript.
+The TypeScript sources ship in the package, and the declaration maps and source maps point at them: go to definition and stack traces lead to the TypeScript.
 
 An app or a page package can extend `netjes/tsconfig.strict-app.json` for the strict React and TypeScript compiler options and set its own `include` and `compilerOptions.types`. See [pnpm workspaces](../guides/page-packages.md#pnpm-workspaces) for a page package's config.
 
@@ -173,8 +173,8 @@ In development the .NET app starts a Node process that runs the Vite dev server 
 - The process resolves Vite from the app root, so the dev server uses the app's installed Vite even when `netjes` is linked from elsewhere. If it finds no app Vite, it tries resolution from `netjes`. If the app's version is outside the `vite` peer range (`>=7`), it logs one warning at startup and uses the same fallback.
 - It listens on port 5173, which `Netjes:ViteDevPort` changes, with `strictPort`: the browser loads modules and hot updates from that port, so when something else has it the dev server does not move to another one. It waits up to five seconds for the port, saying so in the log, since the app that `dotnet watch` restarted may still be letting go of it; when the app begins to stop, its dev server lets go of the port at once, while the app finishes its requests. A port that is still taken after the wait makes the app log that the port is in use and how to move Vite (`Netjes__ViteDevPort=5174`), in one line, and stop with exit code 1; `netjes dev` checks the port before it starts the app.
 - When it does not start for another reason, such as an error in `vite.config.ts` or a package the config imports that is not installed, the app logs what Vite reported, its code frame included, and what to do (`npm install` for a package it cannot find), in one log entry, and stops with exit code 1.
-- It binds to `localhost`. `NETJES_VITE_HOST=0.0.0.0` in the environment of `npm run dev` exposes it to the network, as the template's development container does; `NETJES_VITE_ORIGIN` sets the origin the browser uses, when it reaches the server by another address.
-- It may read files from the workspace root, unless your config sets `server.fs.allow`, from the `netjes` package, and from each page package, by its real path.
+- It binds to `localhost`. `NETJES_VITE_HOST=0.0.0.0` in the environment of `npm run dev` exposes it to the network, as the template's development container does. `NETJES_VITE_ORIGIN` sets the origin the browser uses when it reaches the server by another address.
+- It reads files from the workspace root (unless your config sets `server.fs.allow`), from the `netjes` package, and from each page package by its real path.
 - It watches the pages and sources of each page package that lies outside `node_modules` (linked by a workspace or `npm link`), and a page that comes or goes there rebuilds the page module map.
 
 The dev server's root is the app's folder, which also holds the .NET side, so the plugin denies these to the dev server, on top of Vite's own defaults (`.env`, `.env.*`, certificates and `.git`):
@@ -185,4 +185,4 @@ The dev server's root is the app's folder, which also holds the .NET side, so th
 - Compose files (`compose*.yml`, `docker-compose*.yml`, and `.yaml`);
 - the `bin/`, `obj/` and `dist/server/` folders below the workspace root, and below each page package, wherever it lies: a package linked from outside the workspace holds its C# half's build output there.
 
-A `server.fs.deny` of your own is added to that list. Everything else under the allowed folders is readable by anyone who can reach the port, which is why the server binds to localhost: expose it only on a network you trust.
+A `server.fs.deny` of your own is added to that list. Everything else under the allowed folders is readable by anyone who can reach the port, so the server binds to localhost. Expose it only on a network you trust.

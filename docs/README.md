@@ -1,40 +1,40 @@
 # Netjes documentation
 
-Every page of the Netjes documentation, with a line on what it covers. Start with the tutorial if you are new; the guides cover one topic each, the reference pages list every API and option, and the architecture page and the design decisions are for people who change Netjes itself.
+Every page of the Netjes documentation, with a line on what it covers. New to Netjes? Start with [Getting started](getting-started.md). The guides cover one topic each, the reference pages list every API and option, and the architecture page and the design decisions are for people who change Netjes itself.
 
 ## Start here
 
-- [Getting started](getting-started.md): a tutorial from `npx netjes new` to an app running in Docker, with a page, a C# loader, a server action and tests, and how to debug the app from an IDE.
-- [Coming from Next.js](coming-from-nextjs.md): each App Router concept and its Netjes counterpart, and where the two differ.
+- [Getting started](getting-started.md): a tutorial from `npx netjes new` to an app running in Docker: a page, a C# loader, a server action, tests and debugging from an IDE.
+- [Coming from Next.js](coming-from-nextjs.md): each App Router concept next to its Netjes counterpart, and where the two differ.
 
 ## Guides
 
-One topic each, in four groups that follow how an app is made: build its pages, render them, publish the site and run the app.
+One topic each, in four groups that follow how an app is made: build the pages, render them, publish the site, run the app.
 
 ### Build
 
 - [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, redirects and 410 responses for missing addresses (`MapNotFoundHandler`), parallel and intercepting routes, the client router and its hooks, focus and announcements after a navigation, base paths, locales (the redirect to the visitor's locale, the default locale without a prefix, `hreflang` alternates), endpoints next to pages and route warnings.
 - [Data loading](guides/data-loading.md): page and layout loaders, shared props, public configuration, the generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#.
 - [Actions and forms](guides/actions-and-forms.md): server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads.
-- [Page packages](guides/page-packages.md): mounting a package's pages, loaders and actions at a prefix, how its folders merge with the app's, replacing one of its pages, protecting it, its 404, and writing a page package of your own.
+- [Page packages](guides/page-packages.md): mounting a package's pages, loaders and actions at a prefix, how its folders merge with the app's, replacing one of its pages, protecting it, its 404 and writing your own.
 
 ### Render
 
 - [Rendering and streaming](guides/rendering-and-streaming.md): the Node processes that render pages, streamed documents, `loading.tsx` and `Page.Defer`, crawlers, the client-rendered fallback, `dynamic()` and error pages.
 - [Caching](guides/caching.md): the default `Cache-Control`, output-cached pages and why none is cached in the Development environment, what keys an entry and the query keys a page reads, endpoints that are not pages, tags added by loaders at render time (`IPageCacheTags` and `WithCacheTags`), revalidation, draft mode and CDNs.
-- [Offline pages](guides/offline.md): the pages a service worker keeps for a visitor, from `netjes/service-worker`: what the server marks, one cache per visitor, whose pages they are and when they are dropped, keeping pages ahead, clearing them after a sign-out, the fallback page, what it promises and what it leaves to the app, and the rules for a worker of your own.
+- [Offline pages](guides/offline.md): the pages a service worker keeps for a visitor, from `netjes/service-worker`: what the server marks, one cache per visitor, when pages are dropped, keeping pages ahead, clearing them after a sign-out, the fallback page, and the rules for a worker of your own.
 - [Images](guides/images.md): `<Image>`, the image endpoint and its limits, public files from an app's file store (`AddNetjesImageSource`), aspect cuts around a crop and focal point, private raster resizing (`IImageTransformer`), and image processing with SkiaSharp.
 
 ### Publish
 
 - [Metadata](guides/metadata.md): titles and head tags from page files and from C#, static and generated social images beside routes (`opengraph-image`, `twitter-image`), icon and manifest files, the viewport, the metadata base, an installable app, the sitemap, `robots.txt` and `<Script>`.
 - [Static export](guides/static-export.md): `netjes export`, static parameters, what cannot be exported, the sitemap, `robots.txt` and other endpoints as files (`.IncludeInExport()`), and Content-Security-Policy for exported pages.
-- [Redirects, rewrites and headers](guides/redirects-rewrites-headers.md): what Next.js configures in `next.config.js`, done with ASP.NET Core.
+- [Redirects, rewrites and headers](guides/redirects-rewrites-headers.md): what Next.js configures in `next.config.js`, done in ASP.NET Core.
 
 ### Run
 
 - [Security](guides/security.md): the default headers, Content-Security-Policy in production and in Development and the warnings Netjes logs for a policy, zod without compiled parsers in the browser, antiforgery and origin checks, body limits, redirects and the other defaults.
-- [Testing](guides/testing.md): component and page tests with Vitest and `netjes/testing`, failing queries and fake timers included, a page's whole document with `renderDocument`, C# tests of loaders and actions and the test project a new app has, Playwright, a new app's suite and waiting for hydration, and the checks for CI.
+- [Testing](guides/testing.md): component and page tests with Vitest and `netjes/testing` (failing queries and fake timers included), a page's whole document with `renderDocument`, C# tests of loaders and actions, the test project a new app has, Playwright, waiting for hydration and the checks for CI.
 - [Deployment](guides/deployment.md): publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry, proxies and streamed responses through them.
 - [Coding agents](guides/coding-agents.md): `llms.txt`, the `AGENTS.md` and skill that new apps get, and `netjes agents` for existing ones.
 
@@ -43,6 +43,7 @@ One topic each, in four groups that follow how an app is made: build its pages, 
 - [React API](reference/react-api.md): every export of the `netjes` npm package: components, hooks, functions, `netjes/testing`, `netjes/vitals` and `netjes/zod`.
 - [C# API](reference/csharp-api.md): every public type and extension method of the `Netjes` and `Netjes.Images.SkiaSharp` packages.
 - [Options](reference/options.md): every `NetjesOptions` property and `Netjes:*` configuration key, with its type, default and effect.
+- [Error handling](error-handling.md): what answers a missing address, what runs before `MapNotFoundHandler`'s handler, how client navigations follow its redirect and when a cache keeps its answer.
 - [The netjes command](reference/cli.md): every command, option, exit code and environment variable of the CLI.
 - [Vite plugin](reference/vite-plugin.md): the options of `netjes()`, what it adds to the Vite config and the dev server, and how an app's TypeScript checks against the package's declarations.
 
@@ -143,7 +144,7 @@ Each decision record says what was decided, the alternatives, and what follows f
 
 ## The project
 
-- [Roadmap](roadmap.md): what is planned, and what is left out by design.
+- [Roadmap](roadmap.md): what is in progress, what comes next and what is left out by design.
 - [Changelog](../CHANGELOG.md): what each release contains.
 - [Contributing](../CONTRIBUTING.md): how to propose and make a change.
 - [Security policy](../SECURITY.md): how to report a vulnerability, and the security model.
@@ -152,5 +153,5 @@ Each decision record says what was decided, the alternatives, and what follows f
 
 - [Blog](../examples/Blog/README.md): a blog with a docs section, a guestbook, a JSON API, streaming, images and a static export.
 - [TaskBoard](../examples/TaskBoard/README.md): a multi-tenant project tracker on Postgres, with authentication and a production Docker Compose stack.
-- [HelpCenter](../examples/HelpCenter/README.md): a page package, a help center that the Blog mounts at `/help` and TaskBoard in its marketing group, with one of its pages replaced.
+- [HelpCenter](../examples/HelpCenter/README.md): a page package, a help center that the Blog mounts at `/help` and TaskBoard mounts in its marketing group, with one of its pages replaced.
 - [netjes on npm](../packages/netjes/README.md), [Netjes on NuGet](../src/Netjes/README.md) and [Netjes.Images.SkiaSharp](../src/Netjes.Images.SkiaSharp/README.md): what each package holds and how to install it.

@@ -9,7 +9,7 @@ description: Use when making any change to Netjes itself (the C# library, the np
 
 - One branch per change, off `main`: `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `test/…`, `chore/…`.
 - For parallel work, use a worktree per branch: `git worktree add ../netjes-worktrees/<name> -b <branch> main`, then `npm ci && npm run build` in it. Contributors need Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (`netjes info` checks it) and the .NET SDK named in `global.json` (10.0.405 or newer). Worktrees share one machine, so only one of them runs an end-to-end suite at a time (see `netjes-verification`).
-- New scope found along the way gets its own branch. Note it and finish the current one first.
+- Scope you find along the way gets its own branch. Note it and finish the current branch first.
 
 ## 2. Find the shape before the code
 
@@ -20,7 +20,7 @@ description: Use when making any change to Netjes itself (the C# library, the np
 ## 3. Test first
 
 1. Write one test for the next behaviour:
-   - .NET: xUnit in `tests/Netjes.Tests`, usually an endpoint test through the test app helpers, with names like `Thing_Scenario_Outcome`.
+   - .NET: xUnit in `tests/Netjes.Tests`, an endpoint test through the test app helpers where possible, named `Thing_Scenario_Outcome`.
    - JS: Vitest in `packages/netjes/test`, using Testing Library and MSW.
    - Example behaviour: the example's own tests.
 2. Run it and read the failure. It must fail on the behaviour, not on a compile error or a missing import.
@@ -28,7 +28,7 @@ description: Use when making any change to Netjes itself (the C# library, the np
 4. For a fix, the test reproduces the bug. For security-relevant code, add tests for the bypasses too: encodings, casing, alternative code paths, and both the C# and JS sides.
 5. Repeat. Commit after each green step.
 
-Tests that pin internal details are hard to keep. Assert what an app or a browser can observe: status, headers, payload, rendered DOM.
+Assert what an app or a browser can observe: status, headers, payload, rendered DOM. Tests that pin internal details break on every refactor.
 
 ## 4. Docs and decisions
 
@@ -47,7 +47,7 @@ Tests that pin internal details are hard to keep. Assert what an app or a browse
 
 ## 6. Ready for review
 
-The branch is ready when `netjes-verification`'s gate passes and the diff contains nothing unrelated. A reviewer checks four things:
+The branch is ready when `netjes-verification`'s gate passes and the diff holds nothing unrelated. A reviewer checks four things:
 - the change does what it claims (ideally by reproducing it);
 - the new tests fail with the change reverted;
 - nothing else regressed;

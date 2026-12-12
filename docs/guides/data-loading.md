@@ -1,6 +1,6 @@
 # Data loading
 
-This guide is for app developers. It covers how a page and its layouts get their data: C# loaders that run in the request, props shared by every page, public configuration, the TypeScript types and zod schemas generated from the C# types, typed URLs for the app's endpoints, and server state through TanStack Query. Netjes has no React Server Components: a C# loader does the work a server component would, and React renders what it is sent ([ADR 0010](../decisions/0010-app-router-with-csharp-layout-loaders.md)).
+This guide is for app developers. It covers how pages and layouts get their data: C# loaders that run in the request, shared props, public configuration, TypeScript types and zod schemas generated from C# types, typed endpoint URLs and server state with TanStack Query. Netjes has no React Server Components: a C# loader does the work a server component would, and React renders what it receives ([ADR 0010](../decisions/0010-app-router-with-csharp-layout-loaders.md)).
 
 ## A page loader
 
@@ -38,13 +38,13 @@ app.MapPages(); // every other page file, plus the 404 fallback
 
 Map loaders before `app.MapPages()`. `MapPageLoader` fails at startup when no page file matches the pattern, and lists the pages there are. Put each feature's loaders and actions in one static class under `Features/`, as the template and the examples do.
 
-Under `npm run dev`, `dotnet watch` applies a change inside a loader to the running app. A new `MapPageLoader`, like any code that runs once at startup, waits for a restart (Ctrl+R in the terminal that runs it): until then the page renders without the new loader's props.
+Under `npm run dev`, `dotnet watch` applies a change inside a loader to the running app. A new `MapPageLoader`, like any code that runs once at startup, needs a restart (Ctrl+R in the terminal that runs it). Until then the page renders without the new loader's props.
 
 The loader runs for the first document and again for every client navigation to the page: the same endpoint answers both, with HTML for a document and the page's payload as JSON for the client router.
 
 ## Reading props in a page
 
-[`definePage`](../reference/react-api.md#definepage) takes the page's schema from the generated file and the component. It validates the props before rendering, so the component gets parsed, typed props instead of trusting the JSON:
+[`definePage`](../reference/react-api.md#definepage) takes the page's schema from the generated file and the component. It validates the props before rendering, so the component receives parsed, typed props:
 
 ```tsx
 // app/blog/[slug]/page.tsx
@@ -62,7 +62,7 @@ export default definePage(pages['/blog/[slug]'], function Post({ post }) {
 });
 ```
 
-`pages['/blog/[slug]']` is the zod schema of `PostProps`, written from the loader's return type. Props the schema rejects throw `Invalid props: ...` to the nearest error boundary. `definePage` works with any [Standard Schema](https://standardschema.dev) library, so a hand-written valibot or arktype schema works as well, and so does a generated schema extended where no C# type fits, such as `pages['/blog/[slug]'].extend({ canonical: Href })` for a link in a type the app cannot change. Dates arrive as ISO strings (`z.iso.date()`, `z.iso.datetime()`), as System.Text.Json writes them.
+`pages['/blog/[slug]']` is the zod schema of `PostProps`, written from the loader's return type. Props the schema rejects throw `Invalid props: ...` to the nearest error boundary. `definePage` accepts any [Standard Schema](https://standardschema.dev) library, so a hand-written valibot or arktype schema works. So does a generated schema extended where no C# type fits: `pages['/blog/[slug]'].extend({ canonical: Href })` adds a link to a type the app cannot change. Dates arrive as ISO strings (`z.iso.date()`, `z.iso.datetime()`), as System.Text.Json writes them.
 
 A page without a loader renders with no props, and its schema is `z.object({})`.
 
@@ -89,7 +89,7 @@ On a `PageResult`:
 | `.WithQuery(key, data)` | Seed the page's TanStack Query cache ([Server state](#server-state-with-tanstack-query)). |
 | `.Props` | On `PageResult<T>`: the props, for a unit test of the loader; null for a redirect or a not-found. |
 
-Every untyped result converts to `PageResult<T>`, so a loader can return either from the same lambda, and C# infers `PageResult<PostProps>` as its type. That inferred type is how the generator knows the props.
+Every untyped result converts to `PageResult<T>`, so one lambda can return `Page.Props(...)` and `Page.NotFound()`, and C# infers `PageResult<PostProps>`. The generator reads the props type from that inferred type.
 
 `Page.Redirect` accepts relative URLs and http(s) URLs. It throws for any other scheme, and for a `%` before the first `:` or `/`, which could hide a scheme (`javascript%3A`); start a relative URL with `/` or `./`. Root-relative URLs get the app's base path. `Page.IsLocalUrl(url)` checks a URL by the same rules as `LocalRedirect`, for a fallback instead of an exception:
 
@@ -105,7 +105,7 @@ private static PageResult<AuthPageProps> AuthPage(string? returnUrl, ClaimsPrinc
 
 ## Binding
 
-A page loader binds like a minimal API GET handler. Its parameters can be:
+A page loader binds like a minimal API GET handler. Its parameters are:
 
 - route values, by name in any case: `string slug` for `[slug]`, and the parameters of a route group the loader is mapped in (`app.MapGroup("/{tenant}")`);
 - the query string, for simple parameters that are not route values: `string? q`, `int? page`, `string[] tags`;
@@ -123,17 +123,16 @@ app.MapPageLoader("/projects/[id]", async (
 
 A route value binds only to a single value: a catch-all's value is its segments joined by `/` (`"getting-started/routing"`), and an optional catch-all without segments is `null`. A parameter whose name matches no route value binds from the query string, so `(string id)` on `/blog/[slug]` reads `?id=`. Netjes warns about that at startup ([Route warnings](routing.md#route-warnings)).
 
-Minimal APIs refuse an inferred request body on a GET endpoint, so a loader reads none. A complex type that is not a registered service needs `[AsParameters]`, which binds its properties from the route and the query string, or a static `BindAsync` method that binds it from the request:
+Minimal APIs refuse an inferred request body on a GET endpoint, so a loader reads none. A complex type that is not a registered service needs `[AsParameters]`, which binds its properties from the route and the query string, or a static `BindAsync` method:
 
 ```csharp
-
 public sealed record TaskFilter(string? Q, string? Priority);
 
 // Binds filter.Q and filter.Priority from ?q=login&priority=high.
 app.MapPageLoader("/projects/[id]", (string id, [AsParameters] TaskFilter filter, TaskBoardDb db) => ...);
 ```
 
-Without `[AsParameters]`, minimal APIs would take `TaskFilter` for the request body, so `MapPageLoader` stops the app at startup with an `InvalidOperationException` that names the page, the parameter and its type, and the fixes that fit the type:
+Without `[AsParameters]`, minimal APIs take `TaskFilter` from the request body, so `MapPageLoader` stops the app at startup with an `InvalidOperationException` that names the page, the parameter and its type, and the fixes that fit the type:
 
 ```text
 The loader of app/projects/[id]/page.tsx (/projects/[id]) cannot bind parameter 'filter' of type TaskFilter: it is not a registered service, has no binding attribute and does not bind itself, so minimal APIs would read it from the request body, which loaders do not read. Mark the parameter [AsParameters] to bind the properties of TaskFilter from the route and the query string, give TaskFilter a static BindAsync method to bind it yourself, or register TaskFilter as a service.
@@ -200,13 +199,13 @@ On a client navigation the router sends the keys of the layouts it holds, and th
 
 A key is an HMAC, signed with `NetjesOptions.SegmentKeySecret`, of the layout's folder, the client build, the user (authentication type, name, identifier and roles) and the route values of the layout's own URL. A layout loader runs again when one of those changes, and is skipped otherwise. Documents, form posts, `router.refresh()` and the refresh after a server action load every layout in full.
 
-A loader must not depend on anything its key does not hold: the query string, cookies, other route values, anything read through `HttpContext`. A loader that reads them keeps what it loaded first while the client navigates within its section.
+A layout loader must not depend on anything its key does not hold: the query string, cookies, other route values, anything read through `HttpContext`. A loader that reads them keeps its first result while the client navigates within its section.
 
-`SegmentKeySecret` is random per process unless you set it (at least 32 bytes). Instances behind a load balancer then do not accept each other's keys and load layouts in full; set the same secret on every instance to share them ([Deployment](deployment.md)).
+`SegmentKeySecret` is random per process unless you set it (at least 32 bytes). Instances behind a load balancer then reject each other's keys and load layouts in full. Set the same secret on every instance to share keys ([Deployment](deployment.md)).
 
 ### Access checks belong in the page loader too
 
-Checks that must see every change belong in authorization conventions, which run on every request, or in the page loader:
+Put checks that must see every change in authorization conventions, which run on every request, or in the page loader:
 
 - A layout loader is skipped while its key holds, so a change it would notice and the key does not hold, such as a membership revoked in the database, goes unseen until the user or the route values change.
 - A layout loader sees only its own URL's route values, so a check on a deeper value (the task in `/projects/[id]/tasks/[taskId]`) cannot be made there. Reading that value through `HttpContext` or a type that binds itself is not caught at startup, and the check is skipped on navigations within the section.
@@ -263,11 +262,11 @@ import { sharedProps } from '../generated/netjes.ts';
 const { user } = useSharedProps(sharedProps);
 ```
 
-Everything in them is sent to the browser. An output-cached page stores them with the page and serves them to every visitor, so derive them from the user (a signed-in user bypasses the output cache), never from cookies or other per-visitor state ([Caching](caching.md)). `NetjesOptions.SharedProps` is the untyped form, for when the type is not known; the generated `sharedProps` is then `z.unknown()`.
+Everything in them is sent to the browser. An output-cached page stores them with the page and serves them to every visitor, so derive them from the user (a signed-in user bypasses the output cache), never from cookies or other per-visitor state ([Caching](caching.md#shared-props-and-cookies)). `NetjesOptions.SharedProps` is the untyped form; the generated `sharedProps` is then `z.unknown()`.
 
 ## Public configuration
 
-`Netjes:PublicConfig` is a configuration section sent to the browser with the first document. Set it in `appsettings.json`, an environment variable (`Netjes__PublicConfig__ApiUrl`) or any other configuration source, and it changes per environment without rebuilding the client ([ADR 0009](../decisions/0009-public-config-at-runtime.md)):
+`Netjes:PublicConfig` is a configuration section sent to the browser with the first document. Set it in `appsettings.json`, an environment variable (`Netjes__PublicConfig__ApiUrl`) or any other configuration source. It changes per environment without a client rebuild ([ADR 0009](../decisions/0009-public-config-at-runtime.md)):
 
 ```json
 {
@@ -314,7 +313,7 @@ The schemas are written from the System.Text.Json contract the app serializes wi
 
 #### Naming a type
 
-A type is named by its own name, so a nested record `AuditFilters.Values` is written as `Values`; the declaring type's name and then the namespace's come in only where two types would share a name. To name a type yourself, put `[TypeScriptName("AuditFilterValues")]` on it: its schema and its type are then `AuditFilterValues`, for a class, a record, a struct, an enum or an interface. The attribute is opt-in, so no type is renamed until you ask. The name is an identifier of ASCII letters, digits, `_` and `$`, no reserved word of a JavaScript module and none of the file's own names (`pages`, `Href`, `z`, ...); two types that ask for one name stop the generator, naming both, and a type that would have had the name by its own name takes another. A type of a page package's export that is given the name of one of the app's own types takes another name in the app's file and keeps the given one in the package's ([C# API](../reference/csharp-api.md#typescriptnameattribute), [ADR 0061](../decisions/0061-typegen-names-a-type-by-attribute-reads-a-form-as-a-record-and-keeps-an-export-in-the-apps-file.md)).
+A type is named by its own name, so a nested record `AuditFilters.Values` is written as `Values`; the declaring type's name and then the namespace's come in only where two types would share a name. To name a type yourself, put `[TypeScriptName("AuditFilterValues")]` on it: its schema and its type are then `AuditFilterValues`, for a class, a record, a struct, an enum or an interface. The attribute is opt-in: no type is renamed without it. The name is an identifier of ASCII letters, digits, `_` and `$`, no reserved word of a JavaScript module and none of the file's own names (`pages`, `Href`, `z`, ...); two types that ask for one name stop the generator, naming both, and a type that would have had the name by its own name takes another. A type of a page package's export that is given the name of one of the app's own types takes another name in the app's file and keeps the given one in the package's ([C# API](../reference/csharp-api.md#typescriptnameattribute), [ADR 0061](../decisions/0061-typegen-names-a-type-by-attribute-reads-a-form-as-a-record-and-keeps-an-export-in-the-apps-file.md)).
 
 #### Derived types added at startup
 
@@ -331,7 +330,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResol
     }));
 ```
 
-`WithAddedModifier` keeps the resolver the options already have (an app's source-generated context, its own modifiers), so a package can add its types without replacing what the app set; assigning a new `DefaultJsonTypeInfoResolver` would drop them.
+`WithAddedModifier` keeps the resolver the options already have (an app's source-generated context, its own modifiers). Assigning a new `DefaultJsonTypeInfoResolver` would drop them.
 
 `Block` needs `[JsonPolymorphic]` (a discriminator name, or the default `$type`) and the modifier adds its derived types, so `Block` is written as `z.discriminatedUnion("kind", [...])` with every member. The modifier runs before the file is written, so a type added this way is in the union as one with `[JsonDerivedType]` is. For the types of a page package that no loader of the app returns, `AddTypeScriptExport` is the way ([Schemas the app reads too](page-packages.md#schemas-the-app-reads-too)).
 
@@ -424,9 +423,9 @@ export function useProjectStats(slug: string) {
 
 `endpointUrl` fills the route with the encoded `slug`, and `useHref` puts the URL under the base path, which a hand-written `` fetch(`/api/projects/${slug}/stats`) `` misses when the app has one ([Endpoint URLs](#endpoint-urls)).
 
-A route group's `"/"` keeps its slash in the key: `app.MapGroup("/api/posts/{slug}/likes").MapGet("/", ...)` is `api['GET /api/posts/{slug}/likes/']`. A JSON endpoint that browsers post to should require a JSON body, so a cross-site form post cannot reach it.
+A route group's `"/"` keeps its slash in the key: `app.MapGroup("/api/posts/{slug}/likes").MapGet("/", ...)` is `api['GET /api/posts/{slug}/likes/']`. A JSON endpoint that browsers post to must require a JSON body, so a cross-site form post cannot reach it.
 
-`MapGet` answers `GET` only. A `HEAD` to its URL goes to whatever else matches the URL, often the not-found page. To answer `HEAD` as well, map the endpoint with `MapMethods(pattern, [HttpMethods.Get, HttpMethods.Head], handler)`; its key stays `GET` and the route, as for `MapGet` ([HEAD requests](routing.md#head-requests)).
+`MapGet` answers `GET` only. A `HEAD` to its URL goes to whatever else matches the URL, often the not-found page. To answer `HEAD` too, map the endpoint with `MapMethods(pattern, [HttpMethods.Get, HttpMethods.Head], handler)`; its key stays `GET` and the route, as for `MapGet` ([HEAD requests](routing.md#head-requests)).
 
 ## Endpoint URLs
 
@@ -482,7 +481,7 @@ An event stream is not JSON, so it has no entry in `api`, but it has an `endpoin
 
 ## Server state with TanStack Query
 
-Netjes provides a TanStack Query `QueryClient`: one per render on the server, and one per page load in the browser, which lasts across client navigations. There is no provider to set up. A loader seeds it with `.WithQuery(key, data)`, and a component that calls `useQuery` with the same key renders that data on the server and on the first client render, without waiting for a fetch:
+Netjes provides a TanStack Query `QueryClient`: one per render on the server, and one per page load in the browser, which lasts across client navigations. No provider is needed. A loader seeds it with `.WithQuery(key, data)`, and a component that calls `useQuery` with the same key renders that data on the server and on the first client render, without waiting for a fetch:
 
 ```csharp
 app.MapPageLoader("/blog/[slug]", (string slug, PostStore store) =>
@@ -499,19 +498,19 @@ const likes = useQuery({ queryKey: ['likes', slug], queryFn: () => fetchLikes(sl
 // likes.data is there on the first render
 ```
 
-Keep each query key in one place on each side (a function in C#, a key factory in TypeScript), so the seed and the query match. Layout loaders can seed queries too.
+Define each query key in one place per side (a function in C#, a key factory in TypeScript) so the seed and the query match. Layout loaders seed queries too.
 
 - Seeded data is fresh for the client's `staleTime`, one minute by default, and is fetched again once stale. Data the browser fetched more recently is kept: an older payload, such as an output-cached page or a page shown again on back, does not replace it. Netjes moves the server's timestamps onto the browser's clock first, so a clock that is off does not make data look older or newer than it is.
 - `staleTime` and `Cache-Control` belong to two different caches, and neither reads the other. `staleTime` is how long the page's TanStack Query cache counts a query's data as fresh. While data is fresh, a mount or a window focus does not call the `queryFn`, whatever `Cache-Control` the earlier answer came with, so an endpoint that answers `no-cache` is not asked again until the query is stale.
 - A refetch of a stale query, or of one that `.Invalidate(key)` names, does call the `queryFn`, and a `fetch` in it goes through the browser's HTTP cache: it is answered from there when the earlier answer is still fresh by its `Cache-Control` (`max-age`), and sent to the server otherwise. A `staleTime` of 0 leaves a query to the HTTP cache: the query is stale at once, so every mount and window focus refetches it, and the endpoint's `Cache-Control` decides how often that reaches the network. A seeded query is then fetched again as it mounts. The headers of an endpoint that is not a page are in [Caching](caching.md#endpoints-that-are-not-pages).
 - After a server action, `.Invalidate(key)` refetches the queries under a key and `.WithQuery(key, data)` sets one, without a refetch ([Actions and forms](actions-and-forms.md#revalidation)).
 - An action or form post that signs someone in or out clears the client, seeded queries included, in every tab of the app ([Signing in and out](actions-and-forms.md#signing-in-and-out)).
-- A query whose fetch fails is tried three more times, after 1, 2 and 4 seconds, before it shows the error, and a failed mutation is not tried again: TanStack Query's defaults. `netjes({ query: { defaultOptions: { queries: { retry: 1, retryDelay: 500 } } } })` sets other numbers for the whole app; there they can only be plain values, since they are written into the bundle ([Vite plugin](../reference/vite-plugin.md#options)). A function, such as a `retry` that looks at the error, goes on the query itself: `useQuery({ retry })`. Component tests try a failed query as often as the app does, without the waits ([Testing](testing.md#queries-that-fail)).
+- A query whose fetch fails is tried three more times, after 1, 2 and 4 seconds, before it shows the error, and a failed mutation is not tried again: TanStack Query's defaults. `netjes({ query: { defaultOptions: { queries: { retry: 1, retryDelay: 500 } } } })` sets other numbers for the whole app; there they can only be plain values, since they are written into the bundle ([Vite plugin](../reference/vite-plugin.md#options)). A function, such as a `retry` that inspects the error, goes on the query: `useQuery({ retry })`. Component tests try a failed query as often as the app does, without the waits ([Testing](testing.md#queries-that-fail)).
 - Configure the client in `vite.config.ts` with `netjes({ query: { defaultOptions } })`, or remove it with `netjes({ query: false })` ([Vite plugin](../reference/vite-plugin.md)).
 
 ## Slow data: `Page.Defer`
 
-A value that is slow and not essential, such as comments or an activity feed, can follow the page instead of holding it up. Make the prop a `Deferred<T>` and fill it with `Page.Defer(...)`:
+A slow, non-essential value such as comments or an activity feed follows the page instead of holding it up. Make the prop a `Deferred<T>` and fill it with `Page.Defer(...)`:
 
 ```csharp
 public sealed record TaskPageProps(TaskDetail Task, Deferred<IReadOnlyList<ActivityItem>> Activity);

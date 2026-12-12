@@ -1,6 +1,6 @@
 # Page packages
 
-This guide is for app developers who mount a page package, and for the people who write one. A page package brings pages, layouts, boundaries, loaders, actions and endpoints for an app to mount at a prefix, as a Razor class library or a Rails engine does for its framework. It comes in two halves of one version: an npm package with the page files, components and styles, and a NuGet package with their C# side. An app mounts it with one C# call and one entry in `vite.config.ts`, and its pages then live under the prefix as if they were the app's own, inside the app's layouts, built by the app's Vite build and routed by ASP.NET Core.
+A page package carries pages, layouts, boundaries, loaders, actions and endpoints that an app mounts at a prefix, as a Razor class library or a Rails engine does. It has two halves of one version: an npm package with the page files, components and styles, and a NuGet package with the C# side. An app mounts it with one C# call and one entry in `vite.config.ts`. Its pages then live under the prefix inside the app's layouts, built by the app's Vite build and routed by ASP.NET Core. This guide is for app developers who mount a package and for people who write one.
 
 The [help center](../../examples/HelpCenter/README.md) in this repository is one: the [Blog](../../examples/Blog/README.md) mounts it at `/help`, and [TaskBoard](../../examples/TaskBoard/README.md) in its marketing group, with one of its pages replaced by its own. The examples below use its names. Why page packages work this way is in [ADR 0049](../decisions/0049-page-packages-are-mounted-into-the-route-table.md) (the route table), [ADR 0050](../decisions/0050-a-page-package-ships-sources-that-the-app-builds.md) (the build), [ADR 0051](../decisions/0051-a-page-package-has-a-generated-file-of-its-own.md) (the generated files and links) and [ADR 0052](../decisions/0052-a-page-package-whose-versions-do-not-fit-stops-the-app.md) (versions).
 
@@ -47,14 +47,14 @@ The two halves are checked against each other, and against Netjes, when the app 
 '@acme/help-center' is mounted but not installed: npm install @acme/help-center@1.2.0
 '@acme/help-center' is mounted but not in the client build: add it to netjes({ packages }) in vite.config.ts and build again
 @acme/help-center is 1.2.0 on npm and Acme.HelpCenter is 1.1.0 on NuGet: install one version of both
-@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.5
+@acme/help-center 1.2.0 supports Netjes ^0.0.4; this app runs Netjes 0.0.6
 ```
 
 The Vite plugin checks the last one too, against the installed `netjes`, and stops the config on it, as it does for a listed package that is not installed or is no page package. `npx netjes info` lists the page packages the app depends on and checks their ranges and the NuGet half's version in the project file ([the netjes command](../reference/cli.md#netjes-info)). `npm run routes` adds a Package column to the route table once something is mounted.
 
 ## The prefix
 
-The prefix is written in folder syntax, as a folder of `app/` would be named, and may hold route groups and values:
+The prefix is written in folder syntax, as a folder of `app/` would be named. It can hold route groups and values:
 
 | Prefix | The package's `contact/page.tsx` | Inside |
 |---|---|---|
@@ -169,7 +169,7 @@ Under the fallback policy, `/help/nope` is then the package's not-found with sta
 
 ## The app's root layout
 
-A package that draws a whole page around its own pages, with a header, navigation and footer, as a back-office package does, should not render inside the app's site header. Keep the app's root layout to what every page needs, and put the site's chrome in a route group layout of its own:
+A package that draws a whole page around its own pages (header, navigation and footer, as a back-office package does) must not render inside the app's site header. Keep the app's root layout to what every page needs and put the site's chrome in a route group layout of its own:
 
 ```text
 app/
@@ -195,17 +195,17 @@ A package's pages are exported, and listed in the sitemap, by the rules for the 
 app.MapHelpCenter("/help").ExcludeFromExport();   // .ExcludeFromSitemap() leaves them out of sitemap.xml
 ```
 
-Both conventions cover the package's pages, not the app's pages under the prefix ([Static export](static-export.md#what-cannot-be-exported)). A package's pages render under the app's Content-Security-Policy and add no inline script of their own. A page that streams cannot work under a policy without a nonce ([Hash-based](security.md#hash-based)), so a package whose pages stream says so (`PagePackage.RequiresNonce`), and the `package-nonce` route warning names an app whose `NetjesOptions.ContentSecurityPolicy` refuses inline scripts without a `{nonce}`.
+Both conventions cover the package's pages, not the app's pages under the prefix ([Static export](static-export.md#what-cannot-be-exported)). A package's pages render under the app's Content-Security-Policy and add no inline script of their own. A page that streams needs a policy with a nonce ([Hash-based](security.md#hash-based)), so a package whose pages stream says so (`PagePackage.RequiresNonce`), and the `package-nonce` route warning names an app whose `NetjesOptions.ContentSecurityPolicy` refuses inline scripts without a `{nonce}`.
 
 ## Updating a package
 
 Install both halves at the new version, then run `npx netjes generate`: the app's generated file routes the package's pages, so a release that adds or renames a page changes it, and `netjes generate --check` fails until it is written again. Apps that skip one half stop at startup with the version line above.
 
-A release can also add a page of a shape the app has, or a segment file in a folder where the app has one. The app then stops at startup, naming both files: replace the package's page with `.Override`, or move the app's.
+A release that adds a page of a shape the app has, or a segment file in a folder where the app has one, stops the app at startup, naming both files. Replace the package's page with `.Override`, or move the app's.
 
 ## Writing a page package
 
-A page package is easiest to develop inside an app that mounts it, as the help center is developed in the Blog: an npm workspace links the npm half into the app's `node_modules`, a project reference brings the C# half, and the app writes the package's generated file.
+Develop a page package inside an app that mounts it, as the help center is developed in the Blog: an npm workspace links the npm half into the app's `node_modules`, a project reference brings the C# half, and the app writes the package's generated file.
 
 ### The npm half
 
@@ -216,7 +216,7 @@ A page package is easiest to develop inside an app that mounts it, as the help c
   "type": "module",
   "files": ["app", "src", "styles", "generated"],
   "exports": { ".": "./src/index.ts", "./generated": "./generated/netjes.ts" },
-  "peerDependencies": { "netjes": "^0.0.4", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
+  "peerDependencies": { "netjes": "^0.0.6", "react": "^19.3.1", "zod": "^4.6.7", "@tanstack/react-query": "^5.105.0" },
   "netjes": { "pages": "app", "sources": ["app", "src"], "css": "styles/help-center.css", "nuget": "Acme.HelpCenter" }
 }
 ```
@@ -246,7 +246,7 @@ A page package can use Netjes's strict TypeScript flags by package name. Set `in
 }
 ```
 
-Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference, including when the app and the page package have separate `node_modules` directories. If you publish a shared config through package exports, expose a JSON entry that both TypeScript and the app's Vite version can resolve.
+Declare each shared config as a devDependency of the workspace package whose config references it. The Vite plugin checks a linked page package's `extends` chain from the config that declares each reference, including when the app and the page package have separate `node_modules` directories. When you publish a shared config through package exports, expose a JSON entry that both TypeScript and the app's Vite version can resolve.
 
 The plugin adds Tailwind `@source` entries for listed page packages. If another workspace library supplies components with Tailwind classes and Tailwind does not scan it, add an `@source` in the app's stylesheet. Use a path relative to that stylesheet. For example, `apps/site/app/globals.css` can include `@source "../../../packages/ui/src";`.
 
@@ -396,7 +396,7 @@ Every entry of one export has the same `appOnly`; an export that mixes them thro
 
 ### Versions
 
-Release both halves together, at one version. The C# half takes it from the project's `<Version>`, the npm half from its `package.json`, and an app that runs two versions stops at startup. Write the range of Netjes versions once, in `peerDependencies.netjes`; the .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.4` holds 0.0.4 alone, so a package that is known to work with later 0.0.x releases states a wider range, such as `>=0.0.4 <0.1.0`.
+Release both halves together, at one version. The C# half takes it from the project's `<Version>`, the npm half from its `package.json`, and an app that runs two versions stops at startup. Write the range of Netjes versions once, in `peerDependencies.netjes`; the .NET app and the Vite plugin both read it as npm does. Before 1.0, `^0.0.6` holds 0.0.6 alone. A package that works with later 0.0.x releases states a wider range, such as `>=0.0.6 <0.1.0`.
 
 ## What is not there
 
@@ -405,4 +405,4 @@ Release both halves together, at one version. The C# half takes it from the proj
 - **Mounting one package twice.** The second mount throws.
 - **A package without Tailwind, files in `public/`, or Yarn Plug'n'Play.**
 - **Removing a package's pages from the client bundle** when the app replaces them or does not mount the package: they are built and shipped all the same.
-- **A way for the app to put its own components into a package's pages.** A package that needs one can read them from a React context of its own, which the app provides in its root layout.
+- **A way for the app to put its own components into a package's pages.** A package that needs one reads them from a React context of its own, which the app provides in its root layout.

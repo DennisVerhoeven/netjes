@@ -5,11 +5,11 @@ description: Use whenever a Netjes change has to be proven to work, before calli
 
 # Proving a Netjes change works
 
-Evidence beats memory. A branch is done when these pass on its final commit and the output shows it.
+A branch is done when these pass on its final commit and you have the output to show it.
 
 ## The gate
 
-Run what the change touches; before a merge to `main`, run all of it.
+Run what the change touches. Before a merge to `main`, run all of it.
 
 | Check | Command | Notes |
 |---|---|---|
@@ -25,7 +25,7 @@ Run what the change touches; before a merge to `main`, run all of it.
 | Packages | `scripts/check-packages.sh` | Packs the NuGet and npm packages and scaffolds an npm app in a temporary folder, outside the repository's `global.json`. It runs the app's Vitest and C# tests, checks that the typecheck covers every TypeScript file, and checks create-vite's React-TS flags and `noPropertyAccessFromIndexSignature`. It mounts the example page package from its packed halves, publishes and serves the app, and runs its Playwright suite. It installs Chromium with `PLAYWRIGHT_SKIP_BROWSER_GC=1` to preserve the cache's other browsers. On Linux outside CI, run `npx playwright install-deps chromium` once first. The workspace check uses the same feed and requires pnpm (`npm install -g pnpm@10.28.2`, the version CI uses). It checks both install layouts, generates types, builds, serves the published app and the linked page module in development, runs one Vitest file, and builds and serves the generated workspace image when Docker is installed. Run `scripts/check-packages-pnpm.sh` on its own after building the npm package to pack and exercise just that workspace. The scripts stop the apps they start by PID. |
 | Script tests | `node --test scripts/test/*.test.mjs` | The checks the release workflow runs before it publishes and the `links` command that moves the package READMEs' links to the tag (`scripts/release.mjs`), the tests of the `llms.txt` generator and the link checker, the docs checks (both decision indexes, the getting-started guide's TypeScript configs, every guide in exactly one group of the docs index, the guides in the index's order in `SECTIONS` and in any line that links four or more, no `;` or lone `#` in a Mermaid sequence diagram), the check that every text file has LF line endings, and the check that the package check's browser install removes no other browser. `npm test` runs them too. |
 
-CI (`.github/workflows/ci.yml`) runs the whole gate on every pull request and push to `main`, in parallel jobs: `build-and-test`, `e2e (Blog)`, `e2e (TaskBoard)` and `packages` on Linux, and `build-and-test (macos-latest)` and `build-and-test (windows-latest)`, which run the build, the type checks, `npm test`, the generated-types and docs checks and the .NET tests without the Docker ones. A failed end-to-end job uploads its Playwright report and traces as an artifact. Run what the change touches locally first; CI is the record that the whole gate passed.
+CI (`.github/workflows/ci.yml`) runs the whole gate on every pull request and push to `main`, in parallel jobs: `build-and-test`, `e2e (Blog)`, `e2e (TaskBoard)` and `packages` on Linux, and `build-and-test (macos-latest)` and `build-and-test (windows-latest)`, which run the build, the type checks, `npm test`, the generated-types and docs checks and the .NET tests without the Docker ones. A failed end-to-end job uploads its Playwright report and traces as an artifact. Run what the change touches locally first. CI is the record that the whole gate passed.
 
 ## End-to-end rules
 
@@ -45,7 +45,7 @@ curl -sI http://127.0.0.1:20581/
 docker rmi -f netjes-check-blog
 ```
 
-Validate a compose file with `docker compose -f … config`. A running container isn't proof that it is healthy: check the health endpoint (`/healthz`).
+Validate a compose file with `docker compose -f <file> config`. A running container is not proof of health: request `/healthz`.
 
 ## Proving a fix, not just a pass
 
@@ -54,6 +54,6 @@ Validate a compose file with `docker compose -f … config`. A running container
 
 ## A test that fails sometimes
 
-Don't rerun it until it passes. Run it alone, then under load (the full suite, or several runs in parallel), and find the race. Common causes are a shared static cache, a process still exiting, a port or file left behind, or a time budget in a test. Fix the cause, and make the test deterministic: count work instead of measuring time, and wait on a signal instead of sleeping.
+Do not rerun it until it passes. Run it alone, then under load (the full suite, or several runs in parallel), and find the race. The usual causes are a shared static cache, a process still exiting, a port or file left behind, and a time budget in a test. Fix the cause and make the test deterministic: count work instead of measuring time, and wait on a signal instead of sleeping.
 
-Rule out the host first. A Playwright trace in which Chromium aborts requests with `net::ERR_NETWORK_CHANGED` means the host's network changed during the run (a container starting or stopping, a VPN or Wi-Fi change); it is not a race in Netjes. In development the aborted requests are often the page's Vite modules, so the page never hydrates and the test times out waiting for something the client would have done.
+Rule out the host first. A Playwright trace in which Chromium aborts requests with `net::ERR_NETWORK_CHANGED` means the host's network changed during the run (a container starting or stopping, a VPN or Wi-Fi change). It is not a race in Netjes. In development the aborted requests are often the page's Vite modules: the page never hydrates and the test times out waiting for the client.

@@ -1,6 +1,6 @@
 # Testing
 
-This guide is for app developers writing tests for a Netjes app: component and page tests in Vitest with the `netjes/testing` harness, tests of C# loaders and actions with `WebApplicationFactory`, end-to-end tests in Playwright, and the checks to run in CI. An app made with `netjes new` has two component tests to start from, in `components/`, a test of the home page's whole document, `app/document.test.ts`, a [C# test project](#the-test-project), `tests/<App>.Tests`, and a [Playwright suite](#end-to-end-tests), `e2e/`.
+This guide covers component and page tests in Vitest with the `netjes/testing` harness, tests of C# loaders and actions with `WebApplicationFactory`, end-to-end tests in Playwright, and the checks to run in CI. An app made with `netjes new` starts with two component tests in `components/`, a test of the home page's whole document (`app/document.test.ts`), a [C# test project](#the-test-project) (`tests/<App>.Tests`) and a [Playwright suite](#end-to-end-tests) (`e2e/`).
 
 ## Vitest
 
@@ -15,7 +15,7 @@ Whatever the app's config says, it also adds two settings to it:
 - a setup file of its own (`netjes/testing/vitest`), in `setupFiles` after the app's own setup files. It lets Testing Library work with Vitest's fake timers ([Fake timers](#fake-timers)), and hands `createTestApp()` the app's query defaults;
 - `provide['netjes:query']`: the `defaultOptions` of `netjes({ query })` (`{}` when there are none, and nothing with `query: false`), which that setup file reads ([Queries that fail](#queries-that-fail)). The app's own `provide` keys stay as they are.
 
-There is no `include` default, so Vitest finds `*.test.*` and `*.spec.*` files outside those folders. `netjes({ test: false })` adds none of these settings ([Vite plugin](../reference/vite-plugin.md#vitest-defaults)).
+The plugin sets no `include`, so Vitest finds `*.test.*` and `*.spec.*` files outside the excluded folders. `netjes({ test: false })` adds none of these settings ([Vite plugin](../reference/vite-plugin.md#vitest-defaults)).
 
 An inline project in `test.projects` is the exception. Under Vitest 5, one that changes no Vite options shares the Vite server of the config that declares it, and Vitest builds its `test` options from that config's as written, before any plugin adds to them: neither these defaults nor Netjes's setup file reaches its tests. Set `sharedViteServer: false` in the root's `test` options, and each project gets them.
 
@@ -188,7 +188,7 @@ A Vitest config without `netjes()` hands over no app defaults, and `createTestAp
 
 ### Fake timers
 
-A component that waits, such as a search box that searches once the typing stops, is tested with Vitest's fake timers. Testing Library's queries and user-event work with them:
+Test a component that waits, such as a search box that searches once the typing stops, with Vitest's fake timers. Testing Library's queries and user-event work with them:
 
 ```tsx
 import { render, screen, waitFor } from '@testing-library/react';
@@ -340,7 +340,7 @@ To add a test project to an app that has none, add that line to the app's projec
 
 ### Loaders as plain methods
 
-`Page.Props(x)` returns a `PageResult<T>` whose `Props` holds `x` (null for a redirect or not-found), so you can call a loader written as a method from a test:
+`Page.Props(x)` returns a `PageResult<T>` whose `Props` holds `x` (null for a redirect or not-found), so a test can call a loader written as a method:
 
 ```csharp
 public static class HomePage
@@ -477,7 +477,7 @@ A test about every page at once, such as one that checks that each page `CachePa
 
 ## End-to-end tests
 
-Playwright tests the app in a real browser. An app made with `netjes new` has a suite in `e2e/`, and the examples have their own. Each runs against two servers at once, one in Development (the Vite dev server) and one in Production (the build), since some failures show in one only. A server in the Playwright config waits for the app's health check:
+Playwright tests the app in a real browser. An app made with `netjes new` has a suite in `e2e/`, and the examples have their own. Each suite runs against two servers, one in Development (the Vite dev server) and one in Production (the build), because some failures show in one only. Each server in the Playwright config waits for the app's health check:
 
 ```ts
 webServer: [
@@ -498,7 +498,7 @@ webServer: [
 ],
 ```
 
-`--no-build` starts the last build, so build the app first: the `test:e2e` script of a new app and of the examples is `dotnet build && playwright test`. Give each development server its own `Netjes__ViteDevPort`, so two of them can run side by side. Put the specs in `e2e/`, which the Vitest defaults leave out, and install the browser once with `npx playwright install chromium`. `examples/Blog/playwright.config.ts` also runs the app under a base path, with no Node process ready (the client-rendered fallback), and as a static export.
+`--no-build` starts the last build, so build first: the `test:e2e` script of a new app and of the examples is `dotnet build && playwright test`. Give each development server its own `Netjes__ViteDevPort` to run two side by side. Put the specs in `e2e/`, which the Vitest defaults leave out, and install the browser once with `npx playwright install chromium`. `examples/Blog/playwright.config.ts` also runs the app under a base path, with no Node process ready (the client-rendered fallback), and as a static export.
 
 ### The suite of a new app
 
@@ -529,7 +529,7 @@ await page.goto('/guestbook');
 await page.locator('html[data-netjes-hydrated]').waitFor({ state: 'attached' });
 ```
 
-`waitFor` waits as long as the test may run, unless the config sets an `actionTimeout`. The same wait as a web-first assertion, which retries for `expect`'s timeout instead (5 seconds by default):
+`waitFor` waits until the test times out, unless the config sets an `actionTimeout`. The same wait as a web-first assertion retries for `expect`'s timeout (5 seconds by default):
 
 ```ts
 await expect(page.locator('html')).toHaveAttribute('data-netjes-hydrated', '');
@@ -542,11 +542,11 @@ What the mark says, and what it does not:
 - It does not say that every Suspense boundary has hydrated. React hydrates the content of a boundary (a `loading.tsx`, or one of the page's own) in a pass of its own after the rest of the page, and content that is still streaming in once it arrives. When a click lands on such content before React gets to it, React hydrates it at once and then handles the click. Content that has not arrived cannot be clicked: wait for it to show, as Playwright's actions do.
 - The server never renders it, so a test with JavaScript turned off never sees it. A page whose modules fail to load never gets it either: the page stays as the server rendered it, without the client router, and a test that waits for the mark there times out.
 
-Do not wait for the router's key in `history.state` instead. It is internal, and the browser keeps a history entry's state when it loads the document again, so after a reload the key is there before any of the page's scripts has run.
+Do not wait for the router's key in `history.state`. It is internal, and the browser keeps a history entry's state when it loads the document again, so after a reload the key is there before any of the page's scripts has run.
 
 ### Focus, announcements and other spellings
 
-A browser sees a few things that a component test does not:
+A browser shows three things that a component test does not:
 
 - After a client navigation to another page, the focus starts over at the top of the document, on `body` ([Focus and announcements](routing.md#focus-and-announcements)). A test that types right after one focuses its field first, as `locator.fill()` does; `page.keyboard.type()` on its own types into `body`.
 - After a navigation to another path or query, the router puts the new page's name in a live region after the app's content. A test that reads the text of a whole container, such as `body`, gets the region's text too, so read the element you mean. The region has no role; find it as `page.locator('[data-netjes-route-announcer]')`.

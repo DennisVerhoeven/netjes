@@ -1,13 +1,13 @@
 # Getting started
 
-This tutorial takes you from an empty folder to a Netjes app running in a container. You build a small notes app: a page, a C# loader that feeds it, a page per note, a server action with validation, a component test, a production build and a Docker image. It assumes you know some React and some C#; it explains the Netjes parts as they come up.
+This tutorial takes you from an empty folder to a Netjes app running in a container. You build a notes app: a page, a C# loader that feeds it, a page per note, a server action with validation, a component test, a production build and a Docker image. It assumes you know React and C#.
 
 ## Before you start
 
 You need:
 
 - the .NET 10 SDK or newer (`dotnet --version` shows 10 or higher);
-- Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`, that is Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer (`node --version`): the tools in the app, Vitest and jsdom among them, need these releases, and the odd releases 23 and 25 are not supported;
+- Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 and newer (`node --version`; the `engines` range is `^22.22.2 || ^24.15.0 || >=26.0.0`). The app's tools, Vitest and jsdom among them, need these releases. Node.js 23 and 25 are not supported;
 - Docker, for the last step only.
 
 Netjes is tested in CI on Linux, macOS and Windows: the .NET and JavaScript tests on all three (the ones that need Docker on Linux only), and the end-to-end suites and the package check on Linux.
@@ -18,7 +18,7 @@ Netjes is tested in CI on Linux, macOS and Windows: the .NET and JavaScript test
 npx netjes new my-app
 ```
 
-`netjes new` copies the app template into `my-app`, runs `npm install` in it, and prints where things are:
+`netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
 Created MyApp in my-app (using the Netjes 0.0.6 packages)
@@ -37,7 +37,7 @@ Next:
   npm run dev    then open http://localhost:5080
 ```
 
-The folder name gives the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` picks another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, since the two halves speak one protocol. [The netjes command](reference/cli.md#netjes-new) lists the options.
+The folder name sets the .NET project name and root namespace (`my-app` becomes `MyApp`); `--name Shop` sets another. The app references the `Netjes` NuGet package and the `netjes` npm package at the exact version that created it, because the two halves speak one protocol. [The netjes command](reference/cli.md#netjes-new) lists the options.
 
 For pnpm, run `pnpm dlx netjes new my-app`, then `cd my-app` and `pnpm dev`. For a standalone pnpm app, add `--compose` when scaffolding to get the Compose files and run `docker compose up`. See [pnpm images](guides/deployment.md#pnpm-images) for Docker.
 
@@ -116,7 +116,7 @@ Two edits to try:
 - In `components/Greeting.tsx`, change the button's text. The browser updates in place, keeping the click count: Vite's hot module replacement. `components/Greeting.test.tsx` finds the button by its text: change it there too, or `npm test` fails.
 - In `Features/Home/HomePage.cs`, change `"Hello from C#"`. `dotnet watch` applies the change to the running app; reload the page to see it. `tests/MyApp.Tests/HomePageTests.cs` and `e2e/home.spec.ts` check that message: change it there too, or those tests fail.
 
-Hot reload applies changes inside methods. Code that runs once at startup, such as `Program.cs` and the `Map...` calls, needs a restart: press Ctrl+R in the terminal that runs `npm run dev`. Ctrl+C stops it. The app listens on another port with `ASPNETCORE_URLS=http://localhost:3000 npm run dev`. The Vite dev server has a port of its own, 5173: when another app's Vite dev server has it, `npm run dev` says so, and `Netjes__ViteDevPort=5174 npm run dev` moves it.
+Hot reload applies changes inside methods. Code that runs once at startup, such as `Program.cs` and the `Map...` calls, needs a restart: press Ctrl+R in the terminal that runs `npm run dev`. Ctrl+C stops it. Move the app to another port with `ASPNETCORE_URLS=http://localhost:3000 npm run dev`. The Vite dev server uses port 5173. When another app's Vite dev server holds it, `npm run dev` says so; `Netjes__ViteDevPort=5174 npm run dev` moves it.
 
 When the Vite dev server cannot start, the app says why in one log entry and stops, and `dotnet watch` waits: an error in `vite.config.ts` comes with Vite's code frame, and a package it imports that is not installed with the advice to run `npm install`. Fix it, then press Ctrl+R.
 
@@ -124,9 +124,9 @@ In Development, `appsettings.Development.json` limits `AllowedHosts` to `localho
 
 ### Debugging
 
-To step through the C# code, start the app from your IDE, such as Visual Studio or Rider: it runs the launch profile in `Properties/launchSettings.json`, as `dotnet run` does, which starts the app in Development on http://localhost:5080 with its Node process and the Vite dev server, but without `dotnet watch`. Stop `npm run dev` first, since both use the same ports.
+To step through the C# code, start the app from your IDE (Visual Studio, Rider). It runs the launch profile in `Properties/launchSettings.json`, as `dotnet run` does: the app starts in Development on http://localhost:5080 with its Node process and the Vite dev server, without `dotnet watch`. Stop `npm run dev` first; both use the same ports.
 
-To keep `npm run dev` running, attach the debugger to the app's own process instead. `dotnet watch` builds the app and starts it as the executable named after the project: `MyApp`, or `MyApp.exe` on Windows. That process runs your C# code; the `dotnet` processes above it belong to `dotnet watch`, and the `node` process below it renders the pages. While a debugger is attached, .NET does not apply hot reload updates to that process, so C# edits reach it only when you restart with Ctrl+R; edits to the pages still update the browser as usual. Each restart (Ctrl+R, or an edit hot reload cannot apply) starts a new process, which you attach to again. The pages' own code runs in the browser too, where the browser's developer tools debug it.
+To keep `npm run dev` running, attach the debugger to the app's own process. `dotnet watch` starts the app as the executable named after the project: `MyApp`, or `MyApp.exe` on Windows. That process runs your C# code; the `dotnet` processes above it belong to `dotnet watch`, and the `node` process below it renders the pages. While a debugger is attached, .NET applies no hot reload updates to that process, so C# edits reach it only after a restart with Ctrl+R; edits to the pages still update the browser. Each restart (Ctrl+R, or an edit hot reload cannot apply) starts a new process; attach to it again. The browser's developer tools debug the pages' code, which also runs in the browser.
 
 ## Add a page
 
@@ -168,7 +168,7 @@ Then add the page to the navigation in `app/layout.tsx`, next to the other two l
 
 ## Load data in C#
 
-The page's data comes from a C# loader. Notes need somewhere to live; for this tutorial, memory will do. Create `Features/Notes/NoteStore.cs`:
+The page's data comes from a C# loader. The notes live in memory. Create `Features/Notes/NoteStore.cs`:
 
 ```csharp
 namespace MyApp.Features.Notes;
@@ -225,7 +225,7 @@ public static class NotesPages
 }
 ```
 
-`MapPageLoader` maps the page at `/notes` with this delegate as its loader. It is a minimal API handler: its parameters bind from route values, the query string and services, and it can carry `.RequireAuthorization()` or any other endpoint convention. `Page.Props(...)` returns a `PageResult<NotesProps>`, which names the props type for the generated schema.
+`MapPageLoader` maps the page at `/notes` with this delegate as its loader. The delegate is a minimal API handler: its parameters bind from route values, the query string and services, and it takes `.RequireAuthorization()` and any other endpoint convention. `Page.Props(...)` returns a `PageResult<NotesProps>`, which names the props type for the generated schema.
 
 Register the store and map the feature in `Program.cs`:
 
@@ -298,7 +298,7 @@ export default definePage(pages['/notes'], function Notes({ notes }) {
 
 `definePage` parses the props with the schema before the component sees them, and types them: `notes` is a `Note[]`. The `route('/notes/[id]', ...)` call is for the next step; it is a type error until that page exists.
 
-If you change a C# type that reaches the browser while the dev server runs, hot reload applies the change, and the generated file stays as it was until the next start. Run `npx netjes generate`, or restart. [Data loading](guides/data-loading.md) covers layout loaders, shared props, public configuration and seeding TanStack Query from a loader.
+When you change a C# type that reaches the browser while the dev server runs, hot reload applies the change but `generated/netjes.ts` stays as it was until the next start. Run `npx netjes generate` or restart. [Data loading](guides/data-loading.md) covers layout loaders, shared props, public configuration and seeding TanStack Query from a loader.
 
 ## A page per note
 
@@ -341,7 +341,7 @@ Restart with Ctrl+R, since `MapNotesPages` runs at startup. `route('/notes/[id]'
 
 ## A server action with validation
 
-Notes are added by a server action: a C# endpoint that React calls like a function, and that a plain form posts to when JavaScript is off. Add the input record and the action to `NotesPages.cs`:
+Notes are added by a server action: a C# endpoint that React calls like a function and that a plain form posts to when JavaScript is off. Add the input record and the action to `NotesPages.cs`:
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
@@ -380,7 +380,7 @@ public static class NotesPages
 }
 ```
 
-`MapAction("notes.add", ...)` maps `POST /_netjes/actions/notes.add`. It requires an antiforgery token, which `<Form>` adds, and a request from the app's own origin. Before the delegate runs, Netjes checks the DataAnnotations on its input; when they fail, the action answers 422 with the errors per field, and the delegate never runs. The input has `init` properties rather than constructor parameters, so a field the post leaves out, such as an unchecked checkbox, keeps its default instead of making form binding refuse the post ([Validation](guides/actions-and-forms.md#validation)). `.Refresh()` tells the browser to load the page on screen again, so the new note shows up.
+`MapAction("notes.add", ...)` maps `POST /_netjes/actions/notes.add`. It requires an antiforgery token, which `<Form>` adds, and a request from the app's own origin. Before the delegate runs, Netjes checks the DataAnnotations on its input; when they fail, the action answers 422 with the errors per field, and the delegate never runs. The input has `init` properties, not constructor parameters: a field the post leaves out, such as an unchecked checkbox, keeps its default instead of making form binding refuse the post ([Validation](guides/actions-and-forms.md#validation)). `.Refresh()` tells the browser to load the page on screen again, so the new note shows up.
 
 The form, in `components/NewNoteForm.tsx`:
 
@@ -456,7 +456,7 @@ it('shows the error from C# next to the field, and keeps what was typed', async 
 });
 ```
 
-Run the checks the template's `AGENTS.md` lists before you call a change done:
+Run the checks the template's `AGENTS.md` lists before you finish a change:
 
 ```bash
 npm test                         # Vitest
@@ -469,7 +469,7 @@ npm run routes                   # the route table, and warnings about likely mi
 
 For a change to a page or a form, also run `npm run test:e2e`, which runs the Playwright tests in `e2e/` against a development and a production server. Install the browser once first, with `npx playwright install chromium`.
 
-`netjes generate --check` belongs in CI: it runs the app once without serving anything or starting Node, and fails when the committed file no longer matches the C# types. [Testing](guides/testing.md) covers page tests, C# tests of loaders and actions against the real app, and Playwright.
+Run `netjes generate --check` in CI: it runs the app once, without serving requests or starting Node, and fails when the committed file no longer matches the C# types. [Testing](guides/testing.md) covers page tests, C# tests of loaders and actions against the real app, and Playwright.
 
 ## Build and run in production
 
@@ -480,18 +480,18 @@ npx netjes start     # the app in Production, on http://localhost:5000
 
 `netjes build` regenerates the types and runs `vite build` and `vite build --ssr`: `dist/client/` holds the browser bundles, and `dist/server/` the server bundle and the script of the Node process that renders it. `netjes start` runs `dotnet run -c Release` in the Production environment. In production the app starts its Node process with the built bundle; there is no Vite dev server. The notes are in memory, so they are gone after a restart.
 
-To deploy, publish the app:
+Publish the app to deploy it:
 
 ```bash
 dotnet publish -c Release -o bin/publish
 cd bin/publish && dotnet MyApp.dll
 ```
 
-The build leaves `bin/`, `obj/` and a `publish/` folder in the project out of the app's content, so publishing into any of them is safe.
+Publishing into `bin/`, `obj/` or a `publish/` folder in the project is safe: the build leaves them out of the app's content.
 
 `dotnet publish` runs `npm run build` and copies `dist/` into the output, through the build targets the `Netjes` package adds. It does not regenerate `generated/netjes.ts`, which is why CI runs `netjes generate --check`. The machine that runs the app needs Node.js as well as the ASP.NET Core runtime.
 
-Outside Development the template sends HSTS on https responses, and redirects http to https once the app knows its https port (`ASPNETCORE_HTTPS_PORT`); until then it logs that it cannot determine the port. Behind a proxy that terminates TLS, add `UseForwardedHeaders()`, trusting only that proxy, before `UseNetjes()`.
+Outside Development the template sends HSTS on https responses and redirects http to https once the app knows its https port (`ASPNETCORE_HTTPS_PORT`); until then it logs that it cannot determine the port. Behind a proxy that terminates TLS, add `UseForwardedHeaders()` before `UseNetjes()`, and trust only that proxy.
 
 ## Run it in Docker
 
@@ -502,7 +502,7 @@ docker compose up                                                     # developm
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d # production, on port 8080
 ```
 
-Both publish the app on port 8080 of the host. To use another port, set `APP_PORT` in the shell or in a `.env` file next to the Compose files, as in `APP_PORT=8090 docker compose up`.
+Both publish the app on host port 8080. Set `APP_PORT` in the shell or in a `.env` file next to the Compose files to change it: `APP_PORT=8090 docker compose up`.
 
 Development bind-mounts the source, so edits reload as they do outside Docker, and binds the app's port (`APP_PORT`, 8080 unless set) and Vite's (`VITE_PORT`, 5173 unless set) to localhost only, keeping the Data Protection keys on a volume. The production image builds the client in one stage and publishes the app in another, then runs it on the ASP.NET Core runtime image with a Node binary next to it, as a non-root user, under tini, a small init: it passes the signal of `docker stop` on to the app, and makes a crash end the container ([deployment](guides/deployment.md#a-crash-in-a-container)). The production Compose file makes the filesystem read-only, drops capabilities, limits CPU and memory, restarts the container, checks `/healthz`, and keeps ASP.NET Core's Data Protection keys, which sign antiforgery tokens, in a named volume. ASP.NET Core logs a warning that those keys are not encrypted at rest; configure one of its `ProtectKeysWith...` options to encrypt them.
 
@@ -510,7 +510,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 ## Add Netjes to an existing app
 
-To add Netjes to an ASP.NET Core project you already have:
+Add Netjes to an existing ASP.NET Core project in these steps:
 
 1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.6`. The package adds build targets to the project: `using Netjes` when `ImplicitUsings` is on, `node_modules`, `dist` and Playwright's output folders kept out of the build, `package.json`, `package-lock.json` and the `tsconfig*.json` files next to the project file kept out of the build output and the publish folder, and `dotnet publish` running `npm run build` and shipping `dist/`. A file that also imports another namespace with a type of the same name as one in `Netjes`, such as `Href`, `Page` or `TrailingSlash`, gets error CS0104 (an ambiguous reference) where it names that type: qualify the name, or give one of the two an alias (`using CmsHref = MyCms.Href;`).
 2. Next to the project file, add a `package.json` with `"type": "module"` and the scripts `"dev": "netjes dev"`, `"build": "vite build && vite build --ssr"`, `"test": "vitest run"`, `"typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"`, `"generate": "netjes generate"` and `"routes": "netjes routes"`. Install the npm half at the same version as the NuGet package (`netjes@0.0.6` with `Netjes` 0.0.6), and the tools the template builds, runs Vitest and type-checks with (the Playwright suite's package is installed with the suite, as [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) says):

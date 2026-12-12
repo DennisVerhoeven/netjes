@@ -1,8 +1,8 @@
 # TaskBoard
 
-A small multi-tenant project tracker (think Linear-lite) built on Netjes's app router: React pages, ASP.NET Core and Postgres behind them. It is the example to read when you want to see how a real app is put together: authentication, tenancy, forms that work without JavaScript, live data, streaming.
+A small multi-tenant project tracker built on Netjes's app router: React pages, with ASP.NET Core and Postgres behind them. It shows how a real app is put together: authentication, tenancy, forms that work without JavaScript, live data and streaming.
 
-The [Blog](../Blog/README.md) is the smaller example; the [Netjes docs](../../docs/README.md) explain each feature it uses.
+The [Blog](../Blog/README.md) is the smaller example. The [Netjes docs](../../docs/README.md) explain each feature TaskBoard uses.
 
 ## Run it
 
@@ -25,9 +25,9 @@ Production:
 docker compose -f compose.yaml -f compose.prod.yaml up -d   # db, then migrate (one-off), then the app behind Caddy on :443
 ```
 
-The app is only reachable through Caddy, which terminates TLS for `TASKBOARD_SITE` in `.env`: a domain whose DNS points at the server gets a Let's Encrypt certificate (ports 80 and 443 must be open), and the default `localhost` gets one from Caddy's own CA, which browsers warn about. Plain http is redirected to https. The app publishes no port of its own in production; [Behind the proxy](#behind-the-proxy) says why. Caddy binds ports 80 and 443 on the host, which needs rootful Docker; with rootless Docker or Podman, lower `net.ipv4.ip_unprivileged_port_start` to 80 first, and see the note on client addresses under [Rate limits](#rate-limits).
+The app is reachable only through Caddy, which terminates TLS for `TASKBOARD_SITE` in `.env`. A domain whose DNS points at the server gets a Let's Encrypt certificate (ports 80 and 443 must be open). The default `localhost` gets a certificate from Caddy's own CA, which browsers warn about. Caddy redirects plain http to https. The app publishes no port of its own in production; [Behind the proxy](#behind-the-proxy) says why. Caddy binds ports 80 and 443 on the host, which needs rootful Docker; with rootless Docker or Podman, lower `net.ipv4.ip_unprivileged_port_start` to 80 first, and see the note on client addresses under [Rate limits](#rate-limits).
 
-Migrations never run on app start in production. The `migrate` service runs `dotnet TaskBoard.dll migrate` once and the app waits for it to finish (`service_completed_successfully`). To migrate by hand: `docker compose run --rm migrate`. Set a real `POSTGRES_PASSWORD` in `.env` (gitignored).
+Migrations do not run on app start in production. The `migrate` service runs `dotnet TaskBoard.dll migrate` once, and the app waits for it to finish (`service_completed_successfully`). To migrate by hand, run `docker compose run --rm migrate`. Set a real `POSTGRES_PASSWORD` in `.env` (gitignored).
 
 ## What is where
 
@@ -51,7 +51,7 @@ Migrations never run on app start in production. The `migrate` service runs `dot
 | A page package: the help center from `examples/HelpCenter`, mounted in the marketing group with `app.MapHelpCenter("/(marketing)/help")`, so its pages are at `/help` inside the marketing chrome. `.Override("/help/contact")` replaces the package's contact page with TaskBoard's own, which the package's loader still serves and which reads the package's props schema; TaskBoard's shortcuts page sits in the package's `(center)` group, inside its layout; and `styles/global.css` sets the package's `--help-*` tokens to TaskBoard's colours | `Program.cs`, `vite.config.ts`, `app/(marketing)/help/`, `styles/global.css`, `../HelpCenter/` |
 | Types from C#: page and layout props (`pages[...]`, `layouts[...]`), shared props, the stats API (`api[...]`) and its URL (`endpointUrl()`), server actions (`serverActions[...]`) and typed routes (`route()`, `<Link href>`), all generated from the C# records | `generated/netjes.ts`, `Program.cs` (`UseSharedProps`, the enum converter), `lib/project.ts` |
 
-## Things worth knowing
+## Design notes
 
 - **Page loaders run before layout loaders.** The project layout refuses non-members, but each page loader under it checks access too (`db.AccessAsync`), so no data is even read for them. Server actions are separate endpoints: each one checks membership itself.
 - **Form inputs are records with `init` properties.** ASP.NET Core's form binding refuses a positional record with 400 when any constructor field is missing from the post, while `init` properties keep their defaults and let `[Required]` answer with a field error.
@@ -79,21 +79,21 @@ Sign-in and sign-up answer 429, with `Retry-After`, past these limits (`AuthLimi
 
 The sign-in and sign-up forms show a 429 as an error under the password, with what was typed kept (`withTooManyAttempts` in `components/forms.tsx`); a post without JavaScript gets the error page.
 
-The client address is the visitor's, from Caddy, and an IPv6 `/64` counts as one. The account limit counts every attempt before the password is checked, so parallel guesses cannot get past it, and counts unknown emails the same way, so a 429 does not tell anyone whether an account exists. The cost: anyone can use up an account's attempts, and its owner then waits up to 15 minutes. The limits live in memory, per process; with several instances, each counts on its own.
+The client address is the visitor's, from Caddy, and an IPv6 `/64` counts as one. The account limit counts every attempt before the password is checked, so parallel guesses cannot get past it, and counts unknown emails the same way, so a 429 does not tell anyone whether an account exists. The cost: anyone can use up an account's attempts, and the owner then waits up to 15 minutes. The limits live in memory, per process; with several instances, each counts on its own.
 
-The per-address limits are only as good as the address the app sees. If it sees one address for every visitor, they become limits for everyone together, and one client can block all sign-ins with 20 posts a minute. That happens behind another proxy that is not in `ForwardedHeaders:KnownNetworks` (the app then sees the proxy's address), and under rootless Docker or Podman, whose port forwarding can hand Caddy the gateway's address instead of the visitor's. So put the proxy in front of the app in `ForwardedHeaders:KnownNetworks`, and make sure that proxy sees the visitors' real addresses.
+The per-address limits depend on the address the app sees. When the app sees one address for every visitor, the limits apply to everyone together, and one client can block all sign-ins with 20 posts a minute. That happens behind another proxy that is not in `ForwardedHeaders:KnownNetworks` (the app sees the proxy's address), and under rootless Docker or Podman, whose port forwarding can give Caddy the gateway's address instead of the visitor's. List the proxy in front of the app in `ForwardedHeaders:KnownNetworks`, and make sure that proxy sees the visitors' real addresses.
 
 ### Sign-up says when an email is taken
 
-Sign-up creates the account and signs in at once, without confirming the email, so it has to say when an email already has an account ("There is already an account with this email"). Anyone can find out whether an address is registered that way. A generic answer would need a confirmation email: accept every sign-up, send a link, and tell an existing account holder by email instead. TaskBoard sends no email, so it keeps the plain message and limits sign-ups per address, which slows harvesting down. Adding a member tells a project owner, who is signed in, whether an email has an account in the same way.
+Sign-up creates the account and signs in at once, without confirming the email, so it has to say when an email already has an account ("There is already an account with this email"). Anyone can use that to find out whether an address is registered. A generic answer needs a confirmation email: accept every sign-up, send a link, and tell an existing account holder by email. TaskBoard sends no email, so it keeps the plain message and limits sign-ups per address, which slows harvesting down. Adding a member tells a project owner, who is signed in, whether an email has an account in the same way.
 
 ### Signing out does not revoke a copied cookie
 
-The auth cookie is a self-contained, encrypted ticket, valid for 14 days and renewed while in use. Signing out deletes the browser's copy, but a copy taken earlier (a separate compromise; the cookie is `HttpOnly`, so page scripts cannot read it) keeps working until it expires. For a deployment where that matters:
+The auth cookie is a self-contained, encrypted ticket, valid for 14 days and renewed while in use. Signing out deletes the browser's copy, but a copy taken earlier (a separate compromise; the cookie is `HttpOnly`, so page scripts cannot read it) keeps working until it expires. To close that gap, use one of these:
 
 - Add a security stamp: a random value per user in the database, put in a claim at sign-in and checked in `CookieAuthenticationEvents.OnValidatePrincipal` (rejecting the principal when it no longer matches). Change it on sign-out, password change or role change, and every older cookie stops working. ASP.NET Core Identity's `SecurityStampValidator` does this, checking every `ValidationInterval` (30 minutes by default).
 - Or keep tickets on the server with `CookieAuthenticationOptions.SessionStore` (an `ITicketStore`, for example backed by Postgres or Redis): the cookie then only holds a key, and sign-out removes the ticket.
-- Shorten `ExpireTimeSpan` either way.
+- With either, shorten `ExpireTimeSpan`.
 
 ## Tests
 
@@ -107,7 +107,7 @@ npm run test:e2e                                    # Playwright, dev and produc
 
 The integration tests talk to the app over https (the auth cookie is `Secure` outside Development), set the client address with a test header, and raise the per-address limits for the shared app, since every in-process request has the same (missing) address. `AuthLimitTests` runs apps of its own with low limits; `ProxyTests` covers which senders the forwarded headers are believed from. The e2e servers lift the per-address limits too: every test signs up from 127.0.0.1.
 
-Some suites check what production depends on rather than one feature:
+Some suites check what production depends on instead of one feature:
 
 - `TenantIsolationTests` lists every loader and action of the app, and tries each one that takes a project or a task with another user's project, task and members ids: documents, client navigations (also with the owner's layout keys), HEAD, action calls and forms without JavaScript all get 401, 403 or 404, none of the project's data, and no change in the database. Its header says which other classes cover the sign-in, sign-up and projects loaders and actions, which take no project.
 - `UserChangeTests` (and `e2e/user-change.spec.ts` in a real tab) signs out and in as someone else while the layouts stay mounted: the first user's layout keys reuse nothing. The spec also signs in from the landing page's form, which stays on the page and shows the user at once.

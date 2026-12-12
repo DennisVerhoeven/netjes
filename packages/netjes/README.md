@@ -4,7 +4,7 @@ The npm half of [Netjes](https://github.com/DennisVerhoeven/netjes), a React fra
 
 ## Start an app
 
-You need Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer) and the .NET 10 SDK.
+Requirements: Node.js 22.22.2 or later 22, 24.15.0 or later 24, or 26 and newer (`^22.22.2 || ^24.15.0 || >=26.0.0`), and the .NET 10 SDK.
 
 ```bash
 npx netjes new my-app
@@ -12,7 +12,7 @@ cd my-app
 npm run dev          # http://localhost:5080
 ```
 
-`netjes new` writes an ASP.NET Core app with React pages, Tailwind CSS, TanStack Query, zod, Vitest, a C# test project, a Playwright suite and Docker files, and references `netjes` and `Netjes` at the same exact version.
+`netjes new` writes an ASP.NET Core app with React pages, Tailwind CSS, TanStack Query, zod, Vitest, a C# test project, a Playwright suite and Docker files. The app references `netjes` and `Netjes` at the same exact version.
 
 ## Add it to a project
 
@@ -29,11 +29,16 @@ import { defineConfig } from 'vite';
 export default defineConfig({ plugins: [netjes()] });
 ```
 
-Tailwind CSS and the TanStack Query client are on by default; `netjes({ tailwind: false, query: false })` turns them off, and then they need not be installed. `vitest`, `jsdom`, `@testing-library/react` and `web-vitals` are optional peers, used when installed. Use the version of `netjes` that matches the app's `Netjes` NuGet package; `npx netjes info` checks it.
+Tailwind CSS and the TanStack Query client are on by default. `netjes({ tailwind: false, query: false })` turns them off, and then they need not be installed. `vitest`, `jsdom`, `@testing-library/react` and `web-vitals` are optional peers, used when installed. Keep `netjes` at the version of the app's `Netjes` NuGet package; `npx netjes info` checks it.
 
-Icons and a web app manifest in `app/` and social images in route folders are served and linked by the server, `export const viewport` sets the viewport and theme color, `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker, which the app registers and wires to `offlinePages()` to keep pages for offline use, and the plugin and `netjes new` work in a pnpm workspace ([Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md)).
+- Icons and a web app manifest in `app/`, and social images in route folders, are served and linked by the server.
+- `export const viewport` sets the viewport and theme color.
+- `netjes({ serviceWorker: 'sw.ts' })` builds the app's service worker. The app registers it and wires it to `offlinePages()` to keep pages for offline use.
+- The plugin and `netjes new` work in a pnpm workspace.
 
-A page package, an npm package that brings pages for the app to mount at a prefix, is listed in the plugin's options, `netjes({ packages: ['@acme/help-center'] })`, so the app's build compiles its pages and its Tailwind classes, with Tailwind on ([Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md)).
+See [Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md) and [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md).
+
+A page package is an npm package that brings pages for the app to mount at a prefix. List it in the plugin's options so the build compiles its pages and, with Tailwind on, its Tailwind classes: `netjes({ packages: ['@acme/help-center'] })`. See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md).
 
 ## Entry points
 
@@ -49,11 +54,11 @@ A page package, an npm package that brings pages for the app to mount at a prefi
 | `netjes/tsconfig.strict-app.json` | The strict TypeScript options, for a page package's `tsconfig` to extend by package name |
 | `netjes` (bin) | The command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info`, `agents` |
 
-Each import is an ES module with its type declarations, so an app's `tsc` reads the declarations and checks only the app's own code, also under stricter compiler options such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature` (see [TypeScript setup](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/vite-plugin.md#typescript-setup)). The TypeScript sources are in the package too, for the source maps: an editor's go to definition and a stack trace lead to them.
+Each import is an ES module with its type declarations. An app's `tsc` reads the declarations and checks only the app's own code, also under stricter options such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature` (see [TypeScript setup](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/vite-plugin.md#typescript-setup)). The package ships its TypeScript sources for the source maps, so an editor's go to definition and a stack trace lead to them.
+
+`<Image>` requests an aspect cut for public images, including files from a registered image source, and falls back to CSS when no server cut is available ([images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md)).
 
 ## Documentation
-
-`<Image>` can request an aspect cut for public images, including files an app makes available through a registered source. It uses CSS when a server cut is not available. See the [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md).
 
 - [Getting started](https://github.com/DennisVerhoeven/netjes/blob/main/docs/getting-started.md)
 - [All guides](https://github.com/DennisVerhoeven/netjes/blob/main/docs/README.md)

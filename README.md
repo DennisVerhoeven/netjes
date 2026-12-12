@@ -162,7 +162,7 @@ The three are released together under one version. An app uses the same version 
 
 Netjes is at 0.0.6. Until 1.0, a new version can change the API; the [changelog](CHANGELOG.md) says what changed and what to do about it.
 
-Not there yet:
+Not supported:
 
 - Showing the target's `loading.tsx` at once on a client navigation. The router waits for the next page's payload, then shows it.
 - Client navigation in static exports: exported pages navigate with full page loads.

@@ -1,12 +1,12 @@
 # Benchmarks
 
-Netjes has a benchmark you run on demand: `bench/netjes/run.sh` publishes a small Netjes app in Release, starts it in Production, puts load on four kinds of request, kills its sidecar under load with the client-rendered fallback on and then off, and writes the results as JSON and as the markdown tables below. Absolute numbers belong to the machine they were taken on, so compare runs from the same machine with the same versions; every result lists both.
+`bench/netjes/run.sh` publishes a small Netjes app in Release, starts it in Production, loads four kinds of request, kills the app's sidecar under load with the client-rendered fallback on and then off, and writes the results as JSON and as the markdown tables below. Numbers belong to the machine they were taken on: compare only runs from the same machine with the same versions. Every result lists both.
 
 ## What is measured
 
 ### The app
 
-`bench/netjes/app` is a Netjes app on the app router with fifty items in memory, the same on every run. It has a root layout with two links, plain CSS and generated zod schemas, like a small real app, and no database, so the numbers are Netjes's and not a database's. It takes Netjes from the checkout and React, Vite and zod from the repository's own install, so a run measures the code it was built from.
+`bench/netjes/app` is a Netjes app on the app router with fifty in-memory items, the same on every run. It has a root layout with two links, plain CSS and generated zod schemas, and no database, so the numbers are Netjes's, not a database's. It uses Netjes from the checkout and React, Vite and zod from the repository's own install, so a run measures the code it was built from.
 
 | Route | Request | What it exercises |
 |---|---|---|
@@ -21,10 +21,10 @@ Before any load, each route is requested twice and the second answer is checked 
 
 Each route gets a warm-up (8 connections for 10 s, so the JIT and V8 are past their first passes), then two kinds of step of 15 s each:
 
-- **Latency at fixed arrival rates (open loop)**, at 25, 100 and 400 requests per second. Request *i* is due at *i*/rate seconds whether or not the earlier ones have been answered, and its latency counts from when it was due. A server that stalls is charged for every request that waited, not only for the few in flight; a tool that sends only when an answer comes back misses those, which is called coordinated omission. TTFB is the time until the response headers arrive; total, until the last byte. Percentiles (p50, p95, p99, nearest rank) cover the good answers, those that meet all of the route's expectations; other answers count as errors, by kind (a wrong status by its number, any other mismatch as `<status> not as expected`, which is `200 not as expected` for the routes here). The load generator checks every answer as it arrives: the status, a prefix test on the content type, a header lookup and, for a route with `contains`, a byte search of the body, with no decoding or parsing, so the check costs far less than the request it belongs to.
-- **Throughput at fixed concurrency (closed loop)**, with 1, 8 and 32 connections, each sending its next request as soon as the previous one is answered. Throughput is good answers per second. These latencies leave out queueing, so take latency from the open-loop table.
+- **Latency at fixed arrival rates (open loop)**, at 25, 100 and 400 requests per second. Request *i* is due at *i*/rate seconds whether or not the earlier ones have been answered, and its latency counts from when it was due. A server that stalls is charged for every request that waited. A tool that sends only when an answer comes back misses those requests (coordinated omission). TTFB is the time until the response headers arrive; total, until the last byte. Percentiles (p50, p95, p99, nearest rank) cover the good answers, those that meet all of the route's expectations; other answers count as errors, by kind (a wrong status by its number, any other mismatch as `<status> not as expected`, which is `200 not as expected` for the routes here). The load generator checks every answer as it arrives: the status, a prefix test on the content type, a header lookup and, for a route with `contains`, a byte search of the body. It does no decoding or parsing, so the check costs far less than the request.
+- **Throughput at fixed concurrency (closed loop)**, with 1, 8 and 32 connections, each sending its next request as soon as the previous one is answered. Throughput is good answers per second. These latencies leave out queueing: read latency from the open-loop table.
 
-The load generator is `bench/netjes/bench.mjs`, plain Node with no dependencies, on 4 worker threads by default. It lives under `bench/netjes/`, apart from the packages and the examples.
+The load generator is `bench/netjes/bench.mjs`: plain Node, no dependencies, 4 worker threads by default.
 
 ### Sidecar restart under load
 
@@ -36,7 +36,7 @@ The restart is measured twice, once in each row of its table:
 Each time, at 50 requests per second on `document`, the run kills the app's oldest sidecar with SIGKILL after 5 s and keeps the load on for 15 s more. Every answer is checked against the route's expectations, as the routes are before the load, and counts as one of three things:
 
 - **Good answer**: the page, an answer that meets the expectations.
-- **Fallback shell**: an answer with the expected status that is the document Netjes writes itself while no sidecar is ready, with the head, the assets and the payload but not the page, for the browser to render. Netjes puts a comment after the payload, which is what the run looks for, before it checks the expectations, as the payload can hold the text a route expects.
+- **Fallback shell**: an answer with the expected status that is the document Netjes writes itself while no sidecar is ready, with the head, the assets and the payload but not the page, for the browser to render. Netjes puts a comment after the payload and the run looks for it before it checks the expectations, because the payload can hold the text a route expects.
 - **Failed**: anything else, such as a connection error or timeout, another status, or an answer that misses the expectations. A render in flight on the killed process fails with a 500, and counts as failed even when its error page went out as a shell.
 
 The table gives, in milliseconds where it is a time:
@@ -51,7 +51,7 @@ Netjes waits one second before it restarts a crashed sidecar (the wait doubles o
 
 ### Memory
 
-The resident memory (RSS) of the app's process tree, added up by executable: `dotnet` for the app and `node` for its sidecars. It is taken when the app has started and before any page is requested (idle), sampled every 250 ms during the steps (peak), and taken again after the last step (after the load). It reads `/proc`, so it is measured on Linux only.
+The resident memory (RSS) of the app's process tree, added up by executable: `dotnet` for the app and `node` for its sidecars. It is taken when the app has started and before any page is requested (idle), sampled every 250 ms during the steps (peak), and taken again after the last step (after the load). It reads `/proc`, so memory is measured on Linux only.
 
 ### Machine and versions
 
@@ -62,8 +62,8 @@ Every result records the CPU, cores and threads, memory, OS and kernel, the 1-mi
 It needs `npm ci` at the repository root, the .NET SDK from `global.json`, and Linux for the memory figures and CPU pinning.
 
 ```bash
-bench/netjes/run.sh                                        # the full run, about 9 minutes
-bench/netjes/run.sh --quick                                # a smoke run: 3 s steps, about 2 minutes
+bench/netjes/run.sh                                        # the full run
+bench/netjes/run.sh --quick                                # a smoke run: 1 s warm-up, 3 s steps
 bench/netjes/run.sh --server-cpus 0-7 --client-cpus 8-11   # the app and the load generator on their own cores
 bench/netjes/run.sh --sidecars 2                           # Netjes:SidecarProcesses for the app
 ```
@@ -81,9 +81,9 @@ bench/netjes/run.sh --sidecars 2                           # Netjes:SidecarProce
 | `--only <names>` | all | Only these routes, for example `--only document,cached` |
 | `--provisional`, `--note <text>` | | Mark the results PROVISIONAL (machine under load), add a note |
 
-`node bench/netjes/bench.mjs --help` lists the rest. The harness has its own tests and type check: `npm test` and `npm run typecheck` in `bench/netjes` (`BENCH_TEST_PORT_BASE` puts the tests' servers on fixed ports from there up). `dotnet test Netjes.slnx` compiles the app.
+`node bench/netjes/bench.mjs --help` lists the rest. The harness has its own tests and type check: run `npm test` and `npm run typecheck` in `bench/netjes`. `BENCH_TEST_PORT_BASE` puts the tests' servers on fixed ports from that number up. `dotnet test Netjes.slnx` compiles the app.
 
-Unlike the examples, the app does not commit its `generated/netjes.ts`: `run.sh` writes it from the C# types on every run, so it always matches the checkout. To type-check the app by hand, run `npm run generate` and then `npm run typecheck` in `bench/netjes/app`.
+The app does not commit its `generated/netjes.ts`: `run.sh` writes it from the C# types on every run. To type-check the app by hand, run `npm run generate`, then `npm run typecheck` in `bench/netjes/app`.
 
 ### Against another app
 
@@ -95,7 +95,7 @@ node bench/netjes/bench.mjs --target http://127.0.0.1:8080/base/ --routes my-rou
   --kill 'kill -KILL $(pgrep -o -P 4242 -f my-renderer)' --meta my-meta.json --out results
 ```
 
-`--pid` names the process whose tree is measured for memory and runtimes, `--kill` the shell command that takes the renderer down for the restart (when it exits non-zero, the run keeps the routes it measured and warns that the restart was not measured, with the command's exit code and stderr), and `--meta` a JSON file with `versions` and `settings` objects to record. Without them, memory and the restart are left out. `--relaunch-without-fallback <command>` adds the second restart, as `run.sh` does: after the first, the run runs the command, which starts the app again with `ClientRenderFallback` off and returns once it is healthy, then checks and warms up the restart's route and measures the restart again. When the command exits non-zero, or the route does not answer as expected after it, the second restart is left out with a warning. Without it, the run measures one restart, of the app as it was started, labelled `default`. If you build the app just before the run, pass the 1-minute load average from before the build as `--load-before-build`, as `run.sh` does, so the idle check is not set off by the build. A route list (`bench/netjes/routes.json` is the app's own):
+`--pid` names the process whose tree is measured for memory and runtimes, `--kill` the shell command that takes the renderer down for the restart (when it exits non-zero, the run keeps the routes it measured and warns that the restart was not measured, with the command's exit code and stderr), and `--meta` a JSON file with `versions` and `settings` objects to record. Without them, memory and the restart are left out. `--relaunch-without-fallback <command>` adds the second restart, as `run.sh` does: after the first, the run runs the command, which starts the app again with `ClientRenderFallback` off and returns once it is healthy, then checks and warms up the restart's route and measures the restart again. When the command exits non-zero, or the route does not answer as expected after it, the second restart is left out with a warning. Without it, the run measures one restart, of the app as it was started, labelled `default`. When you build the app just before the run, pass the 1-minute load average from before the build as `--load-before-build`, as `run.sh` does, so the build does not trip the idle check. A route list (`bench/netjes/routes.json` is the app's own):
 
 ```json
 {
@@ -115,12 +115,12 @@ A route has a `name`, a `path` below the target (with a query if needed), and op
 
 ## Reading the results
 
-- **Compare like with like.** Only runs on the same machine, with the same versions and settings, compare. Run on a quiet machine: the results warn when the 1-minute load average was 1 or more before `run.sh` built the app (with `--target`, at the start of the run). The build itself lifts the load average at the start, so that figure is only recorded. A run marked PROVISIONAL was taken on a machine doing other work, and its numbers only show that the harness works.
-- **Open loop.** Achieved counts good answers over the time they arrived in, so it reads a little above or below Rate when the server keeps up. Below 90% of Rate, the server could not keep up: requests queued, latency grew through the step, and the results warn. For `document` and `cached` TTFB and total are close, as the page is small; for `streamed`, TTFB is the shell and total includes the 50 ms field. `document` against `navigation` is the cost of server rendering; `document` against `cached`, what the output cache saves.
+- **Compare like with like.** Compare only runs from the same machine with the same versions and settings. Run on a quiet machine: the results warn when the 1-minute load average was 1 or more before `run.sh` built the app (with `--target`, at the start of the run). The load average at the start of the run is only recorded, because the build lifts it. A run marked PROVISIONAL was taken on a machine doing other work; its numbers show only that the harness works.
+- **Open loop.** Achieved counts good answers over the time they arrived in, so it reads slightly above or below Rate when the server keeps up. Below 90% of Rate, the server could not keep up: requests queued, latency grew through the step, and the results warn. For `document` and `cached` TTFB and total are close, as the page is small; for `streamed`, TTFB is the shell and total includes the 50 ms field. `document` against `navigation` is the cost of server rendering; `document` against `cached`, what the output cache saves.
 - **Closed loop.** Throughput rises with connections until the server is saturated; with one sidecar, `document` levels off where its single Node process is busy rendering (`--sidecars` adds processes). `streamed` is bound by the slow field: at most connections / 50 ms.
 - **The load generator.** It shares the machine with the app. When one of its threads was busy more than 80% of a step, or it sent requests more than 5 ms late (p99), it set the pace rather than the server, and the results warn. More `--workers`, or `--server-cpus` and `--client-cpus`, help.
 - **Restart.** With the fallback on (`default`), Fallback shells counts the requests that got a page for the browser to render instead, and First good answer is how long until the server rendered pages again. The time a browser takes to render a shell is not measured. With it off, Total p99 after and Max after show how long the requests that arrived during the outage waited for the restarted sidecar. Healthy again is about the same in both: the fallback does not change how fast a sidecar restarts.
-- **Memory.** Node's heap grows under load and is not given back at once, so compare peaks between runs rather than the after-load figure.
+- **Memory.** Node's heap grows under load and is not returned at once: compare peaks between runs, not the after-load figure.
 - **The JSON** holds more than the tables: for each step the count, min, mean and max next to the percentiles, the send lag, the most requests in flight, how busy the load generator was, and errors by kind; for each restart, the same figures for the pages before and after the kill and for the fallback shells.
 
 ## Results

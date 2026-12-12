@@ -1,6 +1,6 @@
 # Coming from Next.js
 
-This page is for developers who know the Next.js App Router. It maps each Next.js concept to its Netjes counterpart, then explains where the two differ. Netjes follows the App Router's file conventions in `app/` and its React APIs where it can, and does the server's part in ASP.NET Core and C#.
+This page maps each Next.js App Router concept to its Netjes counterpart, then lists where the two differ. Netjes uses the App Router's file conventions in `app/` and its React APIs. ASP.NET Core and C# do the server's part.
 
 ## Concept by concept
 
@@ -18,9 +18,9 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `middleware.ts` | ASP.NET Core middleware, in `Program.cs` |
 | `public/` | `public/` |
 | `sitemap.ts`, `robots.ts` | `app.MapSitemap(siteUrl)` and `app.MapRobotsTxt(siteUrl)`, or without a URL under `Netjes:SiteUrl`, built from the route table. `netjes export` writes both, the sitemap with the pages it exports. [Metadata](guides/metadata.md) |
-| `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files at the root of `app/`: served at the site root and linked from every page: the `icon` and `apple-icon` files with a content hash, their type and the sizes read from the file, `favicon.ico` and the manifest at their plain URLs. Only at the root, not in nested folders ([Icons and the manifest](guides/metadata.md#icons-and-the-manifest)) |
+| `favicon.ico`, `icon.png`, `apple-icon.png`, `manifest.webmanifest` | The same files, at the root of `app/` only. Netjes serves them at the site root and links them from every page: `icon` and `apple-icon` with a content hash and the type and sizes read from the file, `favicon.ico` and the manifest at their plain URLs ([Icons and the manifest](guides/metadata.md#icons-and-the-manifest)) |
 | `opengraph-image.png`, `twitter-image.jpg` and `.alt.txt` | [Social image files](guides/metadata.md#social-image-files) in app route folders. Explicit page metadata still wins. |
-| `opengraph-image.tsx`, `twitter-image.tsx` | [Generated social images](guides/metadata.md#generated-social-images) with `ImageResponse` from `netjes/og`. Get page-specific data from `MapMetadataImageLoader` in C#. Install the optional rendering peers in the app. |
+| `opengraph-image.tsx`, `twitter-image.tsx` | [Generated social images](guides/metadata.md#generated-social-images) with `ImageResponse` from `netjes/og`. Get page-specific data from `MapMetadataImageLoader` in C#. Install the rendering peer packages in the app. |
 | `manifest.ts` | Write `manifest.webmanifest` as a file. |
 | `instrumentation.ts` | OpenTelemetry in `Program.cs`, with the `Netjes` ActivitySource and Meter. [Deployment](guides/deployment.md) |
 
@@ -64,7 +64,7 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `usePathname`, `useSearchParams`, `useParams`, `useSelectedLayoutSegment(s)` | The same names, from `netjes` |
 | `notFound()`, `forbidden()`, `unauthorized()` | `Page.NotFound()`, `Page.Forbidden()`, `Page.Unauthorized()`, returned from a page or layout loader |
 | `redirect()`, `permanentRedirect()` | `Page.Redirect(url)` and `Page.Redirect(url, permanent: true)`; `Page.LocalRedirect(url)` for a URL taken from the request |
-| The client router cache | The router shows the last 50 pages again on back and forward without a request, and forgets them when an action signs someone in or out ([ADR 0014](decisions/0014-signing-in-or-out-clears-what-back-shows.md)) |
+| The client router cache | The router shows the last 50 pages again on back and forward without a request. It forgets them when an action signs someone in or out ([ADR 0014](decisions/0014-signing-in-or-out-clears-what-back-shows.md)) |
 | `basePath` | `app.UsePathBase("/docs")` and `netjes({ basePath: '/docs' })` |
 | i18n routing | A `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLocalization` and `MapLocaleRedirect`; `useLocale()` in React |
 | `redirects`, `rewrites`, `headers` in `next.config.js` | ASP.NET Core's URL Rewriting middleware, YARP and middleware. [Redirects, rewrites and headers](guides/redirects-rewrites-headers.md) |
@@ -83,14 +83,14 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 | `next/image` | `<Image>` and the `/_netjes/image` endpoint: configured widths, allow-listed remote hosts, WebP with `Netjes.Images.SkiaSharp`. [Images](guides/images.md) |
 | `images.remotePatterns`, `deviceSizes`, `imageSizes` | `Netjes:Images:RemoteHosts` and `Netjes:Images:Widths` |
 | `next/dynamic` | `dynamic(() => import('./Chart.tsx'), { ssr: false })`, and `clientOnly(Component)` |
-| `next/font` | Not built in: load fonts with CSS, as in any Vite app |
+| `next/font` | Not built in. Load fonts with CSS, as in any Vite app |
 
 ### Caching
 
 | Next.js | Netjes |
 |---|---|
 | Static by default | Dynamic by default: every page renders per request, and goes out `no-store`, since pages carry per-user shared props and antiforgery tokens. [Caching](guides/caching.md) |
-| ISR, `export const revalidate` | `.CachePage(TimeSpan.FromSeconds(30))` on the loader, on ASP.NET Core output caching. In the Development environment every request renders the page, as `next dev` renders routes on each request; where Next.js keeps fetch results there (`force-cache`, `serverComponentsHmrCache`), cache slow data in your services. [Caching](guides/caching.md#in-the-development-environment). Each query string is cached as a page of its own, so `?utm_source=feed` stores another copy: name the keys a page reads with `.CacheQueryKeys(...)`, and other query strings render per request ([query strings a page does not read](guides/caching.md#query-strings-a-page-does-not-read)) |
+| ISR, `export const revalidate` | `.CachePage(TimeSpan.FromSeconds(30))` on the loader, on ASP.NET Core output caching. In the Development environment every request renders the page, as `next dev` renders routes on each request; where Next.js keeps fetch results there (`force-cache`, `serverComponentsHmrCache`), cache slow data in your services ([Caching](guides/caching.md#in-the-development-environment)). Each query string is cached as a page of its own, so `?utm_source=feed` stores another copy. Name the keys a page reads with `.CacheQueryKeys("page")`: other query strings then render per request ([query strings a page does not read](guides/caching.md#query-strings-a-page-does-not-read)) |
 | `export const dynamic` and other segment config | Endpoint conventions on the loader: `.CachePage(...)`, `.StaticParams(...)`, `.RequireAuthorization()` |
 | On-demand revalidation in a route handler | `IPageCache.RevalidatePathAsync(path)` and `RevalidateTagAsync(tag)`, from any endpoint or background job |
 | `unstable_cache`, the fetch cache | .NET's own caching (`IMemoryCache`, `HybridCache`) in your services |
@@ -115,37 +115,37 @@ This page is for developers who know the Next.js App Router. It maps each Next.j
 
 ### No React Server Components
 
-In Next.js a server component can query a database and render without shipping its code. Netjes has no server components: data comes from C# loaders as JSON props, and every component is a client component that renders on the server and hydrates in the browser ([ADR 0010](decisions/0010-app-router-with-csharp-layout-loaders.md)). So:
+Netjes has no server components. C# loaders send data as JSON props, and every component renders on the server and hydrates in the browser ([ADR 0010](decisions/0010-app-router-with-csharp-layout-loaders.md)). So:
 
-- Data access, secrets and authorization live in C#, never in a component. A component cannot reach anything the loader did not send.
-- `'use client'` and `'use server'` mean nothing to Netjes; a `'use client'` line left in a component has no effect.
-- Every component's code reaches the browser. Keep heavy, server-only work in C#, and load large client-only parts with `dynamic()`.
-- A slow value does not hold the page up: return it with `Page.Defer(task)` and the document streams, with `loading.tsx` or a `<Suspense>` fallback until it arrives.
+- Data access, secrets and authorization live in C#. A component reaches only what the loader sent.
+- `'use client'` and `'use server'` mean nothing to Netjes. A `'use client'` line in a component has no effect.
+- Every component's code ships to the browser. Keep heavy server-only work in C#, and load large client-only parts with `dynamic()`.
+- Return a slow value with `Page.Defer(task)`: the document streams, and `loading.tsx` or a `<Suspense>` fallback shows until the value arrives.
 
 ### Server actions are C# endpoints
 
-A server action is a named minimal API endpoint, not a function whose identity the bundler encodes. Its name, such as `notes.add`, is stable across builds and deploys, and everything ASP.NET Core does for an endpoint applies to it: authorization, rate limiting, filters, logging. Every action requires an antiforgery token and a same-origin request, and Netjes checks the DataAnnotations of its input before it runs. The React side calls it through a reference generated from the C# signature, and a `<Form>` that uses it posts as a plain HTML form when JavaScript is off.
+A server action is a named minimal API endpoint. Its name, such as `notes.add`, is the same across builds and deploys, and ASP.NET Core's endpoint features apply to it: authorization, rate limiting, filters, logging. Every action requires an antiforgery token and a same-origin request, and Netjes checks the DataAnnotations of its input before it runs. React calls it through a reference generated from the C# signature. A `<Form>` that uses it posts as a plain HTML form when JavaScript is off.
 
 ### Typed contracts generated from C#
 
-There is no shared TypeScript between server and client to keep in step by hand. `generated/netjes.ts` is written from the C# types, through the same System.Text.Json contracts the app serializes with: zod schemas for page and layout props, shared props and JSON endpoints, typed server action references, the app's routes and the URLs of its endpoints ([ADR 0006](decisions/0006-types-and-zod-from-csharp-contracts.md)). `definePage` parses the props with the schema, so a payload that does not match fails with an `Invalid props` error before the component renders. The app rewrites the file in development; you commit it, and `netjes generate --check` fails CI when it is stale.
+`generated/netjes.ts` is written from the C# types through the System.Text.Json contracts the app serializes with, so no hand-written TypeScript types sit between server and client. It holds zod schemas for page and layout props, shared props and JSON endpoints, typed server action references, the app's routes and the URLs of its endpoints ([ADR 0006](decisions/0006-types-and-zod-from-csharp-contracts.md)). `definePage` parses the props with the schema, so a payload that does not match fails with an `Invalid props` error before the component renders. The app rewrites the file in development. Commit it: `netjes generate --check` fails CI when it is stale.
 
 ### ASP.NET Core owns the request
 
-Routing is ASP.NET Core endpoint routing, built from the files in `app/` ([ADR 0002](decisions/0002-server-owns-routing.md)). The client router never matches URLs itself: it asks the server for every page. That puts the rest of the request in ASP.NET Core too:
+Routing is ASP.NET Core endpoint routing, built from the files in `app/` ([ADR 0002](decisions/0002-server-owns-routing.md)). The client router never matches URLs itself: it asks the server for every page. The rest of the request belongs to ASP.NET Core too:
 
 - Authentication is ASP.NET Core authentication. `.RequireAuthorization()` on a page loader, a layout loader or `MapPages()` protects pages, and a failed check renders `unauthorized.tsx` or `forbidden.tsx`.
 - A layout loader is skipped on navigations within its section, like Next.js's partial rendering, so it sees only the route values of its own URL. An access check on a deeper route value, such as a project id below `/projects`, belongs in the page's loader.
-- Middleware, rate limiting, output caching, CORS, health checks and OpenTelemetry are the ASP.NET Core features you already know.
+- Middleware, rate limiting, output caching, CORS, health checks and OpenTelemetry are ASP.NET Core's own.
 - Configuration is .NET configuration: `appsettings.json`, environment variables, secrets stores. Public values reach the browser at runtime, so one build runs in every environment.
 
 ### Rendering runs in Node, next to .NET
 
-The server renders React in a pool of Node processes that the .NET app starts, health-checks and restarts ([ADR 0001](decisions/0001-react-renders-in-node-sidecars.md)). You deploy one ASP.NET Core app with Node.js installed next to it, in a container or on a server. There is no edge or serverless target. In production, while no Node process is ready, documents go out for the browser to render, so pages keep working through a restart ([ADR 0013](decisions/0013-client-rendered-fallback.md)).
+The server renders React in a pool of Node processes that the .NET app starts, health-checks and restarts ([ADR 0001](decisions/0001-react-renders-in-node-sidecars.md)). Deploy one ASP.NET Core app with Node.js installed next to it, in a container or on a server. There is no edge or serverless target. In production, documents go out for the browser to render while no Node process is ready, so pages keep working through a restart ([ADR 0013](decisions/0013-client-rendered-fallback.md)).
 
 ### Pages are dynamic until you cache them
 
-Next.js prerenders what it can. Netjes renders every page per request and sends it `no-store`, because pages carry the visitor's shared props and an antiforgery token. Caching is opt-in per page with `.CachePage(...)`, and a cached page must not depend on who is asking ([ADR 0016](decisions/0016-page-cache-rules-under-any-output-caching.md)).
+Next.js prerenders what it can. Netjes renders every page per request and sends it `no-store`, because pages carry the visitor's shared props and an antiforgery token. Cache a page with `.CachePage(TimeSpan.FromMinutes(5))`. A cached page must not depend on who is asking ([ADR 0016](decisions/0016-page-cache-rules-under-any-output-caching.md)).
 
 ### Smaller differences
 
@@ -159,7 +159,7 @@ Next.js prerenders what it can. Netjes renders every page per request and sends 
   - Only the first `%s` in a template is replaced. Next.js replaces every `%s`.
 - A URL that spells a page's folders in another case (`/About` for `app/about/page.tsx`) answers 308 with the file's spelling, `/about`, where Next.js, which matches a route in its file's case only, answers 404. A trailing slash is answered as it is by default; `TrailingSlash.Never` sends `/about/` to `/about`, as Next.js's default `trailingSlash: false` does ([One URL per page](guides/routing.md#one-url-per-page)).
 - `notFound()`, `redirect()` and the like are not thrown from React components: the loader decides, in C#, before anything renders.
-- `error.digest` has no counterpart yet. Where Next.js masks a server error's message, Netjes marks the stand-in with `error.withheld`, and `error.status` holds the status of the server's answer ([error pages](guides/routing.md#error-not-found-forbidden-and-unauthorized-pages)).
+- `error.digest` has no counterpart. Where Next.js masks a server error's message, Netjes marks the stand-in with `error.withheld`, and `error.status` holds the status of the server's answer ([error pages](guides/routing.md#error-not-found-forbidden-and-unauthorized-pages)).
 - There is no Pages Router. An app with Pages Router files in `pages/` stops at startup and says what to do with each: a page moves to its `app/` name (a `.js` page to a `.jsx` file), `404.tsx` to `app/not-found.tsx`, `500.tsx` and `_error.tsx` to `app/error.tsx`, `_app.tsx` and `_document.tsx` to the root layout, and an API route in `pages/api/` becomes a minimal API endpoint ([Routing](guides/routing.md#what-is-not-there)).
 
 ## Moving an app over

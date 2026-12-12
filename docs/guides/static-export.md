@@ -1,6 +1,6 @@
 # Static export
 
-This guide is for app developers who want to publish a Netjes app, or part of one, as static files on a host without .NET: what `netjes export` writes, how dynamic pages list their URLs, what cannot be exported, the sitemap, `robots.txt` and other files from endpoints, and how exported pages behave in the browser, Content-Security-Policy included. It is the counterpart of Next.js's `output: 'export'`. The command's options are in the [CLI reference](../reference/cli.md#netjes-export).
+`netjes export` publishes a Netjes app, or part of one, as static files for a host without .NET. It is the counterpart of Next.js's `output: 'export'`. The command's options are in the [CLI reference](../reference/cli.md#netjes-export).
 
 ## What the export does
 
@@ -19,7 +19,7 @@ npx netjes export --no-build
 - [social image files](#social-image-files) at the URLs the exported pages use,
 - a copy of the client build (`dist/client`, excluding Vite's `.vite/` folder and the source copies of social images), which holds the [icon and manifest files](metadata.md#icons-and-the-manifest) from the root of `app/`, so the exported pages link and the static host serves them.
 
-As with Next.js, the loaders run once, at export time. The pages then hydrate in the browser as usual.
+The loaders run once, at export time. The pages then hydrate in the browser.
 
 ## Social image files
 
@@ -31,7 +31,7 @@ The export follows live routing for generated image URLs. An exact endpoint that
 
 ## Dynamic pages: StaticParams
 
-A page with route parameters is exported once for each set of values its loader lists with `.StaticParams(...)`, like `generateStaticParams`:
+A page with route parameters is exported once for each set of values that `.StaticParams(...)` lists, like `generateStaticParams`:
 
 ```csharp
 app.MapPageLoader("/blog/[slug]", (string slug, PostStore store) => /* ... */)
@@ -42,7 +42,7 @@ app.MapPageLoader("/docs/[...path]", (string path, DocsStore docs) => /* ... */)
 ```
 
 - One object per page, with a property for each route parameter. A catch-all takes an array of segments (or a string with `/` between them); an optional catch-all may leave it out.
-- `.StaticParams<TService>(service => ...)` resolves the service for you; `.StaticParams(services => ...)` takes the `IServiceProvider`, in a scope of its own.
+- `.StaticParams<TService>(service => ...)` resolves the service; `.StaticParams(services => ...)` takes the `IServiceProvider`, in a scope of its own.
 - Each value becomes a directory name, so it must not be empty, `.` or `..`, or contain `/`, `\`, `:` or a NUL character. The export refuses it otherwise.
 - `MapSitemap` uses the same lists for the dynamic pages in `sitemap.xml` (see [metadata](metadata.md)).
 
@@ -67,7 +67,7 @@ Without it, the export stops before it writes anything, naming each problem, whe
 - would write the same file as `404.html`, the export's own `.netjes-export` marker or an endpoint written as a file ([below](#other-endpoints-as-files-includeinexport)), or needs a directory where one of those is a file,
 - has a path segment that Windows reserves for a device (`con`, `nul.txt`, `com1`).
 
-The pages of a mounted [page package](page-packages.md) are planned by the same rules, inside the app's layouts and the package's. A package with a page action, a page that needs a signed-in user or a dynamic page without static parameters stops the export, so an app that exports its site leaves such a package's pages out on its mount, which covers the package's file pages and the pages its loaders serve:
+The pages of a mounted [page package](page-packages.md) are planned by the same rules, inside the app's layouts and the package's. A package with a page action, a page that needs a signed-in user or a dynamic page without static parameters stops the export. Leave such a package out on its mount, which covers the package's file pages and the pages its loaders serve:
 
 ```csharp
 app.MapHelpCenter("/help").ExcludeFromExport();
@@ -106,7 +106,7 @@ An app that maps `MapSitemap` and `MapRobotsTxt` ([metadata](metadata.md#sitemap
 
 The generated alternate links in exported pages and the sitemap point to locales present in the export. With `PrefixDefaultLocale = false`, the default culture's unprefixed page supplies `x-default` when the export writes it. In prefix mode, the static host has no locale redirect, so the exported pages and sitemap omit `x-default`. For an export hosted under a subdirectory, the public site URL and the app's base path together give the URL prefix.
 
-Both build their URLs from the `siteUrl` that the app passes to `MapSitemap` and `MapRobotsTxt` when it runs in the Production environment, which is the environment the export runs in unless `ASPNETCORE_ENVIRONMENT` says otherwise ([environment variables](../reference/cli.md#environment-variables)). Pass the static host's URL there, for example from configuration, with the app reading `app.Configuration["SiteUrl"]`:
+Both build their URLs from the `siteUrl` that the app passes to `MapSitemap` and `MapRobotsTxt` when it runs in the Production environment, which is the environment the export runs in unless `ASPNETCORE_ENVIRONMENT` says otherwise ([environment variables](../reference/cli.md#environment-variables)). Pass the static host's URL there from configuration, with the app reading `app.Configuration["SiteUrl"]`:
 
 ```bash
 SiteUrl=https://www.example.com npx netjes export
@@ -173,7 +173,7 @@ The output directory is replaced as a whole, so it is checked before anything is
 
 An app mounted under a path, with `app.UsePathBase("/docs")` and `netjes({ basePath: '/docs' })` ([deployment](deployment.md#proxies-and-base-paths)), exports for a static host that serves the output at that path, `https://www.example.com/docs/`. `npm run build` records the plugin's `basePath` in the client build (`dist/client/.vite/base-path.json`), and the export requests every page, `404.html` and every file under it, `/docs/about` for `out/about/index.html`, so `UsePathBase` sees it as it does on a server. The pages' scripts and stylesheets, their icon and manifest links, their redirects and their links' base path, and the URLs in `sitemap.xml` and `robots.txt`, carry `/docs`, as the server writes them. The files are still written from the root of the output: `out/about/index.html`, not `out/docs/about/index.html`.
 
-Set the same path on both sides: the export does not compare them. A client built with a `basePath` that the app does not mount usually gets 404 for the export's requests, and the export fails, naming each URL. But where something else of the app answers under that path (an endpoint at `/docs`, say), the export writes that answer instead and succeeds. A client built without one is exported at the root, whatever the app mounts. Build the client again after changing it: `netjes export` does, unless it runs with `--no-build`.
+Set the same path on both sides: the export does not compare them. A client built with a `basePath` that the app does not mount gets 404 for the export's requests, and the export fails, naming each URL. But where something else of the app answers under that path (an endpoint at `/docs`, say), the export writes that answer instead and succeeds. A client built without one is exported at the root, whatever the app mounts. Build the client again after changing it: `netjes export` does, unless it runs with `--no-build`.
 
 ## Redirects
 
@@ -188,7 +188,7 @@ A page whose loader returns `Page.Redirect(url)` is written as a small page that
 
 Exported pages carry no antiforgery token, since there is no server to check it. They hydrate as usual, and links and `router.push` work, but every navigation is a full page load: the client router asks for the next page's data, gets a static HTML file instead, and loads it as a document. Assets are linked from the site root, or from the [base path](#under-a-base-path) the client was built for, so serve the export there.
 
-Query strings reach no loader, since the loaders ran at export time (see [above](#loaders-that-read-the-query-string)), and no hook either. On an exported page, `useSearchParams()` reads the URL the page was exported for, which has no query string, whatever the address bar shows: it returns an empty `URLSearchParams`, and with a schema, what the schema makes of no values. For the same reason, `<Link>` never marks a link with a query parameter as the current page there. Until the router reads the address itself, read `window.location.search` in an effect, and parse it with the schema you would give `useSearchParams`:
+Query strings reach no loader, since the loaders ran at export time (see [above](#loaders-that-read-the-query-string)), and no hook either. On an exported page, `useSearchParams()` reads the URL the page was exported for, which has no query string, whatever the address bar shows: it returns an empty `URLSearchParams`, and with a schema, what the schema makes of no values. For the same reason, `<Link>` never marks a link with a query parameter as the current page there. Read `window.location.search` in an effect, and parse it with the schema you would give `useSearchParams`:
 
 ```tsx
 import { useEffect, useState } from 'react';
@@ -209,7 +209,7 @@ function useExportedSearch() {
 
 The first render matches the exported HTML, as hydration needs, and the effect then renders the page again with the values. Every navigation on an exported site loads a document, so the effect runs for each URL. `Object.fromEntries` keeps the last value of a key that repeats; `getAll(key)` on the `URLSearchParams` reads every value.
 
-The redirect of another spelling of a page's URL ([One URL per page](routing.md#one-url-per-page)) is the server's, and the export writes none. It requests each page at its file's spelling and writes it where it always has, `out/about/index.html` for `/about`, whatever `RedirectLiteralCase` and `TrailingSlash` say. What `/About` or `/about/` answers on a static host is up to that host.
+The redirect of another spelling of a page's URL ([One URL per page](routing.md#one-url-per-page)) is the server's, and the export writes none. It requests each page at its file's spelling and writes it where it always has, `out/about/index.html` for `/about`, whatever `RedirectLiteralCase` and `TrailingSlash` say. What `/About` or `/about/` answers on a static host depends on that host.
 
 ## Deferred values and Suspense
 

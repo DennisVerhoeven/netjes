@@ -1,6 +1,6 @@
 # Actions and forms
 
-This guide is for app developers. It covers how a page changes data: server actions, which are C# endpoints that React calls through typed references, and page actions, which take a form post at the page's own URL. Both work without JavaScript. The guide also covers validation, what a failed post hands back, the checks every post goes through, revalidation, what signing in or out does to the client, and uploads and downloads. Server actions are C# endpoints rather than `'use server'` functions ([ADR 0011](../decisions/0011-server-actions-as-csharp-endpoints.md)).
+A page changes data through server actions, C# endpoints that React calls through typed references, and page actions, which take a form post at the page's own URL. Both work without JavaScript. This guide also covers validation, what a failed post hands back, the checks every post passes, revalidation, what signing in or out does to the client, and uploads and downloads. Server actions are C# endpoints, not `'use server'` functions ([ADR 0011](../decisions/0011-server-actions-as-csharp-endpoints.md)).
 
 ## A server action
 
@@ -23,7 +23,7 @@ app.MapAction("home.greet", ([FromForm] GreetInput input) =>
         : ServerAction.Ok(new Greeting($"Hello, {input.Name.Trim()}!")));
 ```
 
-`[FromForm]` is in `Microsoft.AspNetCore.Mvc`, which a project's implicit usings do not include, so the file that uses it (or `[FromQuery]`, `[FromRoute]`, `[FromHeader]`, `[FromServices]`) needs `using Microsoft.AspNetCore.Mvc;`. `[AsParameters]` is in `Microsoft.AspNetCore.Http`, which implicit usings cover. The samples below leave it out.
+`[FromForm]`, `[FromQuery]`, `[FromRoute]`, `[FromHeader]` and `[FromServices]` are in `Microsoft.AspNetCore.Mvc`, which implicit usings do not include: add `using Microsoft.AspNetCore.Mvc;` to the file. `[AsParameters]` is in `Microsoft.AspNetCore.Http`, which implicit usings cover. The samples below leave the `using` out.
 
 ```tsx
 // components/HelloForm.tsx
@@ -44,14 +44,14 @@ export function HelloForm() {
 }
 ```
 
-That is the form `netjes new` writes. With JavaScript it calls the action with `fetch` and shows the result in place. Without JavaScript the browser posts the form, and the page comes back with the error or the result ([Forms without JavaScript](#forms-without-javascript)).
+`netjes new` writes this form. With JavaScript it calls the action with `fetch` and shows the result in place. Without JavaScript the browser posts the form and the page comes back with the error or the result ([Forms without JavaScript](#forms-without-javascript)).
 
-- Names are letters, digits, `.`, `-` and `_`, and must be unique; `feature.verb` reads well. `MapAction` throws at startup otherwise. Names are compared ignoring case, since routing matches the action's URL in any case: `posts.create` and `Posts.Create` are one name, and the error names who mapped each.
+- A name is letters, digits, `.`, `-` and `_`, and is unique, as in `feature.verb`. `MapAction` throws at startup otherwise. Names are compared ignoring case, because routing matches the action's URL in any case: `posts.create` and `Posts.Create` are one name, and the error names who mapped each.
 - Every action answers at `/_netjes/actions/{name}`, the one URL the client posts to, so `MapAction` in a route group with a prefix, such as `app.MapGroup("/api")`, throws at startup. Map it on the app, or on a group without a prefix (`app.MapGroup("")`) to give a set of actions the same conventions.
 - A [page package](page-packages.md) maps its actions through its mount, at the same URLs, with the mount's conventions. They share one namespace with the app's and every other package's, so a package starts its actions' names with its own (`help.vote`), and a name the app maps again, in any case, stops the app, naming the package and the app. A package's actions are typed in the package's own generated file, not in the app's.
 - The delegate binds like any minimal API handler. A `[FromForm]` parameter binds form fields, which a `<Form>` posts and which also work without JavaScript. A parameter without it binds a JSON body, for calls from code. Services, `ClaimsPrincipal`, `HttpContext` and `CancellationToken` bind as usual. A delegate minimal APIs cannot bind, such as one with two inferred bodies or with `[FromForm]` fields next to a JSON body, stops the app at startup with an `InvalidOperationException` that names the action and gives minimal APIs' reason.
-- `MapAction` returns a `RouteHandlerBuilder`: `.RequireAuthorization()`, `.RequireRateLimiting(...)` and filters work as on any endpoint ([Rate limits](#rate-limits)). Check what the user may do inside the action as well, as for any endpoint that changes data.
-- Under `npm run dev`, `dotnet watch` applies a change inside an action to the running app, but maps a new `MapAction` only after a restart (Ctrl+R): until then a post to it answers 405, and `generated/netjes.ts` gains its reference on that start or with `npx netjes generate`.
+- `MapAction` returns a `RouteHandlerBuilder`: `.RequireAuthorization()`, `.RequireRateLimiting(...)` and filters work as on any endpoint ([Rate limits](#rate-limits)). Check inside the action what the user may do, as in any endpoint that changes data.
+- Under `npm run dev`, `dotnet watch` applies a change inside an action to the running app. A new `MapAction` takes effect after a restart (Ctrl+R); until then a post to it answers 405. `generated/netjes.ts` gains its reference on that start or with `npx netjes generate`.
 
 ### Results
 
@@ -91,7 +91,7 @@ export const serverActions = {
 } as const;
 ```
 
-Call a reference with an object, sent as JSON, or with `FormData`, sent as a form post. It resolves to an `ActionState`: `{ ok: true, result }`, or `{ ok: false, status, errors, values }` after a 422. Any other failure (403, 404, 413, 500, a refused token) throws a `ServerActionError` with the `status`. Its `withheld` is true when the server sent no message, as for an exception in the action while error details are off: the message is then Netjes's own, `Server action <name> failed with status 500`, which an error page that renders the message only when `!error.withheld` leaves out ([`ServerActionError`](../reference/react-api.md#serveractionerror)). The Blog's like button calls its action from a click, with an optimistic count:
+Call a reference with an object, sent as JSON, or with `FormData`, sent as a form post. It resolves to an `ActionState`: `{ ok: true, result }`, or `{ ok: false, status, errors, values }` after a 422. Any other failure (403, 404, 413, 500, a refused token) throws a `ServerActionError` with the `status`. Its `withheld` is true when the server sent no message, as for an exception in the action while error details are off. The message is then Netjes's own, `Server action <name> failed with status 500`; an error page that renders the message only when `!error.withheld` omits it ([`ServerActionError`](../reference/react-api.md#serveractionerror)). The Blog's like button calls its action from a click, with an optimistic count:
 
 ```tsx
 const likePost = serverActions['posts.like'];
@@ -111,7 +111,7 @@ const [count, addLike] = useOptimistic(likes.data?.likes, (current) => (current 
 
 ### Calls as the page starts
 
-In the browser a call goes through the client router, which adds the antiforgery token and the URL to return to, and acts on the answer. The router registers itself in an effect, which React runs after the page's own effects, and a call can come sooner: a form submitted while the page hydrates, or a call from a component's `useEffect` or `useLayoutEffect` as it mounts. Such a call waits for the router, for up to 10 seconds, and then goes out as usual. Links, `router.push`, `router.refresh()` and page action forms reach the router directly and need no wait.
+In the browser a call goes through the client router, which adds the antiforgery token and the URL to return to, and acts on the answer. The router registers itself in an effect that React runs after the page's own effects, so a call can arrive first: a form submitted while the page hydrates, or a call from a component's `useEffect` or `useLayoutEffect` as it mounts. Such a call waits up to 10 seconds for the router, then goes out as usual. Links, `router.push`, `router.refresh()` and page action forms reach the router directly and need no wait.
 
 A call with no router on its way fails at once with an error saying that the action "was called before the page was ready": on the server, where no router registers, and in a component test without `createTestApp`'s `Wrapper` ([Testing](testing.md#answering-server-actions)). If the router does not register within the 10 seconds, because React threw its render away, the call fails with the same error.
 
@@ -192,9 +192,9 @@ Every `<Form action={formAction}>` is also a plain HTML form. Without JavaScript
 
 The page rendered for a failure runs the pipeline again from `UseNetjes`'s routing, as a GET of the return URL. Middleware registered before `app.UseNetjes()` does not run for it, so guard pages with endpoint authorization, not with a middleware in front. The return URL must be a page of the app: one that routes anywhere else, such as a static file or an API, renders the home page instead, or the error page with 422 where `/` is no page either.
 
-After an `Invalid` result, the address bar of a browser without JavaScript shows the action's URL (`/_netjes/actions/home.greet`) while the page is the one the form is on. Reloading asks to post the form again, and opening that URL with a GET is a 404, since an action answers only `POST`. This is how a plain form post behaves, and it only matters when users reload or share the address after a failure. If it does matter, use a page action: it posts to the page's own URL, so the address bar keeps showing the page ([page actions](#page-actions)).
+After an `Invalid` result, the address bar of a browser without JavaScript shows the action's URL (`/_netjes/actions/home.greet`) while the page is the one the form is on. Reloading asks to post the form again, and opening that URL with a GET is a 404, since an action answers only `POST`. Every plain form post behaves this way. When users reload or share the address after a failure, use a page action: it posts to the page's own URL, so the address bar keeps showing the page ([page actions](#page-actions)).
 
-Test forms with JavaScript turned off. Playwright's `test.use({ javaScriptEnabled: false })` does that ([Testing](testing.md)).
+Test forms with JavaScript turned off: `test.use({ javaScriptEnabled: false })` in Playwright ([Testing](testing.md)).
 
 ## What a failed post hands back
 
@@ -214,11 +214,11 @@ Without JavaScript the values are written into the page. A value over 16 KB come
 - So does a word written with those separators: `auth-code` also hides `authCode`.
 - A shorter word matches as a word of the name, or at the start or end of one: `PINCode`, `card_number`, `cardnumber`, `newpwd`, and also `passengerName` and `compass`, but not `spinner`. `cc` and `csc` cover the browser's autocomplete names (`cc-number`, `cc-csc`).
 
-Hiding a field by mistake only costs a retype. Set your own list in code to replace the defaults: `options.PrivateFormFields = ["password", "secret", "card"]`. Configuration (`Netjes:PrivateFormFields`) adds its words to the defaults instead ([Options](../reference/options.md#actions-and-forms)).
+A field hidden by mistake costs the user a retype. Replace the defaults in code with `options.PrivateFormFields = ["password", "secret", "card"]`. Configuration (`Netjes:PrivateFormFields`) adds its words to the defaults instead ([Options](../reference/options.md#actions-and-forms)).
 
 ## Page actions
 
-A page action takes a form post at the page's own URL, for a page whose form should post where the page is. Map it with `MapPageAction` and the page's pattern, next to the page's loader:
+A page action takes a form post at the page's own URL. Map it with `MapPageAction` and the page's pattern, next to the page's loader:
 
 ```csharp
 public sealed record SignForm
@@ -327,7 +327,7 @@ app.UseAntiforgery();
 
 ## Body limits
 
-A server action accepts a request body of up to 1 MB (`NetjesOptions.ActionBodySizeLimit`, like Next.js's `serverActions.bodySizeLimit`). A larger one gets 413, apart from a form post without JavaScript sent chunked, without a `Content-Length`: that one gets 400, because the antiforgery check fails to read its token from the body. Calls from the client send the token in a header, so they get 413 either way. The option only lowers the server's limit, never raises it, and `null` leaves the server's limit. Give one action its own limit, higher or lower, with `[RequestSizeLimit(bytes)]` or `[DisableRequestSizeLimit]` on its delegate or group, or `.WithMetadata(new RequestSizeLimitAttribute(bytes))`; like any such limit, it replaces the server's.
+A server action accepts a request body of up to 1 MB (`NetjesOptions.ActionBodySizeLimit`, like Next.js's `serverActions.bodySizeLimit`). A larger body gets 413. The exception is a form post without JavaScript that is sent chunked, without a `Content-Length`: it gets 400, because the antiforgery check cannot read its token from the body. Calls from the client send the token in a header and get 413 either way. The option only lowers the server's limit, never raises it; `null` leaves the server's limit. Give one action its own limit, higher or lower, with `[RequestSizeLimit(bytes)]` or `[DisableRequestSizeLimit]` on its delegate or group, or `.WithMetadata(new RequestSizeLimitAttribute(bytes))`. Like any such limit, it replaces the server's.
 
 ```csharp
 app.MapAction("photos.upload", [RequestSizeLimit(20 * 1024 * 1024)] (IFormFile photo, PhotoStore photos) => ...);
@@ -400,7 +400,7 @@ An action that signs someone in or out changes what every page shows. Script can
 - The built-in `QueryClient` is cleared, seeded queries included; the action's own `.WithQuery` entries are applied after that. A memoized component whose props did not change keeps its last result until it renders or refetches.
 - The app's other tabs in the same browser send the same cookies, so the tab that made the call tells them ([ADR 0021](../decisions/0021-signing-in-or-out-reaches-the-other-tabs.md)). Each forgets its pages, clears its `QueryClient` and loads the page on screen from the server again, so every tab shows the user the change signed in, or none.
 
-A sign-out action needs nothing more than signing out:
+A sign-out action only signs out:
 
 ```csharp
 app.MapAction("auth.logout", async (HttpContext http) =>

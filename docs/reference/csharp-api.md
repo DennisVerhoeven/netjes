@@ -1,16 +1,16 @@
 # C# API
 
-This page lists the public API of the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages: every public type and extension method, grouped by what it is for, each with its signature and what it does. It is a reference for app developers; the guides show how the pieces fit together. Options are listed separately, in the [options reference](options.md).
+The public API of the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages: every public type and extension method, grouped by purpose, with its signature and behaviour. The guides show how the pieces fit together; options are in the [options reference](options.md).
 
-Extension methods live in the namespaces of what they extend, which a web project imports already: `Microsoft.AspNetCore.Builder` (`UseNetjes`, `MapPages`, `MapPageLoader`, ...), `Microsoft.Extensions.DependencyInjection` (`AddNetjes`, ...), `Microsoft.Extensions.Hosting` and `Microsoft.AspNetCore.Http`; the sitemap's are in `Netjes`. The types are in `Netjes`, which the package's build targets import into the project that references the package, when implicit usings are on, and in `Netjes.Images`, `Netjes.Images.SkiaSharp`, `Netjes.Rendering` and `Netjes.Routing`. A test project that references the app's project gets the types but not the targets, so it adds `<Using Include="Netjes" />` itself, as a new app's test project does.
+Extension methods live in the namespaces of what they extend, which a web project already imports: `Microsoft.AspNetCore.Builder` (`UseNetjes`, `MapPages`, `MapPageLoader`, ...), `Microsoft.Extensions.DependencyInjection` (`AddNetjes`, ...), `Microsoft.Extensions.Hosting` and `Microsoft.AspNetCore.Http`; the sitemap's are in `Netjes`. The types are in `Netjes`, `Netjes.Images`, `Netjes.Images.SkiaSharp`, `Netjes.Rendering` and `Netjes.Routing`. The package's build targets import `Netjes` into a project that references the package when implicit usings are on. A test project that references the app's project gets the types but not the targets, so add `<Using Include="Netjes" />` to it, as a new app's test project does.
 
-The extension methods belong to these static classes, which app code never names:
+The extension methods belong to these static classes. App code never names them:
 
 | Class | Namespace | Methods |
 |---|---|---|
 | `NetjesServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjes` on `IServiceCollection` and on `IHealthChecksBuilder` |
 | `NetjesApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjes`, `MapNotFoundHandler` |
-| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
+| `NetjesEndpointRouteBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `MapPages`, `MapPageLoader`, `MapLayoutLoader`, `MapPageAction`, `MapMetadataImageLoader`, `MapPagePackage`, `MapAction`, `CachePage`, `CacheQueryKeys`, `AvailableOffline` |
 | `StaticExportEndpointConventionBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `StaticParams`, `ExcludeFromExport`, `IncludeInExport` |
 | `NetjesLocalizationServiceCollectionExtensions` | `Microsoft.Extensions.DependencyInjection` | `AddNetjesLocalization` |
 | `NetjesLocalizationApplicationBuilderExtensions` | `Microsoft.AspNetCore.Builder` | `UseNetjesLocalization`, `MapLocaleRedirect` |
@@ -28,7 +28,14 @@ The extension methods belong to these static classes, which app code never names
 public static IServiceCollection AddNetjes(this IServiceCollection services, Action<NetjesOptions>? configure = null)
 ```
 
-Registers Netjes: options bound from the `Netjes` configuration section and then `configure`, and checked when they are first read and as the host starts (a `NoReloadCookies` entry that is neither a cookie name nor a prefix that ends in `*` throws `OptionsValidationException`, naming it), antiforgery, the sidecar pool, the renderer, type generation, the route warnings, the export command, draft mode, the image endpoint's services and the output-cache rules for pages. Pair it with `UseNetjes()` and `MapPages()`.
+Registers Netjes: options bound from the `Netjes` configuration section and then `configure`, and validated when first read and as the host starts (a `NoReloadCookies` entry that is neither a cookie name nor a prefix that ends in `*` throws `OptionsValidationException`, naming it), antiforgery, the sidecar pool, the renderer, type generation, the route warnings, the export command, draft mode, the image endpoint's services and the output-cache rules for pages. Pair it with `UseNetjes()` and `MapPages()`:
+
+```csharp
+builder.Services.AddNetjes();
+var app = builder.Build();
+app.UseNetjes();
+app.MapPages();
+```
 
 ### UseNetjes
 
@@ -54,9 +61,9 @@ public sealed class NotFoundResponse
 }
 ```
 
-Register on the same builder as `UseNetjes()`. For a `GET` or `HEAD`, the handlers run in registration order at a Netjes not-found endpoint, at the end of the pipeline if no endpoint matched, or after a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
+Register it on the same builder as `UseNetjes()`. For a `GET` or `HEAD`, the handlers run in registration order at a Netjes not-found endpoint, at the end of the pipeline if no endpoint matched, or after a page loader itself returns `Page.NotFound()` and endpoint filters leave it not-found. They receive the current `HttpContext`, with the visitor's path and query and the app's base path. Use `RequestServices` for scoped services and `RequestAborted` for cancellation. Return `null` to pass without writing to the response.
 
-`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. Netjes prepends the escaped base path to a root-relative path unless the destination already includes it. The status must be 301, 302 or 308. Netjes checks its own same-origin spelling and locale redirects for every supported locale and the default without a cookie. The handler's answer counts as a pass if any checked chain could return to the same address or reach eight hops. Case and escapes in route values can still distinguish destinations. `Gone` sends an empty 410 that status-code pages do not rewrite. Neither is stored by default. `allowCaching: true` only permits the app's existing cache rules to apply. See [Error handling](../error-handling.md).
+`Redirect` accepts a trusted root-relative path or an explicit absolute HTTP(S) URL without credentials. Netjes prepends the escaped base path to a root-relative path unless the destination already includes it. The status must be 301, 302 or 308. Netjes checks its own same-origin spelling and locale redirects for every supported locale and the default without a cookie. The handler's answer counts as a pass if any checked chain could return to the same address or reach eight hops. Case and escapes in route values can still distinguish destinations. `Gone` sends an empty 410 that status-code pages do not rewrite. Neither answer is cached by default; `allowCaching: true` lets the app's existing cache rules apply. See [Error handling](../error-handling.md).
 
 ### MapPages
 
@@ -65,6 +72,8 @@ public static IEndpointConventionBuilder MapPages(this IEndpointRouteBuilder end
 ```
 
 Maps every page file that has no `MapPageLoader`, a lowest-priority fallback that renders the not-found page (below a page package's mount, [the mount's](#mappagepackage)), the image endpoint (`/_netjes/image`, for `GET` and `HEAD`), the antiforgery token endpoint (`/_netjes/antiforgery`, for `GET` only), and with `CollectWebVitals` the vitals endpoint (`/_netjes/vitals`). Conventions on the result, such as `RequireAuthorization()` or `CachePage(...)`, apply to all the file pages, the file pages of mounted [page packages](#page-packages) too, after their mount's. The fallback gets none of them, so they never challenge an unknown URL (a fallback policy covers the fallback, as every endpoint without authorization metadata; below a page package's mount, [`ConfigureNotFound`](#pagepackagebuilder) gives the unknown URLs an endpoint with conventions of their own), but their authorization guards the layout loaders around its not-found page, and around the 401 and 403 pages of the visitors it refuses: such a visitor gets the page without running any ([ADR 0053](../decisions/0053-an-unknown-url-stays-a-404-and-runs-only-the-layout-loaders-the-visitor-may-see.md), [ADR 0054](../decisions/0054-layout-loaders-around-404-and-error-pages-are-judged-as-the-middleware-judges-their-pages.md)). It reads the routes as the app starts, so files in `app/` that break the file conventions stop the app there, and so does an app page of the same shape as a mounted package's page ([Route errors](#route-errors)). Mount page packages before it.
+
+Block a signed-out visitor from every file page: `app.MapPages().RequireAuthorization();`.
 
 ### AddNetjes (health checks)
 
@@ -80,7 +89,7 @@ Adds a health check named `netjes` for the Node processes: Healthy when all are 
 public static string? GetNetjesCommand(this IHost host)
 ```
 
-The `netjes` CLI command this run of the app is for (`generate`, `routes` or `export`), or `null` for an ordinary run. `generate` and `routes` answer no requests, so startup work they do not need can be skipped: `if (app.GetNetjesCommand() is null) await SeedAsync(app.Services);`. `export` requests every page and each endpoint marked `.IncludeInExport()`, so it needs what they need.
+The `netjes` CLI command this run of the app is for (`generate`, `routes` or `export`), or `null` for an ordinary run. `generate` and `routes` answer no requests, so skip the startup work they do not need: `if (app.GetNetjesCommand() is null) await SeedAsync(app.Services);`. `export` requests every page and each endpoint marked `.IncludeInExport()`, so it needs what they need.
 
 ## Pages and loaders
 
@@ -258,7 +267,7 @@ A page package is a NuGet package and an npm package of one version that bring p
 public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix)
 ```
 
-Mounts the package's pages folder at `prefix`, written in folder syntax: `/help`, `/(marketing)/help`, `/support/(desk)/help`, `/[tenant]/help` or `/`. Its segments are literal URL segments, `[name]` values and `(group)` route groups; a catch-all, an `@slot`, a `_private` folder, an intercepting folder, `.`, `..`, `%`, `\` and an empty segment throw `ArgumentException`. The package's files merge into the app's route table by folder, under the prefix's folders: its `layout.tsx` at the mount wraps the app's own pages in that folder too, and its route group `(center)` wraps the app's pages in `app/help/(center)/`. The URLs leave out the groups, as for the app's own folders. Each of its files has an id of its npm name, its pages folder and its path there, such as `@netjes-examples/help-center/app/contact/page.tsx`, which is what the payload's `page`, errors, `netjes routes` and telemetry name.
+Mounts the package's pages folder at `prefix`, in folder syntax: `/help`, `/(marketing)/help`, `/support/(desk)/help`, `/[tenant]/help` or `/`. Its segments are literal URL segments, `[name]` values and `(group)` route groups; a catch-all, an `@slot`, a `_private` folder, an intercepting folder, `.`, `..`, `%`, `\` and an empty segment throw `ArgumentException`. The package's files merge into the app's route table by folder, under the prefix's folders: its `layout.tsx` at the mount wraps the app's own pages in that folder too, and its route group `(center)` wraps the app's pages in `app/help/(center)/`. The URLs leave out the groups, as for the app's own folders. Each of its files has an id of its npm name, its pages folder and its path there, such as `@netjes-examples/help-center/app/contact/page.tsx`, which is what the payload's `page`, errors, `netjes routes` and telemetry name.
 
 In development and in the `generate` and `routes` commands, the package is found in `node_modules` of the app or a folder above it, with a workspace link resolved, and a file added to it is routed without a restart. In production it comes from the client build's record, `dist/client/.vite/netjes.json`, which names each file's chunk in the manifest; the record is published with the manifest and, like it, never served or exported. These stop the app in one line (`NetjesStartupException`):
 
@@ -385,10 +394,10 @@ A singleton, for a package's own services, such as the URLs in its emails or the
 ### MapMetadataImageLoader
 
 ```csharp
-RouteHandlerBuilder MapMetadataImageLoader(this IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
+public static RouteHandlerBuilder MapMetadataImageLoader(this IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
 ```
 
-Maps a `GET` and `HEAD` loader on the app for a [generated social image](../guides/metadata.md#generated-social-images). Give the file pattern without its extension, for example `/blog/[slug]/opengraph-image`. Include any route group in that pattern. The delegate can be async and binds the generator folder's route values, DI services and the request cancellation token. It cannot bind the request, its body, query or headers, or a custom `BindAsync` parameter. It returns `Page.Props(...)` or `Page.NotFound()`. The returned builder supports authorization and `CachePage`, including tags added during the load. The endpoint inherits the page's authorization metadata. The image loader, not the page loader, checks whether an image exists for the route values. It runs before a server cache lookup. This method does not generate client API or props schemas.
+Maps a `GET` and `HEAD` loader on the app for a [generated social image](../guides/metadata.md#generated-social-images). Give the file pattern without its extension, including any route group: `/blog/[slug]/opengraph-image`. The delegate may be async. It binds the generator folder's route values, DI services and the request cancellation token, and no request, body, query, header or custom `BindAsync` parameter. It returns `Page.Props(...)` or `Page.NotFound()`. The returned builder supports authorization and `CachePage`, including tags added during the load. The endpoint inherits the page's authorization metadata. The image loader, not the page loader, checks whether an image exists for the route values. It runs before a server cache lookup. This method does not generate client API or props schemas.
 
 Generated images use the built-in Node sidecar. A replacement `ISsrRenderer` does not generate them.
 
@@ -522,7 +531,7 @@ public static TBuilder CachePage<TBuilder>(this TBuilder builder, TimeSpan durat
     where TBuilder : IEndpointConventionBuilder
 ```
 
-Output-caches the page for `duration`, tagged with `tags`, on ASP.NET Core output caching (`AddOutputCache()` and `UseOutputCache()`, after `UseNetjes()` and authentication), like incremental static regeneration. Entries are keyed by the page rules: the path and query as sent, document or payload, the layouts the client holds, the build. To keep query strings the page does not read out of the cache, add [`CacheQueryKeys`](#cachequerykeys). Pages under it never carry an antiforgery token. It also keys an endpoint that is no page but renders one (`Page.Render`). Each endpoint it is put on carries `duration` and `tags` as [`CachedPageMetadata`](#endpoint-metadata). It keeps its own copy of `tags`, so changing the array after the call changes neither the metadata nor the tags the entries get. In the Development environment nothing is stored: each request renders the page, which goes out `no-store, private` unless it sets its own `Cache-Control` ([caching](../guides/caching.md#in-the-development-environment)). See [caching](../guides/caching.md).
+Output-caches the page for `duration`, tagged with `tags`, on ASP.NET Core output caching (`AddOutputCache()` and `UseOutputCache()`, after `UseNetjes()` and authentication), like incremental static regeneration: `app.MapPageLoader("/blog/[slug]", (string slug) => Page.Props(new { slug })).CachePage(TimeSpan.FromMinutes(5), "posts");`. Entries are keyed by the page rules: the path and query as sent, document or payload, the layouts the client holds, the build. To keep query strings the page does not read out of the cache, add [`CacheQueryKeys`](#cachequerykeys). Pages under it never carry an antiforgery token. It also keys an endpoint that is no page but renders one (`Page.Render`). Each endpoint it is put on carries `duration` and `tags` as [`CachedPageMetadata`](#endpoint-metadata). It keeps its own copy of `tags`, so changing the array after the call changes neither the metadata nor the tags the entries get. In the Development environment nothing is stored: each request renders the page, which goes out `no-store, private` unless it sets its own `Cache-Control` ([caching](../guides/caching.md#in-the-development-environment)). See [caching](../guides/caching.md).
 
 ### CacheQueryKeys
 
@@ -531,7 +540,7 @@ public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params st
     where TBuilder : IEndpointConventionBuilder
 ```
 
-Names the query keys an output-cached page reads, so that other query strings add no entries. A request is cached as usual, keyed on its query string as sent, when it has no query string or when every segment of its query string has a name in `keys`, decoded as `Request.Query` decodes it and compared without regard to case. Any other request, with another key, an empty segment (`?`, `?page=2&`) or a segment without a name (`?=1`), is rendered for itself: it is neither served from the output cache nor stored in it, the page rendered for it goes out `Cache-Control: no-store, private` unless the page sets its own (or a visitor's first page sets the antiforgery cookie, under output caching other than `CachePage`, and gets ASP.NET Core's `no-cache, no-store`), and its payload keeps the URL as sent. A loader's redirect is not stored either, and carries no `Cache-Control`, as on any page. With no keys, every query string is treated so. It applies to a page under any output caching and to an endpoint `CachePage` is put on, in either order of the calls. It does not turn caching on, and on an endpoint the page rules do not apply to, it does nothing and does not throw, since a route group can mix pages and APIs: use `SetVaryByQuery` there. Of two calls on one endpoint, the last decides. On a layout loader it applies to each page below the layout, unless a later call replaces it there: the page's own, or, for a page without a loader, one on `MapPages()`. A `null` array throws `ArgumentNullException`, and a `null` or empty key `ArgumentException`. See [query strings a page does not read](../guides/caching.md#query-strings-a-page-does-not-read).
+Names the query keys an output-cached page reads, so other query strings add no entries: `.CachePage(TimeSpan.FromMinutes(5)).CacheQueryKeys("page")`. A request is cached as usual, keyed on its query string as sent, when it has no query string or when every segment of its query string has a name in `keys`, decoded as `Request.Query` decodes it and compared without regard to case. Any other request, with another key, an empty segment (`?`, `?page=2&`) or a segment without a name (`?=1`), is rendered for itself: it is neither served from the output cache nor stored in it, the page rendered for it goes out `Cache-Control: no-store, private` unless the page sets its own (or a visitor's first page sets the antiforgery cookie, under output caching other than `CachePage`, and gets ASP.NET Core's `no-cache, no-store`), and its payload keeps the URL as sent. A loader's redirect is not stored either, and carries no `Cache-Control`, as on any page. With no keys, every query string is treated so. It applies to a page under any output caching and to an endpoint `CachePage` is put on, in either order of the calls. It does not turn caching on, and on an endpoint the page rules do not apply to, it does nothing and does not throw, since a route group can mix pages and APIs: use `SetVaryByQuery` there. Of two calls on one endpoint, the last decides. On a layout loader it applies to each page below the layout, unless a later call replaces it there: the page's own, or, for a page without a loader, one on `MapPages()`. A `null` array throws `ArgumentNullException`, and a `null` or empty key `ArgumentException`. See [query strings a page does not read](../guides/caching.md#query-strings-a-page-does-not-read).
 
 ### AvailableOffline
 
@@ -540,9 +549,9 @@ public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder)
     where TBuilder : IEndpointConventionBuilder
 ```
 
-Lets a service worker keep the page for offline use (`netjes/service-worker`). On `MapPageLoader`, on `MapPages()` (every file page), on a route group, on a page package's mount (`MapPagePackage(...)`) and on an endpoint that returns `Page.Render`; each endpoint it is put on carries an [`OfflinePageMetadata`](#endpoint-metadata). What the server then does ([ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)):
+Lets a service worker (`netjes/service-worker`) keep the page for offline use. Put it on `MapPageLoader`, on `MapPages()` (every file page), on a route group, on a page package's mount (`MapPagePackage(...)`) and on an endpoint that returns `Page.Render`; each endpoint it is put on carries an [`OfflinePageMetadata`](#endpoint-metadata). What the server then does ([ADR 0075](../decisions/0075-pages-opt-in-to-offline-storage-and-the-server-marks-what-may-be-stored-and-whose-it-is.md)):
 
-- A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker may store it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](../guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
+- A page response read with `GET` or `HEAD` and rendered with 200, a document or a client payload (a streamed one too), carries `X-Netjes-Offline: 1`: the worker stores it. A draft, the page a failed form post renders (422, 429), a page action's response, a [client-rendered fallback](../guides/rendering-and-streaming.md#when-no-sidecar-is-ready), an error, forbidden, unauthorized or not-found page and a redirect do not.
 - Its payloads are always complete: it ignores `X-Netjes-Segments`, so every layout's props are in it and a stored payload works after any page. With `CachePage`, one payload entry is kept whatever that header says.
 - While any endpoint carries it, every page the renderer writes carries `X-Netjes-Offline-Scope`, whose visitor the worker keeps stored pages for ([`NetjesHeaders`](#netjesheaders)). A visitor whose scope is `unknown` gets no `X-Netjes-Offline`.
 - `Cache-Control` is unchanged: it stays the page's own, `no-store, private` by default, so HTTP caches keep the page only when the app's own policy lets them, a `public` one included ([caching](../guides/caching.md#no-store-and-a-service-workers-cache)).
@@ -569,7 +578,17 @@ public interface IPageCache
 }
 ```
 
-Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. `RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, if an eviction overlaps a matching render before its store write starts, the response is neither stored nor reused for waiting requests. If the write already started, the default service waits for it to finish before evicting. Without output caching both methods do nothing. Inject it.
+Evicts output-cache entries from anywhere (a webhook, a background job), like `revalidateTag` and `revalidatePath` outside actions. Inject it:
+
+```csharp
+app.MapPost("/webhooks/cms", async (IPageCache cache) =>
+{
+    await cache.RevalidateTagAsync("posts");
+    return Results.NoContent();
+});
+```
+
+`RevalidateTagAsync` evicts every entry with the tag, whether added at render time or by a policy like `CachePage` or `.CacheOutput(p => p.Tag(...))`. `RevalidatePathAsync` evicts the document and the payloads of the page at the path. On the same app instance, if an eviction overlaps a matching render before its store write starts, the response is neither stored nor reused for waiting requests. If the write already started, the default service waits for it to finish before evicting. Without output caching both methods do nothing.
 
 ### IDraftMode
 
@@ -582,7 +601,7 @@ public interface IDraftMode
 }
 ```
 
-Draft mode, like Next.js's `draftMode()`. Inject it into loaders to read `IsEnabled`, and call `Enable()` and `Disable()` from an endpoint you protect. `Enable()` sets a signed, `HttpOnly` cookie that lasts `DraftModeDuration`. While it is on, output caching is bypassed and nothing that answers the request is stored, and pages and the redirects loaders return go out `no-store, private`. See [caching](../guides/caching.md#draft-mode).
+Draft mode, like Next.js's `draftMode()`. Inject it into loaders to read `IsEnabled`. Call `Enable()` and `Disable()` from an endpoint that requires authorization. `Enable()` sets a signed, `HttpOnly` cookie that lasts `DraftModeDuration`. While it is on, output caching is bypassed and nothing that answers the request is stored, and pages and the redirects loaders return go out `no-store, private`. See [caching](../guides/caching.md#draft-mode).
 
 ## Static export
 
@@ -623,7 +642,7 @@ public static IEndpointConventionBuilder MapLocaleRedirect(this IEndpointRouteBu
 public static string GetCspNonce(this HttpContext http)
 ```
 
-This request's Content-Security-Policy nonce, created on first use. Netjes puts it on every script and stylesheet it renders, and `useNonce()` returns it, so a policy you write yourself can allow exactly those. A document with a nonce is never stored in the output cache. With `NetjesOptions.ContentSecurityPolicy` containing `{nonce}`, Netjes calls it for you. See [security](../guides/security.md#content-security-policy).
+This request's Content-Security-Policy nonce, created on first use. Netjes puts it on every script and stylesheet it renders, and `useNonce()` returns it, so a policy you write yourself allows exactly those. A document with a nonce is never stored in the output cache. With `NetjesOptions.ContentSecurityPolicy` containing `{nonce}`, Netjes calls it for you. See [security](../guides/security.md#content-security-policy).
 
 ### NetjesContentSecurityPolicy
 
@@ -634,7 +653,7 @@ public static class NetjesContentSecurityPolicy
 }
 ```
 
-`ScriptHashes` holds the `script-src` sources that allow Netjes's fixed inline scripts by their hashes, for a policy without a nonce: one `'sha256-…'` per script, in its quotes and separated by spaces, as in `$"script-src 'self' {NetjesContentSecurityPolicy.ScriptHashes}; object-src 'none'; base-uri 'self'"`. A fixed script has the same text in every document. In this version there is one, the bootstrap that collects streamed `Page.Defer` values; a Netjes version that changes it or adds such a script changes the value. The scripts that deliver `Page.Defer` values, and React's scripts that reveal Suspense boundaries, differ from render to render, so no hash covers them. React's script for form actions that are functions is left out too, since its text follows the React version. It is a property, not a constant, because the compiler copies a constant's value into the assemblies that use it: an assembly compiled against one version of Netjes would keep that version's hashes when it runs with another. The npm package exports the same value as [`CSP_SCRIPT_HASHES`](react-api.md#csp_script_hashes). See [security](../guides/security.md#hash-based).
+`ScriptHashes` holds the `script-src` sources that allow Netjes's fixed inline scripts by hash, for a policy without a nonce: one `'sha256-…'` per script, in its quotes and separated by spaces, as in `$"script-src 'self' {NetjesContentSecurityPolicy.ScriptHashes}; object-src 'none'; base-uri 'self'"`. A fixed script has the same text in every document. In this version there is one, the bootstrap that collects streamed `Page.Defer` values; a Netjes version that changes it or adds such a script changes the value. The scripts that deliver `Page.Defer` values, and React's scripts that reveal Suspense boundaries, differ from render to render, so no hash covers them. React's script for form actions that are functions is left out too, since its text follows the React version. It is a property, not a constant: the compiler copies a constant's value into the assemblies that use it, so an assembly compiled against one version would keep that version's hashes when it runs with another. The npm package exports the same value as [`CSP_SCRIPT_HASHES`](react-api.md#csp_script_hashes). See [security](../guides/security.md#hash-based).
 
 ## Options
 
@@ -695,7 +714,7 @@ public static class NetjesHeaders
 }
 ```
 
-The headers between the client router and the server, for tests and proxies.
+The headers between the client router and the server, for tests and proxies. Example: a test requests a page payload with `request.Headers.Add(NetjesHeaders.Data, "1")`.
 
 | Constant | What it is |
 |---|---|
@@ -740,7 +759,7 @@ public sealed record ImageCrop(double X, double Y, double Width, double Height);
 public sealed record ImageFocus(double X, double Y);
 ```
 
-Registers a public image source at a canonical, app-relative path prefix. The factory and `OpenAsync` use a dedicated service scope that remains available to the stream opener and through disposal. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use distinct `cacheNamespace` values for separate registrations sharing an output cache. If one registration resolves distinct stores, set `CachePartition` to an ID from the resolved store that is stable across aliases and replicas. Leave it unset for a single store. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. Change `Version` when the bytes or framing change. Honor the supplied cancellation tokens during resolution, opening and reading. Cleanup that outlasts the response keeps its scope, slot and token without holding the request or output-cache lock. A `Moved` URL must stay with the same registration and goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
+Registers a public image source at a canonical, app-relative path prefix. The factory and `OpenAsync` use a dedicated service scope that remains available to the stream opener and through disposal. The longest prefix on a case-sensitive segment boundary wins, and the source receives the canonical remainder with a leading slash. Use distinct `cacheNamespace` values for separate registrations sharing an output cache. If one registration resolves distinct stores, set `CachePartition` to an ID from the resolved store that is stable across aliases and replicas. Leave it unset for a single store. `OpenReadAsync` receives the exact `Version` resolved by the source. It must open that revision or return null if it is gone. Change `Version` when the bytes or framing change. Honor the cancellation tokens during resolution, opening and reading. Cleanup that outlasts the response keeps its scope, slot and token without holding the request or output-cache lock. A `Moved` URL must stay with the same registration; it goes out as a short-lived 308 to the optimized variant. See [public image sources](../guides/images.md#public-images-from-an-apps-file-store).
 
 ### IImageTransformer and its types
 
@@ -789,7 +808,7 @@ public sealed class ImageRejectedException(string message) : Exception(message);
 public sealed class PassThroughImageProcessor : IImageProcessor;
 ```
 
-The image endpoint and transformer use the registered `IImageProcessor` (by default a singleton). Register your own to resize and encode in another way.
+The image endpoint and transformer use the registered `IImageProcessor` (by default a singleton). Register your own to resize and encode differently.
 
 - `OutputFormats`: the formats it can encode, preferred first (`image/webp`); the endpoint picks one the browser accepts.
 - `ImageSource`: the original bytes and the format they are (`image/png`, `image/jpeg`, `image/gif`, `image/webp` or `image/avif`), whatever the file's extension or the remote `Content-Type` said.

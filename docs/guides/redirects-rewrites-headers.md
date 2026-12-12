@@ -1,6 +1,6 @@
 # Redirects, rewrites and headers
 
-This guide is for app developers looking for what Next.js configures in `next.config.js`: `redirects`, `rewrites`, `headers`, `basePath` and `i18n`. In Netjes these are ASP.NET Core features, configured in `Program.cs` (or `appsettings.json`), next to authentication and the rest of the pipeline.
+Next.js configures `redirects`, `rewrites`, `headers`, `basePath` and `i18n` in `next.config.js`. In Netjes these are ASP.NET Core features, configured in `Program.cs` (or `appsettings.json`) next to authentication and the rest of the pipeline.
 
 ## Redirects
 
@@ -41,7 +41,7 @@ app.MapReverseProxy(); // e.g. /api/legacy/{**rest} → https://legacy.example.c
 
 Netjes already sends `X-Content-Type-Options: nosniff` with every response that passes through `UseNetjes()`, so an app needs no middleware of its own for it, and `Referrer-Policy: strict-origin-when-cross-origin` and `X-Frame-Options: SAMEORIGIN` with every document (see [security headers](security.md#security-headers)). It leaves out any of them that the app has set itself. An app that sends its own `X-Frame-Options`, as below, decides about framing alone: Netjes then adds neither framing header. With `frame-ancestors` in the app's policy, documents get the `X-Frame-Options` it implies, `DENY` or `SAMEORIGIN`, instead of the default `SAMEORIGIN`.
 
-Set headers for all pages with a small middleware, or for some pages with an endpoint filter, where Next.js has `headers()`:
+Where Next.js has `headers()`, set headers for all pages with a middleware, or for some pages with an endpoint filter:
 
 ```csharp
 app.Use((http, next) =>
@@ -58,7 +58,7 @@ app.MapPages().AddEndpointFilter(async (context, next) =>
 });
 ```
 
-For a Content-Security-Policy, use `NetjesOptions.ContentSecurityPolicy` rather than a header of your own, so the nonce Netjes puts on its scripts matches the header, or call `HttpContext.GetCspNonce()` when you write the policy yourself. A policy with `{nonce}` keeps pages out of the output cache; a hash-based one lets them be cached, but its pages must not stream, and its `script-src` lists `NetjesContentSecurityPolicy.ScriptHashes`, the hashes of Netjes's inline scripts. [Security](security.md#content-security-policy) explains both, and [static export](static-export.md#deferred-values-and-suspense) what a static host's policy does to exported pages. NetEscapades.AspNetCore.SecurityHeaders (MIT) covers the other headers declaratively.
+For a Content-Security-Policy, set `NetjesOptions.ContentSecurityPolicy` so the nonce Netjes puts on its scripts matches the header. When you write the policy yourself, call `HttpContext.GetCspNonce()`. A policy with `{nonce}` keeps pages out of the output cache; a hash-based one lets them be cached, but its pages must not stream, and its `script-src` lists `NetjesContentSecurityPolicy.ScriptHashes`, the hashes of Netjes's inline scripts. [Security](security.md#content-security-policy) explains both, and [static export](static-export.md#deferred-values-and-suspense) what a static host's policy does to exported pages. NetEscapades.AspNetCore.SecurityHeaders (MIT) covers the other headers declaratively.
 
 ## Base path
 
@@ -89,7 +89,7 @@ app.MapLocaleRedirect();     // "/" → "/nl", "/about" → "/nl/about" for a Du
 
 Loaders run with `CultureInfo.CurrentCulture` set, so formatting and `IStringLocalizer<T>` follow the URL.
 
-- Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, because an output-cached copy would otherwise serve the first visitor's language to everyone. If such pages are not cached and should follow the browser, add `AcceptLanguageHeaderRequestCultureProvider` to `RequestLocalizationOptions.RequestCultureProviders` yourself (and vary any caching by `Accept-Language`).
+- Only the URL decides. Pages outside `[lang]` get the default culture, not one from a cookie or `Accept-Language`, because an output-cached copy would otherwise serve the first visitor's language to everyone. To make uncached pages outside `[lang]` follow the browser, add `AcceptLanguageHeaderRequestCultureProvider` to `RequestLocalizationOptions.RequestCultureProviders` yourself (and vary any caching by `Accept-Language`).
 - Netjes turns off parent-culture fallback, so a name matches only a configured culture exactly: list `nl-BE` as well as `nl` if both should match. The redirect from `MapLocaleRedirect` is separate: it sends an `nl-BE` browser to `/nl`. It also follows a cookie you name in `LocaleCookie`, and `PrefixDefaultLocale = false` puts the default locale at URLs without a prefix ([The locale redirect](routing.md#the-locale-redirect)).
 - An unsupported locale renders the 404 page in the default culture. Any other endpoint whose route has the locale parameter (a minimal API at `/{lang}/api/...`) answers a bare 404 for one too, so give a parameter that is not a locale another name.
 - A supported locale in another case (`/EN/about`) reaches loaders and `params.lang` as configured (`en`).
