@@ -13,7 +13,7 @@
     "tailwindcss",
     "tanstack-query"
   ],
-  "homepage": "https://github.com/DennisVerhoeven/netjes#readme",
+  "homepage": "https://netjes.io",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DennisVerhoeven/netjes.git",

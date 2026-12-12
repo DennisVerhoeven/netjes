@@ -12,7 +12,7 @@
     <Authors>Dennis Verhoeven</Authors>
     <Copyright>Copyright (c) Dennis Verhoeven</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/DennisVerhoeven/netjes</PackageProjectUrl>
+    <PackageProjectUrl>https://netjes.io</PackageProjectUrl>
     <RepositoryUrl>https://github.com/DennisVerhoeven/netjes</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
