@@ -110,7 +110,7 @@ internal sealed class CanonicalRedirects(RouteProbe routes, LocaleRouting? local
 
         probe.Request.Headers.AcceptLanguage = language;
         probe.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = target.PathAndQuery;
-        if (await routes.MatchAsync(probe, path.Value ?? "", matchShortCircuits: true) is not { } match
+        if (await routes.MatchAsync(probe, path.Value ?? "", matchShortCircuits: true) is not { Ambiguous: false } match
             || ShortCircuitRoutes.IsShortCircuit(match.Endpoint))
         {
             return null;

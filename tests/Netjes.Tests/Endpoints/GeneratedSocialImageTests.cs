@@ -276,6 +276,93 @@ public class GeneratedSocialImageTests
     public class RouteOwnership
     {
         [Fact]
+        public async Task UnprefixedLocaleRewrite_DoesNotRunACompetingPublicImageLoader()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var loads = 0;
+            var name = GeneratedName("[lang]/posts/[slug]", "opengraph-image");
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/[lang]/posts/[slug]", () => Page.Props()).AllowAnonymous();
+                endpoints.MapPageLoader("/[lang]/partners/posts/welcome", () => Page.Props()).RequireAuthorization("protected");
+                endpoints.MapMetadataImageLoader("/[lang]/posts/[slug]/opengraph-image", () =>
+                    {
+                        Interlocked.Increment(ref loads);
+                        return Page.Props();
+                    })
+                    .CachePage(TimeSpan.FromMinutes(5));
+            }, services =>
+            {
+                services.AddNetjesLocalization(options => options.PrefixDefaultLocale = false);
+                services.AddAuthorizationBuilder().AddPolicy("protected", policy => policy.RequireAssertion(_ => false));
+                services.AddSingleton<IAuthorizationMiddlewareResultHandler, PlainDenial>();
+            }, prepare: root => WriteBuild(root,
+                ["[lang]/posts/[slug]/page.tsx", "[lang]/partners/posts/welcome/page.tsx"], ["[lang]/posts/[slug]/opengraph-image.tsx"]));
+            using var client = app.CreateClient();
+            using var page = await client.GetAsync("/partners/posts/welcome", ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, page.StatusCode);
+
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+            {
+                using var request = new HttpRequestMessage(method, $"/partners/posts/welcome/{name}");
+                using var image = await client.SendAsync(request, ct);
+                Assert.Equal(HttpStatusCode.NotFound, image.StatusCode);
+                Assert.True(image.Headers.CacheControl?.NoStore);
+                Assert.Equal(0, loads);
+            }
+
+            using var publicImage = await client.GetAsync($"/en/posts/welcome/{name}", ct);
+            Assert.Equal(HttpStatusCode.OK, publicImage.StatusCode);
+            Assert.Equal(1, loads);
+        }
+
+        [Fact]
+        public async Task SharedGenerator_UsesTheConcretePageOwnerWhenPageOrderOverridesPrecedence()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            const string address = "/welcome/featured";
+            var url = address + "/" + GeneratedName("[slug]", "opengraph-image");
+            await using var app = new ImageApp(endpoints =>
+            {
+                endpoints.MapPageLoader("/[slug]/[section]", () => Page.Props())
+                    .RequireHost("dynamic.example", "app.example").WithOrder(-1).AllowAnonymous();
+                endpoints.MapPageLoader("/[slug]/featured", () => Page.Props())
+                    .RequireAuthorization("literal");
+                endpoints.MapGet(url, () => "app endpoint").RequireHost("app.example");
+            }, services =>
+            {
+                services.AddAuthorizationBuilder().AddPolicy("literal", policy => policy.RequireAssertion(context =>
+                    context.Resource is HttpContext http && http.Request.Headers["X-Literal-Reader"] == "allowed"));
+                services.AddSingleton<IAuthorizationMiddlewareResultHandler, PlainDenial>();
+            }, prepare: root => WriteBuild(root,
+                ["[slug]/[section]/page.tsx", "[slug]/featured/page.tsx"], ["[slug]/opengraph-image.tsx"]));
+            using var client = app.CreateClient();
+            foreach (var host in new[] { "dynamic.example", "localhost" })
+            {
+                client.DefaultRequestHeaders.Host = host;
+                if (host == "localhost")
+                {
+                    using var denied = await client.GetAsync(url, ct);
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                    client.DefaultRequestHeaders.Add("X-Literal-Reader", "allowed");
+                }
+
+                using var request = new HttpRequestMessage(HttpMethod.Get, address);
+                request.Headers.Add(NetjesHeaders.Data, "1");
+                using var page = await client.SendAsync(request, ct);
+                var payload = JsonNode.Parse(await page.Content.ReadAsStringAsync(ct))!;
+                Assert.Equal(url, (string?)payload["fileMetadata"]?[0]?["openGraph"]?["url"]);
+
+                using var image = await client.GetAsync(url, ct);
+                Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+                Assert.Equal(ImageHeaderTests.Png(320, 180), await image.Content.ReadAsByteArrayAsync(ct));
+            }
+
+            client.DefaultRequestHeaders.Host = "app.example";
+            Assert.Equal("app endpoint", await client.GetStringAsync(url, ct));
+        }
+
+        [Fact]
         public async Task InheritedCatchAllImage_YieldsToAnExactAppEndpoint()
         {
             var url = "/welcome/details/a/b/" + GeneratedName("[slug]", "opengraph-image");
@@ -637,6 +724,60 @@ public class GeneratedSocialImageTests
         }
 
         Assert.Equal("app endpoint", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Export_AppEndpointServingACard_WritesThePngWithoutIncludeInExport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var png = ImageHeaderTests.Png(640, 360);
+        int? exitCode = null;
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: WriteBuild,
+            sidecar: "generated-images-sidecar.mjs",
+            configure: options => options.Command = new NetjesCommandOptions { Name = "export", Output = "out" },
+            map: endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/[slug]", () => Page.Props()).StaticParams(_ => [new { slug = "welcome" }]);
+                endpoints.MapGet(ImageUrl, () => Results.File(png, "image/png"));
+            },
+            services: services =>
+            {
+                services.AddSingleton(new CommandExit(code => exitCode = code));
+                services.AddSingleton(sp => new ExportClient(() => ((TestServer)sp.GetRequiredService<IServer>()).CreateClient()));
+            });
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(png, await File.ReadAllBytesAsync(Path.Combine(app.Root, "out", ImageUrl.TrimStart('/')), ct));
+    }
+
+    [Fact]
+    public async Task Export_TiedImageWithAnExcludedPage_PreservesThePreviousExport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string url = "/posts/welcome/opengraph-image.png";
+        int? exitCode = null;
+        await using var app = await TestApp.StartAsync([], environment: "Production", prepareRoot: root =>
+        {
+            WriteBuild(root, ["posts/welcome/page.tsx"], ["posts/welcome/opengraph-image.tsx"]);
+            var output = Directory.CreateDirectory(Path.Combine(root, "out")).FullName;
+            File.WriteAllText(Path.Combine(output, StaticExportService.Marker), "");
+            File.WriteAllText(Path.Combine(output, "previous.html"), "previous export");
+        }, sidecar: "generated-images-sidecar.mjs",
+            configure: options => options.Command = new NetjesCommandOptions { Name = "export", Output = "out" },
+            map: endpoints =>
+            {
+                endpoints.MapPageLoader("/posts/welcome", () => Page.Props()).ExcludeFromExport();
+                endpoints.MapGet(url, () => "app endpoint").IncludeInExport();
+            },
+            services: services =>
+            {
+                services.AddSingleton(new CommandExit(code => exitCode = code));
+                services.AddSingleton(sp => new ExportClient(() => ((TestServer)sp.GetRequiredService<IServer>()).CreateClient()));
+            });
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("previous export", await File.ReadAllTextAsync(Path.Combine(app.Root, "out", "previous.html"), ct));
+        Assert.Contains(app.Logs, entry => entry.Message.Contains(url) && entry.Message.Contains("ambiguous"));
     }
 
     [Theory]

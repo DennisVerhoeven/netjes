@@ -8,8 +8,9 @@ A generated image endpoint inherits the owning page's authorization. A dynamic p
 
 ## Decision
 
-- Before authorization and output caching, probe ASP.NET Core routing at the concrete page URL without executing its endpoint. The generated image can proceed only if the probe selects the page endpoint whose authorization it inherits.
-- During static export, probe the PNG URL. An app endpoint that wins routing can write the response with `.IncludeInExport()`. A generated image that wins routing still reserves its URL when its page is excluded from export. Static images are served before routing and keep their precedence.
+- Before authorization and output caching, probe ASP.NET Core routing at the concrete page URL and apply the same default-locale rewrite as a page request. The generated image can proceed only if the resulting page endpoint is the one whose authorization it inherits.
+- When generated image endpoints compete for a PNG URL, keep the candidates for the concrete page owner if any match. App endpoints retain their routing precedence.
+- During static export, probe the PNG URL. If an app endpoint wins and an included endpoint will write the file, that export step writes the response. Otherwise, export fetches the card and requires a PNG response. A generated image that wins routing still reserves its URL when its page is excluded from export. An ambiguous PNG route fails preflight before replacing any existing output. Static images are served before routing and keep their precedence.
 - Add a fingerprint of the static social images and their alt text to the page output-cache key. When a generated image description fails, keep the page out of the server output cache and use the ordinary rules for offline eligibility.
 
 ## Alternatives considered

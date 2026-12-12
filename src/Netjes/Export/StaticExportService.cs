@@ -270,7 +270,8 @@ internal sealed class StaticExportService(
     {
         var generated = services.GetRequiredService<GeneratedSocialImages>();
         var routes = services.GetRequiredService<IRouteTableProvider>().Current;
-        var winners = new Dictionary<string, Endpoint?>(StringComparer.Ordinal);
+        var matches = new Dictionary<string, RouteProbe.Match?>(StringComparer.Ordinal);
+        var endpointUrls = endpointFiles.Select(file => file.Url).ToHashSet(StringComparer.Ordinal);
         var images = new List<(string Url, string Type)>();
         await using var scope = services.CreateAsyncScope();
         foreach (var page in pages)
@@ -283,8 +284,10 @@ internal sealed class StaticExportService(
             images.AddRange(social.ForExport(route, page));
             foreach (var image in generated.ForExport(route, page))
             {
-                // Leave unresolved routes for the request to report. A different endpoint can legitimately win.
-                if (await WinnerAsync(image.Url) is not { } winner || IsGenerated(winner))
+                var match = await MatchAsync(image.Url);
+                // Only skip the PNG fetch when a winning app endpoint is already planned to write the URL.
+                if (match is not { Ambiguous: true }
+                    && (!endpointUrls.Contains(image.Url) || match?.Endpoint is not { } winner || IsGenerated(winner)))
                 {
                     images.Add(image);
                 }
@@ -296,7 +299,7 @@ internal sealed class StaticExportService(
         {
             // Static image middleware runs before routing. Generated images must win routing even for excluded pages.
             if (!imageUrls.Contains(file.Url) && (social.IsServedAt(file.Url)
-                || (file.Url.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && IsGenerated(await WinnerAsync(file.Url)))))
+                || (file.Url.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && IsGenerated((await MatchAsync(file.Url))?.Endpoint))))
             {
                 problems.Add($"the endpoint {file.Route} cannot answer {file.Url} because the server serves a social image there. " +
                     "Give one of them another path or exclude the endpoint with .ExcludeFromExport().");
@@ -305,9 +308,9 @@ internal sealed class StaticExportService(
 
         return images.Distinct().ToArray();
 
-        async Task<Endpoint?> WinnerAsync(string url)
+        async Task<RouteProbe.Match?> MatchAsync(string url)
         {
-            if (!winners.TryGetValue(url, out var winner) && generated.Routing is { } routing && generated.Current.Count > 0)
+            if (!matches.TryGetValue(url, out var match) && generated.Routing is { } routing && generated.Current.Count > 0)
             {
                 var probe = LocaleRouteValues.CreateDocumentProbe(scope.ServiceProvider, client.BaseAddress);
                 probe.Request.Method = HttpMethods.Get;
@@ -319,11 +322,15 @@ internal sealed class StaticExportService(
                 }
 
                 probe.RequestAborted = cancellationToken;
-                winner = (await routing.MatchAsync(probe, PathString.FromUriComponent(url).Value!, matchShortCircuits: true))?.Endpoint;
-                winners.Add(url, winner);
+                match = await routing.MatchAsync(probe, PathString.FromUriComponent(url).Value!, matchShortCircuits: true);
+                matches.Add(url, match);
+                if (match is { Ambiguous: true })
+                {
+                    problems.Add($"routing is ambiguous at {url}. Change an endpoint's path or order so only one endpoint wins.");
+                }
             }
 
-            return winner;
+            return match;
         }
 
         static bool IsGenerated(Endpoint? endpoint) =>
