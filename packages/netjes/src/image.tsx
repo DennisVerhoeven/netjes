@@ -25,13 +25,16 @@ const ImageConfigContext = createContext<ImageConfig>(DEFAULT_CONFIG);
 export const ImageConfigProvider = ImageConfigContext.Provider;
 
 /** The props of `<Image>`: an `<img>`'s own and its ref, with a required size and `alt`, and the optimizer's options. */
-export type ImageProps = Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | 'width' | 'height' | 'loading' | 'alt'> & {
+export interface ImageProps extends Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | 'width' | 'height' | 'loading' | 'alt'> {
   /** A path in `public/` or a registered public source, or a URL on a host in Netjes:Images:RemoteHosts. */
   src: string;
   /** Required, as for any image; `""` for decorative ones. */
   alt: string;
   /** The intrinsic size in CSS pixels; reserves space so the page does not shift as it loads. */
   width: number;
+  height: number;
+  /** The shape of the cut, e.g. `16/9`. The component can infer height when a shape is supplied. */
+  aspect?: string;
   /** Focal point for the CSS fallback, as fractions across and down the image. */
   focus?: { x: number; y: number };
   /** For responsive layouts, e.g. `(max-width: 768px) 100vw, 50vw`: the browser then picks from every width. */
@@ -42,11 +45,9 @@ export type ImageProps = Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | '
   priority?: boolean;
   /** Serve `src` as is. SVGs and data URLs always are. */
   unoptimized?: boolean;
-} & (
-  | { aspect?: undefined; height: number }
-  /** The shape of the cut, e.g. `16/9`. When omitted, height is inferred from this shape. */
-  | { aspect: string; height?: number }
-);
+}
+
+type ImageAspectProps = Omit<ImageProps, 'height'> & { aspect: string; height?: number };
 
 function optimizerUrl(config: ImageConfig, src: string, width: number, quality: number, aspect?: string) {
   return `${config.path}?url=${encodeURIComponent(src)}&w=${width}&q=${quality}${aspect ? `&ar=${encodeURIComponent(aspect)}` : ''}`;
@@ -90,7 +91,7 @@ function isUnoptimizable(src: string) {
  */
 export function Image({
   src, alt, width, height, aspect, focus, sizes, quality = 75, priority = false, unoptimized = false, style, ...rest
-}: ImageProps) {
+}: ImageProps | ImageAspectProps) {
   const config = useContext(ImageConfigContext);
   const shape = aspectOf(aspect);
   const original = unoptimized || isUnoptimizable(src);
