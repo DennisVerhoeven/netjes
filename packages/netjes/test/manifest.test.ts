@@ -14,7 +14,7 @@ describe('the npm manifest', () => {
       url: 'git+https://github.com/DennisVerhoeven/netjes.git',
       directory: 'packages/netjes',
     });
-    expect(manifest.homepage).toBe('https://github.com/DennisVerhoeven/netjes#readme');
+    expect(manifest.homepage).toBe('https://netjes.io');
     expect(manifest.bugs).toEqual({ url: 'https://github.com/DennisVerhoeven/netjes/issues' });
   });
 
