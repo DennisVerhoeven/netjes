@@ -22,6 +22,8 @@ internal sealed record PagePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<QueryPayload>? Queries,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActionStatePayload? ActionState,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PageMetadata? Metadata,
+    // A folder's social images, ordered independently of the layout chain (a folder need not have a layout).
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FileMetadataPayload>? FileMetadata,
     // The page loader's PageMetadata.Lang: the document's lang, before the layouts' (SegmentPayload.Lang) and the root's.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Lang,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<InterceptPayload>? Intercepts,
@@ -75,7 +77,9 @@ internal sealed record ImageConfigPayload(
     string Path,
     IReadOnlyList<int> Widths,
     IReadOnlyList<int> Qualities,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasePath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Aspects,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Cuts);
 
 /// <summary>A slot that may show this page instead, on a client navigation from inside its segment.</summary>
 /// <param name="Params">The intercepting page's own route values, by position from the URL.</param>

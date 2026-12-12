@@ -37,6 +37,7 @@ internal sealed class PageRenderer(
     RouteSources sources,
     OfflinePages offline,
     MetadataFiles metadataFiles,
+    GeneratedSocialImages generatedImages,
     ILogger<PageRenderer> logger)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warnedNonceCaching = new(StringComparer.Ordinal);
@@ -133,6 +134,7 @@ internal sealed class PageRenderer(
                         return new LoadedSegments(loaded, result, i);
                     }
 
+                    result.AddCacheTags(http);
                     // Of a layout loader's metadata only the lang is used: the head's tags are the page's.
                     payload = payload with { Props = result.ResultProps ?? NoProps, Key = key, Lang = result.ResultMetadata?.Lang };
                 }
@@ -618,6 +620,20 @@ internal sealed class PageRenderer(
         IReadOnlyList<string> modules = [.. segments.SelectMany(s => s.Modules()), .. page is null ? Array.Empty<string>() : [page]];
         var documentAssets = isData ? null : UnderBasePath(http, assets.Resolve(modules));
         var errorPage = routes.Current.Error;
+        var (fileMetadata, descriptionsComplete) = pageKind is null && route is not null && routes.Current.Find(route) is { } pageRoute
+            ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
+                metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()), cachedOnly: clientRender)
+            : (null, true);
+        if (!descriptionsComplete)
+        {
+            if (http.Features.Get<IOutputCacheFeature>() is { } cache)
+            {
+                cache.Context.AllowCacheStorage = false;
+            }
+
+            NoStore.Force(http, "no-store");
+        }
+
         var payload = new PagePayload(
             Route: route,
             Page: page,
@@ -634,6 +650,7 @@ internal sealed class PageRenderer(
             Queries: QueriesFor([.. LayoutQueries(http, segments), .. queries ?? []], renderedAt),
             ActionState: actionState,
             Metadata: metadata,
+            FileMetadata: fileMetadata,
             Lang: metadata?.Lang,
             // Only client navigations can be intercepted; a document always shows the real page.
             Intercepts: isData && pageKind is null && route is not null && routes.Current.InterceptsFor(route) is { Count: > 0 } intercepts
@@ -888,6 +905,7 @@ internal sealed class PageRenderer(
         HttpContext http, DeferredCollector collector, CancellationToken cancellation, Func<string, string?, string?, Task> deliver)
     {
         var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
+        scopes = PageCacheTags.For(http)?.LinkScopes(scopes) ?? scopes;
         var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Netjes.Deferred");
         var pending = collector.Values.ToDictionary(v => v.Start(scopes), v => v.Id);
         try
@@ -1243,12 +1261,17 @@ internal sealed class PageRenderer(
             && StringValues.IsNullOrEmpty(http.Response.Headers.SetCookie);
     }
 
-    private static ImageConfigPayload ImagesFor(HttpContext http, NetjesImageOptions images) =>
-        new(
+    private static ImageConfigPayload ImagesFor(HttpContext http, NetjesImageOptions images)
+    {
+        var aspects = images.Aspects.Where(a => a is not null && Images.ImageTransforms.TryParseAspect(a, out _)).Distinct().ToArray();
+        return new(
             UnderBasePath(http, images.Path),
             [.. images.Widths.Where(w => w > 0).Distinct().Order()],
             Images.ImageEndpoint.QualitiesOf(images),
-            http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null);
+            http.Request.PathBase.HasValue ? http.Request.PathBase.Value : null,
+            aspects.Length > 0 ? aspects : null,
+            http.RequestServices.GetRequiredService<Images.IImageProcessor>().Cuts);
+    }
 
     /// <summary>
     /// Root-relative URLs (<c>/x</c>, not <c>//host</c> or absolute ones) moved under <c>UsePathBase</c>'s base path,

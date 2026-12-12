@@ -1,6 +1,6 @@
 {
   "name": "netjes",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Build React apps and sites on ASP.NET Core: the Next.js App Router conventions, C# loaders and server actions, streaming SSR and types from C# to the browser",
   "keywords": [
     "react",
@@ -13,7 +13,7 @@
     "tailwindcss",
     "tanstack-query"
   ],
-  "homepage": "https://github.com/DennisVerhoeven/netjes#readme",
+  "homepage": "https://netjes.io",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DennisVerhoeven/netjes.git",
@@ -73,7 +73,11 @@
       "default": "./dist/server-entry.js"
     },
     "./sidecar": "./sidecar/server.mjs",
-    "./tsconfig.strict-app.json": "./tsconfig.strict-app.json"
+    "./tsconfig.strict-app.json": "./tsconfig.strict-app.json",
+    "./og": {
+      "types": "./dist/og/index.d.ts",
+      "default": "./dist/og/index.js"
+    }
   },
   "bin": {
     "netjes": "./bin/netjes.mjs"
@@ -102,12 +106,14 @@
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "@tailwindcss/vite": "^4.0.0",
     "@tanstack/react-query": "^5.80.0",
     "@testing-library/react": "^16.0.0",
     "jsdom": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "satori": "^0.64.3",
     "tailwindcss": "^4.0.0",
     "vite": ">=7",
     "vitest": ">=3",
@@ -115,6 +121,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.105.0",
     "@testing-library/dom": "^10.4.2",
@@ -127,6 +134,7 @@
     "msw": "^3.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "satori": "^0.64.3",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
@@ -135,6 +143,9 @@
     "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
+    "@resvg/resvg-wasm": {
+      "optional": true
+    },
     "@tailwindcss/vite": {
       "optional": true
     },
@@ -142,6 +153,9 @@
       "optional": true
     },
     "jsdom": {
+      "optional": true
+    },
+    "satori": {
       "optional": true
     },
     "tailwindcss": {

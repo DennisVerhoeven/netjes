@@ -17,7 +17,38 @@ export type MetadataImage = { url: string | URL; width?: number; height?: number
 type MetadataImages = string | URL | MetadataImage | (string | URL | MetadataImage)[];
 
 /** An image with its URL as a string, as the tags are written from it. */
-type ResolvedImage = Omit<MetadataImage, 'url'> & { url: string };
+type ResolvedImage = Omit<MetadataImage, 'url'> & { url: string; type?: string };
+
+/** A static image described by the server, including its response media type. */
+export type FileMetadataImage = ResolvedImage & { type: string };
+
+/** The files of one folder. The folder may have no layout of its own. */
+export type FileMetadata = { segment: string; openGraph?: FileMetadataImage; twitter?: FileMetadataImage };
+
+export function metadataWithFiles(
+  segments: readonly { id: string; metadata?: Metadata | undefined }[],
+  files: readonly FileMetadata[] = [],
+): (Metadata | undefined)[] {
+  if (files.length === 0) return segments.map((segment) => segment.metadata);
+  const fields: (Metadata | undefined)[] = [];
+  let i = 0;
+  const append = (file: FileMetadata) => fields.push({
+    ...(file.openGraph ? { openGraph: { images: file.openGraph } } : {}),
+    ...(file.twitter ? { twitter: { images: file.twitter } } : {}),
+  });
+  for (const segment of segments) {
+    // A folder without a layout can still provide files before the next layout.
+    for (let file = files[i]; file && segment.id.startsWith(`${file.segment}/`); file = files[++i]) append(file);
+    fields.push(segment.metadata);
+    const ownFile = files[i];
+    if (ownFile?.segment === segment.id) {
+      append(ownFile);
+      i++;
+    }
+  }
+  for (const file of files.slice(i)) append(file);
+  return fields;
+}
 
 /** The type of `export const metadata` in pages, layouts and special pages: the head tags a route sets, merged from the layouts down. */
 export type Metadata = {
@@ -364,6 +395,7 @@ export function MetadataTags({ metadata, manifestFile = false }: { metadata: Res
       {og?.images?.map((image, index) => (
         <Fragment key={`${index}:${image.url}`}>
           <meta property="og:image" content={image.url} />
+          {image.type && <meta property="og:image:type" content={image.type} />}
           {!!image.width && <meta property="og:image:width" content={String(image.width)} />}
           {!!image.height && <meta property="og:image:height" content={String(image.height)} />}
           {!!image.alt && <meta property="og:image:alt" content={image.alt} />}

@@ -2,6 +2,7 @@
 
 namespace Microsoft.AspNetCore.Builder
 public static class Microsoft.AspNetCore.Builder.NetjesApplicationBuilderExtensions
+  public static Microsoft.AspNetCore.Builder.IApplicationBuilder MapNotFoundHandler(this Microsoft.AspNetCore.Builder.IApplicationBuilder app, Func<Microsoft.AspNetCore.Http.HttpContext, System.Threading.Tasks.ValueTask<Netjes.NotFoundResponse?>> handler)
   public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseNetjes(this Microsoft.AspNetCore.Builder.IApplicationBuilder app)
 public static class Microsoft.AspNetCore.Builder.NetjesEndpointRouteBuilderExtensions
   public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
@@ -9,6 +10,7 @@ public static class Microsoft.AspNetCore.Builder.NetjesEndpointRouteBuilderExten
   public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params string[] keys) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapAction(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string name, Delegate action)
   public static Netjes.Routing.LayoutLoaderBuilder MapLayoutLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string segment, Delegate loader)
+  public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapMetadataImageLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapPageAction(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate action)
   public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder MapPageLoader(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern, Delegate loader)
   public static Netjes.Routing.PagePackageBuilder MapPagePackage(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, Netjes.PagePackage package, string prefix)
@@ -27,6 +29,8 @@ public static class Microsoft.AspNetCore.Http.NetjesHttpContextExtensions
   public static string GetCspNonce(this Microsoft.AspNetCore.Http.HttpContext http)
 
 namespace Microsoft.Extensions.DependencyInjection
+public static class Microsoft.Extensions.DependencyInjection.ImageSourceServiceCollectionExtensions
+  public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesImageSource(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string prefix, string cacheNamespace, Func<IServiceProvider, Netjes.Images.IImageSource> factory)
 public static class Microsoft.Extensions.DependencyInjection.NetjesLocalizationServiceCollectionExtensions
   public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddNetjesLocalization(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Action<Netjes.NetjesLocalizationOptions>? configure = null)
 public static class Microsoft.Extensions.DependencyInjection.NetjesServiceCollectionExtensions
@@ -61,6 +65,8 @@ public interface Netjes.IDraftMode
 public interface Netjes.IPageCache
   System.Threading.Tasks.ValueTask RevalidatePathAsync(string path, System.Threading.CancellationToken cancellationToken = default)
   System.Threading.Tasks.ValueTask RevalidateTagAsync(string tag, System.Threading.CancellationToken cancellationToken = default)
+public interface Netjes.IPageCacheTags
+  void Add(params string[] tags)
 public static class Netjes.NetjesContentSecurityPolicy
   public static string ScriptHashes { get; }
 public static class Netjes.NetjesHeaders
@@ -75,18 +81,21 @@ public static class Netjes.NetjesHeaders
 public sealed class Netjes.NetjesImageOptions
   public NetjesImageOptions()
   public bool AllowSvg { get; set; }
+  public string[] Aspects { get; set; }
   public TimeSpan CacheDuration { get; set; }
   public int DefaultQuality { get; set; }
   public int MaxConcurrency { get; set; }
   public int MaxQueue { get; set; }
   public int MaxRemoteFetches { get; set; }
   public long MaxSourceBytes { get; set; }
+  public int MaxSourceFetches { get; set; }
   public string Path { get; set; }
   public int[] Qualities { get; set; }
   public string[] RemoteHosts { get; set; }
   public int[] RemotePorts { get; set; }
   public bool RemoteRequireHttps { get; set; }
   public TimeSpan RemoteTimeout { get; set; }
+  public TimeSpan SourceTimeout { get; set; }
   public int[] Widths { get; set; }
 public sealed class Netjes.NetjesLocalizationOptions
   public NetjesLocalizationOptions()
@@ -142,6 +151,9 @@ public static class Netjes.NetjesTelemetry
   public const string Name = "Netjes"
 public sealed record Netjes.NoProps : IEquatable<Netjes.NoProps>
   public NoProps()
+public sealed class Netjes.NotFoundResponse
+  public static Netjes.NotFoundResponse Gone(bool allowCaching = false)
+  public static Netjes.NotFoundResponse Redirect(string location, int statusCode = 302, bool allowCaching = false)
 public static class Netjes.Page
   public static Netjes.Deferred<T> Defer<T>(Func<IServiceProvider, System.Threading.Tasks.Task<T>> load)
   public static Netjes.Deferred<T> Defer<T>(System.Threading.Tasks.Task<T> task)
@@ -218,12 +230,14 @@ public sealed class Netjes.PagePackageMounts
   public Netjes.PagePackageMount Get(string name)
 public sealed class Netjes.PageResult : Microsoft.AspNetCore.Http.IResult
   public System.Threading.Tasks.Task ExecuteAsync(Microsoft.AspNetCore.Http.HttpContext httpContext)
+  public Netjes.PageResult WithCacheTags(params string[] tags)
   public Netjes.PageResult WithMetadata(Netjes.PageMetadata metadata)
   public Netjes.PageResult WithQuery(System.Collections.Generic.IReadOnlyList<object?> queryKey, object? data)
   public Netjes.PageResult WithStatus(int statusCode)
 public sealed class Netjes.PageResult<TProps> : Microsoft.AspNetCore.Http.IResult
   public TProps? Props { get; }
   public System.Threading.Tasks.Task ExecuteAsync(Microsoft.AspNetCore.Http.HttpContext httpContext)
+  public Netjes.PageResult<TProps> WithCacheTags(params string[] tags)
   public Netjes.PageResult<TProps> WithMetadata(Netjes.PageMetadata metadata)
   public Netjes.PageResult<TProps> WithQuery(System.Collections.Generic.IReadOnlyList<object?> queryKey, object? data)
   public Netjes.PageResult<TProps> WithStatus(int statusCode)
@@ -269,19 +283,70 @@ public sealed class Netjes.TypeScriptNameAttribute : Attribute
 
 namespace Netjes.Images
 public interface Netjes.Images.IImageProcessor
+  string CacheVersion { get; }
+  bool Cuts { get; }
   System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }
   System.Threading.Tasks.ValueTask<Netjes.Images.ProcessedImage> ProcessAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageTransform transform, System.Threading.CancellationToken cancellationToken)
+public interface Netjes.Images.IImageSource
+  System.Threading.Tasks.ValueTask<Netjes.Images.ImageSourceResult> OpenAsync(Microsoft.AspNetCore.Http.PathString path, IServiceProvider services, System.Threading.CancellationToken cancellationToken)
+public interface Netjes.Images.IImageTransformer
+  System.Threading.Tasks.ValueTask<Netjes.Images.ImageTransformResult> TransformAsync(Netjes.Images.ImageSource source, Netjes.Images.ImageRequest request, Microsoft.AspNetCore.Http.HttpContext http, System.Threading.CancellationToken cancellationToken = default)
+public sealed record Netjes.Images.ImageCrop : IEquatable<Netjes.Images.ImageCrop>
+  public ImageCrop(double X, double Y, double Width, double Height)
+  public double Height { get; init; }
+  public double Width { get; init; }
+  public double X { get; init; }
+  public double Y { get; init; }
+public sealed record Netjes.Images.ImageCut : IEquatable<Netjes.Images.ImageCut>
+  public ImageCut(Netjes.Images.ImageCrop? Crop = null, Netjes.Images.ImageFocus? Focus = null)
+  public Netjes.Images.ImageCrop? Crop { get; init; }
+  public Netjes.Images.ImageFocus? Focus { get; init; }
+public sealed record Netjes.Images.ImageFocus : IEquatable<Netjes.Images.ImageFocus>
+  public ImageFocus(double X, double Y)
+  public double X { get; init; }
+  public double Y { get; init; }
 public sealed class Netjes.Images.ImageRejectedException : Exception
   public ImageRejectedException(string message)
+public sealed record Netjes.Images.ImageRequest : IEquatable<Netjes.Images.ImageRequest>
+  public ImageRequest(int Width, int? Quality = null, string? Aspect = null, Netjes.Images.ImageCut? Cut = null)
+  public string? Aspect { get; init; }
+  public Netjes.Images.ImageCut? Cut { get; init; }
+  public int? Quality { get; init; }
+  public int Width { get; init; }
 public sealed record Netjes.Images.ImageSource : IEquatable<Netjes.Images.ImageSource>
   public ImageSource(ReadOnlyMemory<byte> Content, string ContentType)
   public ReadOnlyMemory<byte> Content { get; init; }
   public string ContentType { get; init; }
+public abstract record Netjes.Images.ImageSourceResult : IEquatable<Netjes.Images.ImageSourceResult>
+  public sealed record Netjes.Images.ImageSourceResult.Found : IEquatable<Netjes.Images.ImageSourceResult.Found>, Netjes.Images.ImageSourceResult
+    public Found(long Length, Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream>> OpenReadAsync, string Version, Netjes.Images.ImageCut? Cut = null, System.Collections.Generic.IReadOnlyList<string>? CacheTags = null)
+    public string? CachePartition { get; init; }
+    public System.Collections.Generic.IReadOnlyList<string>? CacheTags { get; init; }
+    public Netjes.Images.ImageCut? Cut { get; init; }
+    public long Length { get; init; }
+    public Func<string, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.IO.Stream?>> OpenReadAsync { get; init; }
+    public string Version { get; init; }
+  public sealed record Netjes.Images.ImageSourceResult.Moved : IEquatable<Netjes.Images.ImageSourceResult.Moved>, Netjes.Images.ImageSourceResult
+    public Moved(string Url)
+    public string Url { get; init; }
+  public sealed record Netjes.Images.ImageSourceResult.NotFound : IEquatable<Netjes.Images.ImageSourceResult.NotFound>, Netjes.Images.ImageSourceResult
+    public NotFound()
 public sealed record Netjes.Images.ImageTransform : IEquatable<Netjes.Images.ImageTransform>
   public ImageTransform(int Width, int Quality, string? Format)
+  public double? Aspect { get; init; }
+  public Netjes.Images.ImageCut? Cut { get; init; }
   public string? Format { get; init; }
   public int Quality { get; init; }
   public int Width { get; init; }
+public abstract record Netjes.Images.ImageTransformResult : IEquatable<Netjes.Images.ImageTransformResult>
+  public sealed record Netjes.Images.ImageTransformResult.Busy : IEquatable<Netjes.Images.ImageTransformResult.Busy>, Netjes.Images.ImageTransformResult
+    public Busy()
+  public sealed record Netjes.Images.ImageTransformResult.Rejected : IEquatable<Netjes.Images.ImageTransformResult.Rejected>, Netjes.Images.ImageTransformResult
+    public Rejected(string Message)
+    public string Message { get; init; }
+  public sealed record Netjes.Images.ImageTransformResult.Success : IEquatable<Netjes.Images.ImageTransformResult.Success>, Netjes.Images.ImageTransformResult
+    public Success(Netjes.Images.ProcessedImage Image)
+    public Netjes.Images.ProcessedImage Image { get; init; }
 public sealed class Netjes.Images.PassThroughImageProcessor : Netjes.Images.IImageProcessor
   public PassThroughImageProcessor()
   public System.Collections.Generic.IReadOnlyList<string> OutputFormats { get; }

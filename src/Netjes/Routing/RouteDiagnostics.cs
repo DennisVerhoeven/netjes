@@ -118,9 +118,15 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         "{File} is named like a metadata file, but metadata files are read only at the root of {Root}: it is neither served nor linked. " +
         "Move it to {Target} to link it from every page, or rename it.";
 
+    private const string SlotSocialImage =
+        "{File} is in a parallel route slot, so it is neither served nor linked. Move it to the route folder outside the slot.";
+
     private const string PackageMetadataFile =
         "'{Package}' has {File}, named like a metadata file: an app's icons and web app manifest are its own, so a page package's are neither served nor linked. " +
         "Leave it out of the package; the app adds its own at the root of its app directory.";
+
+    private const string PackageSocialImage =
+        "'{Package}' has {File}, a social image file: these files are the app's own, so a page package's are neither served nor linked.";
 
     /// <summary>Every warning for the current routes; never throws (a failing check is logged and skipped).</summary>
     public IReadOnlyList<RouteWarning> Check()
@@ -466,6 +472,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         Methods(a).Intersect(Methods(b), StringComparer.OrdinalIgnoreCase).Any()
         && a.Order == b.Order
         && a.RoutePattern.InboundPrecedence == b.RoutePattern.InboundPrecedence
+        && Netjes.Rendering.CatchAllImagePrecedence.Compare(a, b) == 0
         && SameLiterals(a.RoutePattern, b.RoutePattern)
         && Meet(a.Metadata.GetMetadata<IHostMetadata>()?.Hosts, b.Metadata.GetMetadata<IHostMetadata>()?.Hosts)
         && ListsContentTypes(a) == ListsContentTypes(b);
@@ -619,8 +626,16 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         var appRoot = MetadataFiles.AppRoot(context);
         foreach (var file in NamedLikeMetadataFiles(appRoot).Where(f => f.Contains('/')))
         {
-            yield return new RouteWarning("metadata-file", [$"{root}/{file}"], NestedMetadataFile,
-                [$"{root}/{file}", $"{root}/", $"{root}/{file[(file.LastIndexOf('/') + 1)..]}"]);
+            var name = file[(file.LastIndexOf('/') + 1)..];
+            if (MetadataFiles.IsName(name))
+            {
+                yield return new RouteWarning("metadata-file", [$"{root}/{file}"], NestedMetadataFile,
+                    [$"{root}/{file}", $"{root}/", $"{root}/{name}"]);
+            }
+            else if (file.Split('/')[..^1].Any(folder => folder.StartsWith('@')))
+            {
+                yield return new RouteWarning("metadata-file", [$"{root}/{file}"], SlotSocialImage, [$"{root}/{file}"]);
+            }
         }
 
         foreach (var mounted in sources.Mounts)
@@ -633,7 +648,9 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
             foreach (var file in NamedLikeMetadataFiles(Path.Combine(packageRoot, mounted.Install.Pages)))
             {
                 var id = $"{mounted.Name}/{mounted.Install.Pages}/{file}";
-                yield return new RouteWarning("metadata-file", [id], PackageMetadataFile, [mounted.Name, id]);
+                yield return new RouteWarning("metadata-file", [id],
+                    MetadataFiles.IsName(file[(file.LastIndexOf('/') + 1)..]) ? PackageMetadataFile : PackageSocialImage,
+                    [mounted.Name, id]);
             }
         }
     }
@@ -642,7 +659,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
     private static IEnumerable<string> NamedLikeMetadataFiles(string directory) =>
         Directory.Exists(directory)
             ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-                .Where(f => MetadataFiles.IsName(Path.GetFileName(f)))
+                .Where(f => MetadataFiles.IsName(Path.GetFileName(f)) || SocialImageFiles.IsImageName(Path.GetFileName(f)))
                 .Select(f => Path.GetRelativePath(directory, f).Replace(Path.DirectorySeparatorChar, '/'))
                 .Where(f => !f.Split('/').Contains("node_modules"))
                 .Order(StringComparer.Ordinal)

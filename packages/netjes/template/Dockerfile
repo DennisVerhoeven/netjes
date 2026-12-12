@@ -4,8 +4,8 @@
 # Builds against the published Netjes NuGet and npm packages, as any app made by `npx netjes new` does. Only an app
 # scaffolded from a Netjes checkout references the checkout, which this build cannot see: scaffold it with --packages.
 ARG NODE_IMAGE=node:24.22.1-bookworm-slim
-ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.403-noble
-ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0.14-noble
+ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.405-noble
+ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0.16-noble
 
 FROM ${NODE_IMAGE} AS node
 

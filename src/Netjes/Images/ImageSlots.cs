@@ -7,7 +7,7 @@ namespace Netjes.Images;
 /// </summary>
 internal sealed class ImageSlots(NetjesContext context) : IDisposable
 {
-    /// <summary>Reading and processing an image: <see cref="NetjesImageOptions.MaxConcurrency"/> at once.</summary>
+    /// <summary>Processing an image (including reads from local disk): <see cref="NetjesImageOptions.MaxConcurrency"/> at once.</summary>
     public ConcurrencyLimiter Processing { get; } = Create(context.Options.Images.MaxConcurrency, context.Options.Images);
 
     /// <summary>
@@ -15,6 +15,12 @@ internal sealed class ImageSlots(NetjesContext context) : IDisposable
     /// A slow host fills these, not the ones local images need, and fetched sources waiting to be processed stay bounded too.
     /// </summary>
     public ConcurrencyLimiter Fetching { get; } = Create(context.Options.Images.MaxRemoteFetches, context.Options.Images);
+
+    /// <summary>Resolving registered-source metadata, held until a stream slot takes over or the source scope closes.</summary>
+    public ConcurrencyLimiter SourceMetadata { get; } = Create(context.Options.Images.MaxSourceFetches, context.Options.Images);
+
+    /// <summary>Reading a registered-source stream, held through processing and cleanup to bound buffered images and open scopes.</summary>
+    public ConcurrencyLimiter SourceStreams { get; } = Create(context.Options.Images.MaxSourceFetches, context.Options.Images);
 
     private static ConcurrencyLimiter Create(int permits, NetjesImageOptions options) => new(new ConcurrencyLimiterOptions
     {
@@ -27,5 +33,7 @@ internal sealed class ImageSlots(NetjesContext context) : IDisposable
     {
         Processing.Dispose();
         Fetching.Dispose();
+        SourceMetadata.Dispose();
+        SourceStreams.Dispose();
     }
 }

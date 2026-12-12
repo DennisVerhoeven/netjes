@@ -6,13 +6,13 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- One version for the NuGet packages and the npm package (packages/netjes/package.json); VersionTests checks it. -->
-    <Version>0.0.6</Version>
+    <Version>0.0.7</Version>
 
     <!-- NuGet metadata shared by the packages; each csproj adds its Description and tags. -->
     <Authors>Dennis Verhoeven</Authors>
     <Copyright>Copyright (c) Dennis Verhoeven</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/DennisVerhoeven/netjes</PackageProjectUrl>
+    <PackageProjectUrl>https://netjes.io</PackageProjectUrl>
     <RepositoryUrl>https://github.com/DennisVerhoeven/netjes</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>

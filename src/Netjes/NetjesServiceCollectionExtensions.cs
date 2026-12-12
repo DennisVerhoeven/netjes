@@ -57,9 +57,17 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddSingleton<PageRenderer>();
         services.TryAddSingleton<OfflinePages>();
         services.TryAddSingleton<MetadataFiles>();
+        services.TryAddSingleton<GeneratedSocialImages>();
+        services.TryAddSingleton<GeneratedImageEndpoints>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.AspNetCore.Routing.MatcherPolicy, CatchAllImagePrecedence>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.AspNetCore.Routing.MatcherPolicy, GeneratedImageOwnership>());
         services.TryAddSingleton<LayoutLoaderRegistry>();
         services.TryAddSingleton<ServerActionRegistry>();
         services.TryAddSingleton<IPageCache, PageCache>();
+        services.TryAddScoped<IPageCacheTags, PageCacheTags>();
+        services.TryAddSingleton<CacheTagOverlap>();
         // AddProblemDetails() only TryAdds its service, so this holds whichever is called first.
         services.Replace(ServiceDescriptor.Singleton<IProblemDetailsService, ActionValidationProblems>());
         services.TryAddSingleton<PageLoaderRegistry>();
@@ -87,6 +95,8 @@ public static class NetjesServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.OutputCaching.OutputCacheOptions>, StreamedResponseCacheBasePolicySetup>());
         services.TryAddSingleton<IImageProcessor, PassThroughImageProcessor>();
+        services.TryAddSingleton<ImageSources>();
+        services.TryAddScoped<IImageTransformer, ImageTransformer>();
         services.TryAddSingleton<ImageSlots>();
         services.TryAddSingleton<LocalImageFiles>();
         services.TryAddSingleton<BuiltInEndpoints>();

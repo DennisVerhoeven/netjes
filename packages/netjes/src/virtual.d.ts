@@ -17,3 +17,7 @@ declare module 'virtual:netjes/query' {
 }
 
 declare module '@vitejs/plugin-react/preamble';
+
+declare module 'virtual:netjes/metadata-images' {
+  export const renderMetadataImage: ReturnType<typeof import('./sidecar/metadata-images.ts').metadataImages> | undefined;
+}

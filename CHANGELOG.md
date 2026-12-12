@@ -4,6 +4,71 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-12
+
+### Added
+
+- [Tags from loaders](docs/guides/caching.md#tags-from-loaders): a cached loader tags its response with the records it read.
+  - In a cached page or layout loader, chain `Page.Props(...).WithCacheTags(...)` or inject `IPageCacheTags`.
+  - Use the service directly for cacheable redirects, deferred loaders such as `Page.Defer(sp => ...)`, and other output-cached endpoints, including those cached in Development.
+  - Policy tags on an entry take priority over added tags. An entry holds at most 64 distinct tags of 256 characters each, and `netjes-` is reserved.
+  - After a change commits, evict with `Revalidate` or `IPageCache.RevalidateTagAsync`. If an eviction matches a final tag before the response's store write begins, Netjes neither stores nor shares the response with waiting requests.
+  - Direct `IOutputCacheStore` writes keep their own tags.
+  - Existing apps need no changes. See [ADR 0081](docs/decisions/0081-output-cache-tags-can-be-added-during-a-render.md).
+- [Redirects for missing addresses](docs/guides/routing.md#redirects-for-missing-addresses): register `MapNotFoundHandler` to answer a missing `GET` or `HEAD` with a 301, 302 or 308 redirect, or with an empty 410 Gone.
+  - The handler runs at routing fallthrough or before a page loader's `Page.NotFound()` renders. It never takes over a working page, a static file, an authorization denial or a status-page re-execution.
+  - Netjes checks the same-origin hops of its own spelling and locale redirects for every supported locale and the default without a cookie. It skips a destination if a checked chain could return to the original address or reach eight hops.
+  - Distinct slugs stay valid redirect destinations.
+  - A handler passes by returning `null`. Its answers stay out of caches by default.
+  - Existing apps need no changes. See [ADR 0082](docs/decisions/0082-not-found-handlers-run-only-after-routing-and-page-loaders.md).
+- [Public images from an app's file store](docs/guides/images.md#public-images-from-an-apps-file-store): the image optimizer resizes public files from an app's own store.
+  - Register `AddNetjesImageSource` with a URL prefix and a stable cache namespace. Return only public records, and open their exact revisions, never the latest value of a mutable key.
+  - Set `Found.CachePartition` when one registration serves distinct stores. Aliases of one store share cached variants.
+  - Each registered source has its own I/O limits and deadlines. The opener uses the supplied source scope, not request-scoped services.
+  - Cleanup keeps its slot and scope, even after a timeout or disconnect, without holding up the request or the output-cache lock.
+  - For [private raster thumbnails](docs/guides/images.md#private-images), call `IImageTransformer` from your own permission-checked endpoint, outside the shared cache. It never accepts SVG inputs.
+  - Existing apps that do not register an image source need no changes. See [ADR 0083](docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md).
+- [Cutting to an aspect](docs/guides/images.md#cutting-to-an-aspect): `<Image aspect="16/9">` cuts around a source's crop and focal point.
+  - Set `Netjes:Images:Aspects` to the ratios you serve. Install `Netjes.Images.SkiaSharp` for server cuts.
+  - Rounding slightly past the right or bottom edge is clamped, so single-precision fractions still reach the edge.
+  - Without a server cut, the component falls back to CSS.
+  - Existing `<Image>` calls and wrappers that extend `ImageProps` need no changes. See [ADR 0083](docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md).
+- [Social image files](docs/guides/metadata.md#social-image-files): add `opengraph-image.png` or `twitter-image.jpg` to a page folder or one of its ancestors to set a share image. This includes mounted pages.
+  - Add an optional `.alt.txt` for alt text.
+  - Explicit page or loader metadata still wins.
+  - The server serves them as public static files at route URLs. Static export writes those URLs too.
+  - Matching files in route folders now add tags to existing apps. Fix unreadable folders, broken image links and oversized images, then rebuild. For folders that only supply mounted pages, production startup reports these errors when the mount uses the folder.
+  - Remove or rename any conflicting file in `public/`.
+  - Move or exclude any `.IncludeInExport()` endpoint whose URL the static social image serves, even if its page is excluded.
+  - Set `Netjes:SiteUrl` for absolute preview URLs. See [ADR 0084](docs/decisions/0084-social-images-live-on-the-route.md).
+- [Generated social images](docs/guides/metadata.md#generated-social-images): put `opengraph-image.tsx` or `twitter-image.tsx` beside a route and return `ImageResponse` from `netjes/og` to render a PNG at a concrete page address.
+  - Install the optional `satori` and `@resvg/resvg-wasm` peers, and supply data with `MapMetadataImageLoader`.
+  - For public cards, opt into `CachePage` with cache tags. Use the generated link, not a hard-coded filename.
+  - Each generated image is its own endpoint and inherits the page's authorization, including `AllowAnonymous` and the fallback policy. If middleware guards a page by exact path, guard the image's path too.
+  - The image loader can return 404 before cache lookup. Only public images requested without cookies or authorization credentials are shared-cacheable.
+  - Netjes checks the concrete page URL with live routing, including the default-locale rewrite, before the image loader or cache runs. The owning page's endpoint must be the one that routing selects.
+  - When several generated images match a PNG URL, the concrete page owner supplies the image. App endpoints keep their routing precedence.
+  - For a page that needs its own card, put a generator on that page.
+  - An app endpoint that wins a card URL for an exported page must return a PNG, unless an included endpoint already writes that response.
+  - If export reports an ambiguous PNG URL, change an endpoint's path or order and export again. Export stops before it replaces the previous output. See [ADR 0085](docs/decisions/0085-social-image-ownership-follows-routing.md).
+  - Apps without generated images need no changes. See [ADR 0084](docs/decisions/0084-social-images-live-on-the-route.md).
+
+### Changed
+
+- The template's Dockerfiles, the examples and the repository's `global.json` now pin the .NET 10.0.16 runtime and SDK 10.0.405. These address CVE-2026-136581 and CVE-2026-128145.
+  - An app made with `netjes new` keeps its image tags.
+  - In an existing app's Dockerfile, set the runtime image to `aspnet:10.0.16-*` and the SDK image to `sdk:10.0.405-*`, then rebuild and redeploy. Updating the host's SDK or runtime does not change an image already built.
+
+### Fixed
+
+- Deployments that change only static social images or their alt text get fresh page documents and payloads from shared output caches.
+  - When describing a generated image fails, an otherwise eligible page keeps its offline marker. The server output cache skips that response.
+  - Existing apps need no changes. See [ADR 0085](docs/decisions/0085-social-image-ownership-follows-routing.md).
+- Middleware that makes buffered reads through the output-cache adapter gets the bytes flushed on a cache hit, even when the app's custom store only implements `IOutputCacheStore`. Custom stores need no changes.
+- Slow readers no longer hold image optimizer slots while cached images, fresh images or error bodies are sent.
+  - Outstanding source cleanup keeps its slot until the source scope closes.
+  - Existing apps need no changes.
+
 ## [0.0.6] - 2026-11-30
 
 ### Added
@@ -223,7 +288,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.3...v0.0.4

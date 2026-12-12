@@ -66,3 +66,5 @@ export {
 } from './router.tsx';
 export type { StandardSchemaV1 } from './schema.ts';
 export type { Metadata, MetadataImage, MetadataTitle, ThemeColorDescriptor, Viewport } from './metadata.tsx';
+
+export type { MetadataImageProps } from './og/props.ts';

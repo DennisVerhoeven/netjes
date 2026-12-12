@@ -1,5 +1,5 @@
 import { isLanguageTag } from './lang.ts';
-import type { Metadata } from './metadata.tsx';
+import type { FileMetadata, FileMetadataImage, Metadata } from './metadata.tsx';
 
 // The JSON contract with the .NET side (src/Netjes/Rendering/PagePayload.cs). Keep the two in sync.
 
@@ -128,6 +128,8 @@ export type PagePayload = {
   intercepts?: InterceptRef[];
   /** From the C# loader (`.WithMetadata(...)`), merged over the files' `export const metadata`. */
   metadata?: Metadata;
+  /** Social image files on this route's folder chain, outermost first. */
+  fileMetadata?: FileMetadata[];
   /** The page loader's `PageMetadata.Lang`: the document's lang, before its layouts' and the root's (`documentLang`). */
   lang?: string;
   /** The page was rendered in draft mode. */
@@ -152,7 +154,14 @@ export type PagePayload = {
 };
 
 /** The `<Image>` optimizer: its path and the widths it serves (Netjes:Images). */
-export type ImageConfigInfo = { path: string; widths: number[]; qualities?: number[]; basePath?: string };
+export type ImageConfigInfo = {
+  path: string;
+  widths: number[];
+  qualities?: number[];
+  aspects?: string[];
+  cuts?: boolean;
+  basePath?: string;
+};
 
 /** A link to one of the app's icon files: `rel` is `icon` or `apple-touch-icon`. */
 export type HeadIcon = { rel: string; href: string; type?: string; sizes?: string };
@@ -347,6 +356,32 @@ function queries(value: unknown): SeededQuery[] {
   });
 }
 
+function fileMetadata(value: unknown): FileMetadata[] {
+  if (!Array.isArray(value)) fail('fileMetadata must be an array');
+  return value.map((value, i) => {
+    const field = `fileMetadata[${i}]`;
+    const entry = object(value, field);
+    const image = (kind: 'openGraph' | 'twitter'): FileMetadataImage => {
+      const prefix = `${field}.${kind}`;
+      const item = object(entry[kind], prefix);
+      const url = string(item.url, `${prefix}.url`);
+      appPath(url.split('?', 1)[0], `${prefix}.url`);
+      return {
+        url,
+        type: string(item.type, `${prefix}.type`),
+        ...(item.width != null ? { width: number(item.width, `${prefix}.width`) } : {}),
+        ...(item.height != null ? { height: number(item.height, `${prefix}.height`) } : {}),
+        ...(item.alt != null ? { alt: string(item.alt, `${prefix}.alt`) } : {}),
+      };
+    };
+    return {
+      segment: string(entry.segment, `${field}.segment`),
+      ...(entry.openGraph != null ? { openGraph: image('openGraph') } : {}),
+      ...(entry.twitter != null ? { twitter: image('twitter') } : {}),
+    };
+  });
+}
+
 function pagePayload(json: Json): PagePayload {
   const payload: PagePayload = {
     kind: 'page',
@@ -375,6 +410,7 @@ function pagePayload(json: Json): PagePayload {
     });
   }
   if (json.metadata !== undefined && json.metadata !== null) payload.metadata = object(json.metadata, 'metadata') as Metadata;
+  if (json.fileMetadata != null) payload.fileMetadata = fileMetadata(json.fileMetadata);
   if (json.lang !== undefined && json.lang !== null) payload.lang = languageTag(json.lang, 'lang');
   if (json.pageKind !== undefined && json.pageKind !== null) {
     if (!PAGE_KINDS.includes(json.pageKind as PageKind)) fail(`unknown pageKind ${JSON.stringify(json.pageKind)}`);
@@ -466,6 +502,8 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   if (document.images !== undefined && document.images !== null) {
     const images = object(document.images, 'document.images');
     if (!Array.isArray(images.widths)) fail('document.images.widths must be an array');
+    if (images.aspects !== undefined && !Array.isArray(images.aspects)) fail('document.images.aspects must be an array');
+    if (images.cuts !== undefined && typeof images.cuts !== 'boolean') fail('document.images.cuts must be a boolean');
     info.images = {
       path: string(images.path, 'document.images.path'),
       widths: images.widths.map((w, i) => number(w, `document.images.widths[${i}]`)),
@@ -473,6 +511,10 @@ export function parseInitialPayload(value: unknown): InitialPayload {
       ...(Array.isArray(images.qualities)
         ? { qualities: images.qualities.map((q, i) => number(q, `document.images.qualities[${i}]`)) }
         : {}),
+      ...(Array.isArray(images.aspects)
+        ? { aspects: images.aspects.map((a, i) => string(a, `document.images.aspects[${i}]`)) }
+        : {}),
+      ...(typeof images.cuts === 'boolean' ? { cuts: images.cuts } : {}),
     };
   }
   if (document.nonce !== undefined && document.nonce !== null) info.nonce = string(document.nonce, 'document.nonce');

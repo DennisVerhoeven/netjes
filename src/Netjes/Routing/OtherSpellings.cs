@@ -39,20 +39,7 @@ internal sealed class OtherSpellings(NetjesContext context)
 
     public Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
-        if (http.GetEndpoint() is not RouteEndpoint endpoint
-            || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)))
-        {
-            return next(http);
-        }
-
-        var page = endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null };
-        if ((!page && endpoint.Metadata.GetMetadata<OneSpellingMetadata>() is null)
-            // A page run again for another URL (a failed form post, a status code page, an exception handler) answers
-            // the request that was sent, and must not turn into a redirect.
-            || ReExecute.IsReExecution(http)
-            || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
-            || http.Features.Get<IExceptionHandlerFeature>() is not null
-            || LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint)) is not { } location)
+        if (RedirectLocation(http, out var page) is not { } location)
         {
             return next(http);
         }
@@ -65,6 +52,26 @@ internal sealed class OtherSpellings(NetjesContext context)
         http.Response.StatusCode = StatusCodes.Status308PermanentRedirect;
         http.Response.Headers.Location = location;
         return Task.CompletedTask;
+    }
+
+    /// <summary>The spelling redirect for the matched endpoint, if any.</summary>
+    public string? RedirectLocation(HttpContext http, out bool page)
+    {
+        page = false;
+        if (http.GetEndpoint() is not RouteEndpoint endpoint
+            || !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            // A page run again for another URL answers the request that was sent.
+            || ReExecute.IsReExecution(http)
+            || http.Features.Get<IStatusCodeReExecuteFeature>() is not null
+            || http.Features.Get<IExceptionHandlerFeature>() is not null)
+        {
+            return null;
+        }
+
+        page = endpoint.Metadata.GetMetadata<PageEndpointMetadata>() is { Pattern: not null };
+        return page || endpoint.Metadata.GetMetadata<OneSpellingMetadata>() is not null
+            ? LocationFor(http, SegmentsOfTheVisitorsPath(http, endpoint))
+            : null;
     }
 
     /// <summary>

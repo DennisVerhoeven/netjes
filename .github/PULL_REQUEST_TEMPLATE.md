@@ -1,6 +1,6 @@
 ## What changed
 
-<!-- A short summary of the change. -->
+<!-- What the change does, in a few sentences. -->
 
 ## Why
 
@@ -8,7 +8,7 @@
 
 ## How it was tested
 
-<!-- The failing test you wrote first, and the suites you ran (see AGENTS.md), with results. -->
+<!-- The failing test you wrote first, and the suites you ran (see AGENTS.md) with their results. -->
 
 - [ ] `dotnet test Netjes.slnx -c Release`
 - [ ] `npm test` and `npm run typecheck`

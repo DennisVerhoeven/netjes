@@ -14,7 +14,7 @@ describe('the npm manifest', () => {
       url: 'git+https://github.com/DennisVerhoeven/netjes.git',
       directory: 'packages/netjes',
     });
-    expect(manifest.homepage).toBe('https://github.com/DennisVerhoeven/netjes#readme');
+    expect(manifest.homepage).toBe('https://netjes.io');
     expect(manifest.bugs).toEqual({ url: 'https://github.com/DennisVerhoeven/netjes/issues' });
   });
 
@@ -41,9 +41,9 @@ describe('the npm manifest', () => {
     expect(plugin).toEqual({ types: './vite/plugin.d.ts', default: './vite/plugin.mjs' });
     expect(sidecar).toBe('./sidecar/server.mjs');
     expect(strictApp).toBe('./tsconfig.strict-app.json');
-    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './server-entry', './service-worker', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
+    expect(Object.keys(modules).sort()).toEqual(['.', './client-entry', './og', './server-entry', './service-worker', './testing', './testing/setup', './testing/vitest', './vitals', './zod']);
     for (const [entry, target] of Object.entries(modules)) {
-      const file = /^\.\/dist\/([\w-]+)\.js$/.exec((target as { default?: string }).default ?? '')?.[1];
+      const file = /^\.\/dist\/((?:[\w-]+\/)?[\w-]+)\.js$/.exec((target as { default?: string }).default ?? '')?.[1];
       expect(file, entry).toBeDefined();
       expect(target, entry).toEqual({ types: `./dist/${file}.d.ts`, default: `./dist/${file}.js` });
     }
@@ -103,9 +103,9 @@ describe('the npm manifest', () => {
       const maps = paths.filter((p) => p.endsWith('.map'));
       expect(maps.length).toBeGreaterThan(0);
       for (const map of maps) {
-        expect(map, map).toMatch(/^dist\/[\w-]+\.(d\.ts|js)\.map$/);
+        expect(map, map).toMatch(/^dist\/(?:[\w-]+\/)?[\w-]+\.(d\.ts|js)\.map$/);
         const { sources } = JSON.parse(await readFile(path.join(packageDir, map), 'utf8')) as { sources: string[] };
-        for (const source of sources) expect(paths, `${map}: ${source}`).toContain(path.posix.join('dist', source));
+        for (const source of sources) expect(paths, `${map}: ${source}`).toContain(path.posix.join(path.posix.dirname(map), source));
       }
     });
 

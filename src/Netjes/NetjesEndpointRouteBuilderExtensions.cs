@@ -39,6 +39,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             MapAntiforgeryTokenEndpoint(endpoints);
         }
 
+        endpoints.ServiceProvider.GetRequiredService<GeneratedImageEndpoints>().AttachTo(endpoints);
         BuiltInEndpoints.MapOnce(endpoints);
         return dataSource;
     }
@@ -89,7 +90,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         LoaderBinding.RequireBindable($"The loader of {route.File} ({route.Pattern})", loader.Method, endpoints.ServiceProvider,
             RouteParameters(target.Endpoints, RoutePatternFactory.Parse(route.Template)), routed: true);
         endpoints.ServiceProvider.GetRequiredService<PageLoaderRegistry>().Register(route.Pattern);
-        return target.Endpoints
+        return NotFoundHandlers.ObserveLoader(target.Endpoints
             .MapMethods(route.Template, [HttpMethods.Get, HttpMethods.Head], loader)
             .WithMountConventions(target.Mount)
             .WithLayoutConventions(endpoints, route)
@@ -97,7 +98,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             .AddEndpointFilter(Traced("netjes.loader", route.Pattern, target.Package))
             .WithMetadata(EndpointMetadataFor(route.Pattern, loader, isLoader: true))
             .WithDisplayName($"Page {route.Pattern}")
-            .ExcludeFromDescription();
+            .ExcludeFromDescription());
     }
 
     /// <summary>
