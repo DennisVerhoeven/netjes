@@ -68,6 +68,11 @@ internal sealed class PageCachePolicy(bool development, ILogger<PageCachePolicy>
 
         http.Items[AppliedKey] = true;
         context.CacheVaryByRules.VaryByValues["netjes-build"] = http.RequestServices.GetRequiredService<IAssetResolver>().Version;
+        if (http.RequestServices.GetRequiredService<MetadataFiles>().SocialImages.BuildVersion is { Length: > 0 } socialImages)
+        {
+            context.CacheVaryByRules.VaryByValues["netjes-social-build"] = socialImages;
+        }
+
         if (http.RequestServices.GetRequiredService<GeneratedSocialImages>().BuildVersion is { } images)
         {
             context.CacheVaryByRules.VaryByValues["netjes-image-build"] = images;

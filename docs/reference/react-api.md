@@ -428,24 +428,25 @@ The `script-src` sources that allow Netjes's fixed inline scripts by their hashe
 #### `Image`
 
 ```ts
-function Image(props: ImageProps): JSX.Element;
+function Image(props: ImageProps | ImageAspectProps): JSX.Element;
 
-type ImageProps = Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | 'width' | 'height' | 'loading' | 'alt'> & {
+interface ImageProps extends Omit<ComponentPropsWithRef<'img'>, 'src' | 'srcSet' | 'width' | 'height' | 'loading' | 'alt'> {
   src: string;           // a public file, registered source path or allowed remote URL
   alt: string;           // '' for a decorative image
   width: number;         // the intrinsic size in CSS pixels
+  height: number;
+  aspect?: string;       // e.g. '16/9'
   focus?: { x: number; y: number }; // fractions across and down the image, used for a CSS cut
   sizes?: string;        // for a responsive image: every configured width becomes a candidate
   quality?: number;      // 1-100, default 75, rounded to the nearest accepted quality
   priority?: boolean;    // load eagerly with high priority, and preload from the head
   unoptimized?: boolean; // serve src as it is
-} & (
-  | { aspect?: undefined; height: number }
-  | { aspect: string; height?: number } // e.g. '16/9', with height inferred when omitted
-);
+}
+
+type ImageAspectProps = Omit<ImageProps, 'height'> & { aspect: string; height?: number };
 ```
 
-An `<img>` that reserves its space, loads lazily and offers resized copies from `/_netjes/image`: a 1x and a 2x copy for a fixed size, every configured width with `sizes`. SVGs, `data:` and `blob:` URLs are used as they are. A `ref` gets the `<img>` element. With `aspect`, the optimizer cuts if it can and the aspect is configured. Otherwise the component uses CSS. See [Images](../guides/images.md).
+An `<img>` that reserves its space, loads lazily and offers resized copies from `/_netjes/image`: a 1x and a 2x copy for a fixed size, every configured width with `sizes`. SVGs, `data:` and `blob:` URLs are used as they are. A `ref` gets the `<img>` element. With `aspect`, the optimizer cuts if it can and the aspect is configured. Otherwise the component uses CSS. Wrapper interfaces can extend `ImageProps` when they require `height`. Use `ComponentProps<typeof Image>` for all combinations, including an aspect with inferred height. See [Images](../guides/images.md).
 
 #### `Script`
 

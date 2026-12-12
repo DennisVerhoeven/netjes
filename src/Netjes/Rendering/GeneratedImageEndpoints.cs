@@ -72,10 +72,13 @@ internal sealed class GeneratedImageEndpoints(GeneratedSocialImages images, IRou
     internal static string DisplayName(GeneratedSocialImages.ImageRoute route) =>
         $"Generated social image {route.Image.Pattern} for {route.Page.Pattern}";
 
+    internal sealed record Owner(PageRouteMetadata Page);
+
     private RouteEndpoint Build(RouteEndpoint image, Endpoint owner, GeneratedSocialImages.ImageRoute route)
     {
         var metadata = owner.Metadata.Where(Inherits).Concat(image.Metadata).ToList();
         metadata.Add(NetjesEndpointMetadata.Instance);
+        metadata.Add(new Owner(owner.Metadata.GetMetadata<PageRouteMetadata>()!));
         var loader = new Loader(images.IsMapped(route.Image) ? image.RequestDelegate : null);
         metadata.Add(new CachePolicy(loader, metadata.OfType<IOutputCachePolicy>().LastOrDefault(),
             metadata.OfType<OutputCacheAttribute>().LastOrDefault() is not null));
