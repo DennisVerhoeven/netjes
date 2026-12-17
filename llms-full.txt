@@ -214,7 +214,7 @@ CI runs the .NET and JavaScript tests on Linux, macOS and Windows. The tests tha
 ## Create the app
 
 ```bash
-npx netjes new my-app
+npx netjes new my-app --package-manager npm
 ```
 
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
@@ -701,7 +701,7 @@ Publish the app to deploy it:
 
 ```bash
 dotnet publish -c Release -o bin/publish
-cd bin/publish && dotnet MyApp.dll
+(cd bin/publish && dotnet MyApp.dll)
 ```
 
 Publishing into `bin/`, `obj/` or a `publish/` folder in the project is safe. The build leaves them out of the app's content.
@@ -772,12 +772,12 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package (`netjes@0.0.7` with `Netjes` 0.0.7), and the tools the template uses to build, run Vitest and type-check. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.7 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.7/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
-   npm install -D vite typescript @types/node @types/react @types/react-dom tailwindcss @tailwindcss/vite \
-     vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event
+   npm install netjes@0.0.7 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
+   npm install -D 'vite@^8.3.5' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
+     'vitest@^5.0.5' 'jsdom@^30.1.3' '@testing-library/react@^16.3.3' '@testing-library/dom@^10.4.2' '@testing-library/user-event@^14.6.8'
    ```
 3. Add a `vite.config.ts`:
 
@@ -837,12 +837,47 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    Type-check with the `typecheck` script from step 2. `tsconfig.json` lists no files, so `tsc -p tsconfig.json --noEmit` and a bare `tsc --noEmit` check nothing and exit 0. Change any script or CI step that runs either of them to `npm run typecheck`.
 
    `netjes` ships JavaScript with declaration files, so `tsc` checks your own code alone, also under stricter options such as `exactOptionalPropertyTypes` or `noPropertyAccessFromIndexSignature`. See [TypeScript setup](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md#typescript-setup).
-5. Put pages in `app/`, with an `app/layout.tsx` that imports a stylesheet containing `@import "tailwindcss";`.
-6. In `Program.cs`, call `builder.Services.AddNetjes()`, then `app.UseNetjes()`, `app.UseAntiforgery()` (after authentication) and `app.MapPages()`.
+5. Add a root layout, page and stylesheet. For example, `app/layout.tsx`:
+
+   ```tsx
+   import type { LayoutProps } from 'netjes';
+   import '../styles/global.css';
+
+   export default function RootLayout({ children }: LayoutProps) {
+     return <main>{children}</main>;
+   }
+   ```
+
+   `app/page.tsx`:
+
+   ```tsx
+   export default function Home() {
+     return <h1 className="text-3xl font-bold">Hello from Netjes</h1>;
+   }
+   ```
+
+   `styles/global.css`:
+
+   ```css
+   @import "tailwindcss";
+   ```
+6. For a minimal app, use this `Program.cs` (or add these services and middleware to your existing pipeline):
+
+   ```csharp
+   using Netjes;
+
+   var builder = WebApplication.CreateBuilder(args);
+   builder.Services.AddNetjes();
+   var app = builder.Build();
+   app.UseNetjes();
+   app.UseAntiforgery(); // after authentication, if configured
+   app.MapPages();
+   app.Run();
+   ```
 7. Run `npx netjes generate`. It writes `generated/netjes.ts` from the C# types. In development the app also rewrites the file at startup when the C# types changed. Commit it.
 8. Start the dev server with `npm run dev` (the `netjes dev` script from step 2) or `npx netjes dev`. It runs the app with `dotnet watch` and Vite hot reloading on `http://localhost:5080`, unless `ASPNETCORE_URLS` says otherwise.
 
-`npx netjes info` checks the result: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
+Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
 ## Next
 
@@ -5018,7 +5053,7 @@ import { Image } from 'netjes';
 
 `<Image>` renders an `<img>` with its `width` and `height`, so the page keeps the space while the image loads. It loads lazily and decodes asynchronously, and its `srcset` points at resized copies from the endpoint.
 
-- Without `sizes`, a fixed-size image gets two candidates. The smallest configured width that covers `width` is `1x`, and the one that covers twice that is `2x`.
+- Without `sizes`, a fixed-size image gets up to two candidates. The smallest configured width that covers `width` is `1x`, and the one that covers twice that is `2x`. Each is capped at the largest configured width and duplicates are removed; with the defaults, a width of 3000 produces only 3840.
 - With `sizes`, it gets every configured width as a `w` candidate, and the browser picks one by the layout.
 - `priority` loads the image eagerly with high fetch priority and preloads it from the document head. Set it on the image a visitor sees first.
 - `quality` (1–100, default 75) is rounded to the nearest quality the server accepts.
@@ -7631,7 +7666,7 @@ With the default secret, a layout is reused only when the instance that signed t
 
 ```bash
 openssl rand -base64 32                  # once
-Netjes__SegmentKeySecret=<that value>    # in every instance's environment
+# Copy the generated value into each instance's environment using your secret manager.
 ```
 
 Changing the secret makes the keys that clients hold unknown. Their next navigation loads its layouts in full, and the entries stored under the old secret expire.
