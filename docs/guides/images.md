@@ -24,7 +24,7 @@ import { Image } from 'netjes';
 
 `<Image>` renders an `<img>` with its `width` and `height`, so the page keeps the space while the image loads. It loads lazily and decodes asynchronously, and its `srcset` points at resized copies from the endpoint.
 
-- Without `sizes`, a fixed-size image gets two candidates. The smallest configured width that covers `width` is `1x`, and the one that covers twice that is `2x`.
+- Without `sizes`, a fixed-size image gets up to two candidates. The smallest configured width that covers `width` is `1x`, and the one that covers twice that is `2x`. Each is capped at the largest configured width and duplicates are removed; with the defaults, a width of 3000 produces only 3840.
 - With `sizes`, it gets every configured width as a `w` candidate, and the browser picks one by the layout.
 - `priority` loads the image eagerly with high fetch priority and preloads it from the document head. Set it on the image a visitor sees first.
 - `quality` (1–100, default 75) is rounded to the nearest quality the server accepts.

@@ -221,7 +221,7 @@ With the default secret, a layout is reused only when the instance that signed t
 
 ```bash
 openssl rand -base64 32                  # once
-Netjes__SegmentKeySecret=<that value>    # in every instance's environment
+# Copy the generated value into each instance's environment using your secret manager.
 ```
 
 Changing the secret makes the keys that clients hold unknown. Their next navigation loads its layouts in full, and the entries stored under the old secret expire.

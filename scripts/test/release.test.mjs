@@ -220,6 +220,23 @@ describe('checkSources', () => {
     assert.ok((await checkSources(root, '0.0.1')).some((error) => error.startsWith('README.md has no "')));
   });
 
+  it('checks both the template link label and tag, the install command, and the info output', async () => {
+    const expected = [
+      '[{version} template](https://github.com/DennisVerhoeven/netjes/blob/v{version}/packages/netjes/template/package.json)',
+      "npm install netjes@{version} 'react@",
+      'Netjes {version} for both packages',
+    ];
+    for (const text of expected) {
+      const pin = VERSION_PINS.find((candidate) => candidate.file === 'docs/getting-started.md' && candidate.text === text);
+      assert.ok(pin, `Missing release pin: ${text}`);
+      const content = pinnedDocs('0.0.1')[pin.file];
+      assert.ok(content);
+      const stale = pin.text.replaceAll('{version}', '0.0.0');
+      const root = await repo('0.0.1', { [pin.file]: content.replace(pin.text.replaceAll('{version}', '0.0.1'), stale) });
+      assert.ok((await checkSources(root, '0.0.1')).some((error) => error.includes(stale) && error.includes('not 0.0.1')), text);
+    }
+  });
+
   it('finds the pins of this repository at the version it is at', async () => {
     const manifest = JSON.parse(await readFile(path.join(ROOT, 'packages/netjes/package.json'), 'utf8'));
     assert.deepEqual(await checkSources(ROOT, manifest.version), []);
