@@ -288,3 +288,43 @@ public class AnswerInPartsTests
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
     }
 }
+
+public class AnswerInPartsTestsHeaders
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyOptedInPagesStreamAndOverridePublicCaching(bool optedIn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/report/page.tsx"], map: a =>
+        {
+            a.MapLayoutLoader("/", () => Page.Props());
+            var page = a.MapPageLoader("/report", (HttpContext http) =>
+            {
+                http.Response.Headers["X-Report"] = "download";
+                return Page.Props();
+            }).WithMetadata(new Netjes.Routing.OmitAntiforgeryTokenMetadata());
+            if (optedIn) page.AnswerInParts();
+        }, configureApp: a => a.Use(async (http, next) =>
+        {
+            http.Response.Headers.CacheControl = "public, max-age=60";
+            await next(http);
+        }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/report");
+        request.Headers.Add("X-Netjes-Data", "1");
+        request.Headers.Add("X-Netjes-Parts", "1");
+        using var response = await app.Client.SendAsync(request, ct);
+        if (!optedIn)
+        {
+            Assert.True(response.Headers.CacheControl?.Public);
+            Assert.Equal("download", Assert.Single(response.Headers.GetValues("X-Report")));
+            return;
+        }
+
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("no", Assert.Single(response.Headers.GetValues("X-Accel-Buffering")));
+        Assert.Contains("\"whole\"", await response.Content.ReadAsStringAsync(ct));
+        Assert.Contains(app.Logs, log => log.Message.Contains("/report") && log.Message.Contains("X-Report"));
+    }
+}
