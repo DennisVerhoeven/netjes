@@ -513,7 +513,7 @@ type NavigatorDeps = {
   /** `UsePathBase`'s base path ('' at the root): added to the root-relative hrefs the app navigates to. */
   basePath: string;
   /** `letThrough`: a navigation the guards let go on, whose unload they do not ask about again. */
-  hardNavigate(href: string, letThrough: boolean): void;
+  hardNavigate(href: string, letThrough: boolean, replace: boolean): void;
   showDocument(html: string, url: string): void;
   download(file: Blob, name: string): void;
   setPending(state: NavigationState): void;
@@ -593,6 +593,29 @@ type Prefetch = { progress?: Progress | undefined; at: number; result: Promise<L
 class Navigator {
   private provisional: 'push' | 'replace' | null = null;
 
+  // A push has already allocated the next slot. A replace still occupies the original one.
+  private undoPreview(traversed = false) {
+    const mode = this.provisional;
+    this.provisional = null;
+    if (!mode || traversed) return;
+    if (mode === 'replace') {
+      window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
+      this.betweenEntries = false;
+    } else {
+      this.stepBack();
+    }
+  }
+
+  private commitEntry(url: URL, mode: 'push' | 'replace', key: string, values: HistoryValues) {
+    if (this.provisional === 'replace' && mode === 'push') this.undoPreview();
+    if (!this.provisional) this.rememberScroll();
+    const push = mode === 'push' && !this.provisional;
+    if (push) this.index = this.nextIndex();
+    const kept = mode === 'replace' ? window.history.state : null;
+    window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', url.href);
+    this.provisional = null;
+  }
+
   private fallback(url: URL) {
     if (!this.deps.instantLoading || url.pathname === this.current.url.pathname) return;
     const { loader } = this.deps;
@@ -614,6 +637,7 @@ class Navigator {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
       if (options.history !== 'none') {
+        if (this.provisional === 'replace' && options.history === 'push') this.undoPreview();
         if (!this.provisional) {
           this.rememberScroll();
           this.provisional = options.history === 'push' ? 'push' : 'replace';
@@ -783,16 +807,9 @@ class Navigator {
     if (!this.currentIsStale && url.hash && samePage(url, this.current.url)) {
       // Same document, different fragment: no fetch, just history and scroll. It supersedes any pending navigation.
       this.cancelActive();
-      this.rememberScroll();
       const key = createKey();
-      // The page stays, and so do its values.
       const values = withCarried(this.values, carried);
-      this.index = history === 'push' ? this.nextIndex() : this.index;
-      window.history[history === 'push' ? 'pushState' : 'replaceState'](
-        entryState(key, this.index, values, history === 'replace' ? window.history.state : null),
-        '',
-        url.href,
-      );
+      this.commitEntry(url, history, key, values);
       this.setCurrent(key, { ...this.current, url }, values, true);
       this.deps.commit(this.current, scroll ? { kind: 'hash', hash: url.hash } : NONE, focusedAtStart, {
         lineage: this.lineage,
@@ -991,7 +1008,7 @@ class Navigator {
   }
 
   private onPopState(event: PopStateEvent) {
-    this.provisional = null;
+    this.undoPreview(true);
     const index = readIndex(event.state);
     const puttingBack = this.puttingBack;
     this.puttingBack = null;
@@ -1180,15 +1197,10 @@ class Navigator {
       if (history === 'none') {
         if (!options.key) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
       } else {
-        if (!this.provisional) this.rememberScroll();
         key = createKey();
-        const kept = history === 'replace' ? window.history.state : null;
-        const push = history === 'push' && !this.provisional;
-        this.index = push ? this.nextIndex() : this.index;
-        window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', shown.url.href);
+        this.commitEntry(shown.url, history, key, values);
       }
 
-      this.provisional = null;
       if (navigation.stale) return this.refresh();
       this.currentIsStale = false;
       this.setCurrent(key, shown, values, carries);
@@ -1224,12 +1236,7 @@ class Navigator {
         this.active = null;
         if (!committed) {
           this.deps.preview(null);
-          if (this.provisional === 'push' && failure) this.keepPage(url, request, { ...options, history: 'none' });
-          if (this.provisional === 'replace') {
-            window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
-            this.betweenEntries = false;
-          }
-          this.provisional = null;
+          this.undoPreview();
         }
         if (!committed) this.deps.setPending(failure ? { state: 'idle', error: failure } : IDLE);
       }
@@ -1252,13 +1259,20 @@ class Navigator {
       this.hard(url, options.letThrough);
       return false;
     }
+    this.stepBack();
+    return true;
+  }
+
+  private stepBack() {
+    const back = this.shownIndex;
+    const now = this.index;
+    if (back === undefined || now === undefined || back === now) return;
     this.index = back;
     // The step back is the router's own: once there, nothing more happens. Until then the browser is on the entry Back
     // went to.
     this.betweenEntries = true;
     this.puttingBack = { index: back, ask: () => {} };
     window.history.go(back - now);
-    return true;
   }
 
   /** What `useNavigation()` reports for a navigation that kept the page on screen. */
@@ -1371,7 +1385,12 @@ class Navigator {
   }
 
   private hard(url: URL, letThrough = false) {
-    if (isWebUrl(url)) this.deps.hardNavigate(url.href, letThrough);
+    if (isWebUrl(url)) {
+      const replace = this.provisional !== null;
+      if (replace && url.origin === window.location.origin) this.commitEntry(url, 'replace', createKey(), NO_VALUES);
+      else this.undoPreview(true);
+      this.deps.hardNavigate(url.href, letThrough, replace);
+    }
     else console.error(`netjes: refusing to navigate to ${url.protocol} URL`);
   }
 
@@ -1584,9 +1603,10 @@ export function RouterProvider({
         }),
         version: initial.version,
         basePath: initial.basePath ?? '',
-        hardNavigate: (href, letThrough) => {
+        hardNavigate: (href, letThrough, replace) => {
           if (letThrough) guards.letUnloadThrough();
-          hardNavigate(href);
+          if (replace && hardNavigate === defaultHardNavigate) window.location.replace(href);
+          else hardNavigate(href);
         },
         showDocument,
         download,

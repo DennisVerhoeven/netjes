@@ -272,3 +272,61 @@ it('leaves a visible shared editable field focused during and after a preview', 
   await act(async () => answer());
   expect(document.activeElement).toBe(field);
 });
+
+for (const first of ['push','replace'] as const) {
+  it.each(['push','replace','hash','Back','handoff','guard'] as const)(first + ' preview followed by %s', async next => {
+    const {router,initial,response,hard,held} = await setup();
+    const draft = screen.getByLabelText('draft');
+    const layout = screen.getByLabelText('layout');
+    fireEvent.change(draft,{target:{value:'draft'}});
+    fireEvent.change(layout,{target:{value:'layout'}});
+    draft.focus();
+    const before = history.state;
+    const push = vi.spyOn(history,'pushState');
+    const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
+    act(() => { void router[first]('/new'); });
+    await tick(100);
+    expect(screen.getByText('Loading')).toBeTruthy();
+    expect(screen.getByLabelText('layout')).toBe(layout);
+    expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+    expect(scroll).toHaveBeenCalledWith(0,0);
+    expect(document.querySelector('[data-netjes-route-announcer]')?.textContent).toBe('');
+    if (next === 'guard') {
+      await act(async () => { void router.push('/held'); });
+      expect(held).toHaveBeenCalledOnce();
+      expect(screen.getByText('Loading')).toBeTruthy();
+      expect(location.pathname).toBe('/new');
+      vi.spyOn(history,'go').mockImplementation(() => {});
+      await act(async () => response.resolve(new Response('',{status:503})));
+    } else if (next === 'handoff') {
+      await act(async () => response.resolve(Response.json({...initial,version:'other',url:'/document'})));
+      expect(hard).toHaveBeenCalledOnce();
+      expect(location.pathname).toBe('/document');
+    } else if (next === 'Back') {
+      history.replaceState(before,'','/old');
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:before})); });
+      expect(location.pathname).toBe('/old');
+    } else if (next === 'hash') {
+      await act(() => router.push('/old#here'));
+      expect(location.hash).toBe('#here');
+      expect(push).toHaveBeenCalledTimes(1);
+    } else {
+      let release!: (response:Response) => void;
+      vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      act(() => { void router[next]('/other'); });
+      await tick(100);
+      expect(screen.getByText('Shared fallback')).toBeTruthy();
+      expect(location.pathname).toBe('/other');
+      await act(async () => release(Response.json({...initial,route:'/other',url:'/other',page:'app/other/page.tsx'})));
+      expect(screen.getByText('Other')).toBeTruthy();
+      expect(push).toHaveBeenCalledTimes(first === 'push' || next === 'push' ? 1 : 0);
+      if (first === 'replace' && next === 'push') expect(push.mock.calls[0]?.[2]).toContain('/other');
+    }
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe('layout');
+    if (next === 'hash' || next === 'Back' || next === 'guard') {
+      expect(screen.getByLabelText('draft')).toBe(draft);
+      expect((draft as HTMLInputElement).value).toBe('draft');
+    }
+  });
+}
