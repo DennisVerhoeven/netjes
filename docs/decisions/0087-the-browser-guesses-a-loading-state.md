@@ -18,7 +18,7 @@ Use React Activity to keep page state and DOM nodes through a [failed navigation
 
 React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation cleans up the old page’s effects at cover time. A subscription may therefore stop before the destination arrives. On return, query observers follow the query client’s refetch rules. A script callback or a Web Vital already delivered to that component is not replayed.
 
-A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips a loading state or early layout that would hide a focused text field, select or editable area unless the reader submitted its own form. On React 19.2 the router also protects fields in shared layouts because it cannot tell which elements the preview would hide.
+A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
 
 A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. A reader can edit during the delay, so check for guards just before showing the fallback and again before showing an early layout. Include guards in shared layouts. Keeping the page visible lets the reader answer a confirmation where the app renders it. A guard inside an Activity the app hides unregisters through its usual effect cleanup.
 
