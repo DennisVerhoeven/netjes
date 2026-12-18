@@ -1680,7 +1680,7 @@ function applyScroll(intent: ScrollIntent): HTMLElement | null {
 }
 
 type View = { loaded: Loaded; id: number; scroll: ScrollIntent; focusedAtStart: Element | null; restored: boolean };
-type ViewValue = { payload: PagePayload; url: URL };
+type ViewValue = { payload: PagePayload; url: URL; returning?: boolean };
 
 /** What `useHistoryState` and `useHistoryRestore` read: the entry on screen, a way to write it, and the restores. */
 export type HistoryContextValue = {
@@ -1992,7 +1992,8 @@ export function RouterProvider({
     };
   }, [navigator, actionListeners, guards]);
   const { payload, url } = view.loaded;
-  const viewValue = useMemo<ViewValue>(() => ({ payload, url }), [payload, url]);
+  const returning = !!entries.landing;
+  const viewValue = useMemo<ViewValue>(() => ({ payload, url, returning }), [payload, url, returning]);
   // <html lang> for the page on screen. The server wrote the first page's, and Document keeps it as written, so the
   // attribute changes only when the lang does: an app that sets it itself keeps its value until then (a page whose
   // loader gives a lang, or another locale), and a page without one after that has the root's. In the commit that
@@ -2141,9 +2142,9 @@ export function useViewUrl() {
 
 // Native submissions and links opened in another tab resolve against the address bar, too.
 export function useViewHref(href: string | undefined) {
-  const page = useViewUrl();
+  const { url: page, returning } = useView();
   const navigation = useNavigation();
-  if (navigation.state === 'idle' || href?.startsWith('/')) return href;
+  if ((navigation.state === 'idle' && !returning) || href?.startsWith('/')) return href;
   const target = new URL(href ?? '', page);
   return target.href;
 }

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useHistoryState, useInternalRouter, useNavigation, type InternalRouter } from '../src/router.tsx';
+import { RouterProvider, useHistoryState, useInternalRouter, useNavigation, useViewHref, type InternalRouter } from '../src/router.tsx';
 
 const starts = ['push','replace','back','forward','cached back','cached forward','refresh'] as const;
 const stages = ['before','loading','early'] as const;
@@ -111,7 +111,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     useEffect(() => {
       if (follow === 'effect' && navigation.state === 'idle' && navigation.error) void router.push('/other');
     },[navigation]);
-    return <><Editor name="shared"/><output id="status">{useNavigation().state}</output>{children}</>;
+    return <><a id="local" href={useViewHref("?keep")}>Keep</a><Editor name="shared"/><output id="status">{useNavigation().state}</output>{children}</>;
   }
   const loader = createModuleLoader({
     '/app/layout.tsx':async () => ({default:Shared}),
@@ -236,6 +236,8 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     if (moment === 'pending') await act(async () => next());
     if (entries.pending.length) {
       expect.soft(announced(),'silent during rollback').toBe('');
+      const local = document.querySelector<HTMLAnchorElement>('#local');
+      if (local) expect.soft(local.pathname,'relative address while returning').toBe('/old');
       await act(async () => entries.land());
     }
     if (moment === 'landed') await act(async () => next());

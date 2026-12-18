@@ -8,7 +8,7 @@ export type { ErrorPageProps } from './modules.ts';
 
 type WriteValue = (name: string, compute: (values: Readonly<Record<string, unknown>>) => unknown) => void;
 
-export const ViewContext = createContext<{ payload: PagePayload; url: URL; pendingValues?: Readonly<Record<string, unknown>>; write?: WriteValue } | null>(null);
+export const ViewContext = createContext<{ payload: PagePayload; url: URL; returning?: boolean; pendingValues?: Readonly<Record<string, unknown>>; write?: WriteValue } | null>(null);
 
 export type Preview = {
   write: WriteValue;
