@@ -410,3 +410,18 @@ it('resolves queries in an early layout against its destination', async () => {
   fireEvent.click(screen.getByText('prefetch'));
   expect(fetcher.mock.calls[1]?.[0]).toBe(location.origin + '/new?filter');
 });
+
+it('treats a stream ending before its first line as a failure without a document request', async () => {
+  const {stream,hard} = await setup('whole');
+  await act(async () => stream.close());
+  expect(hard).not.toHaveBeenCalled();
+  expect(screen.getByText('Home').style.display).toBe('');
+  expect(history.go).toHaveBeenCalledWith(-1);
+});
+
+it('keeps the loading component when a layout comes from another build', async () => {
+  const {send,page} = await setup('whole');
+  await send({...page,kind:'layout',version:'2'});
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Waiting')).toBeTruthy();
+});

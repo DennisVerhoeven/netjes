@@ -1155,3 +1155,15 @@ it('captures scroll before hiding a long page can shrink the viewport', async ()
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(scroll).toHaveBeenLastCalledWith(0,1500);
 });
+
+it('ignores a loading module resolved after a different visit took over', async () => {
+  const {router,loading} = await setup();
+  let resolve!: (value:Awaited<ReturnType<typeof loading>>) => void;
+  loading.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  act(() => { void router.push('/other'); });
+  await act(async () => resolve({default: () => <p>Late preview</p>}));
+  expect(screen.queryByText('Late preview')).toBeNull();
+  expect(location.pathname).toBe('/old');
+});
