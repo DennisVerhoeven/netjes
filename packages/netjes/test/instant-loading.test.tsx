@@ -484,3 +484,13 @@ it('keeps the provisional push when a guard refuses a two-entry traversal', asyn
   expect(screen.getByText('Done')).toBeTruthy();
   expect(push).toHaveBeenCalledOnce();
 });
+
+it('fetches a same-page history entry again during an uncovered account refresh', async () => {
+  const {router, changed} = await setup();
+  const previous = history.state;
+  await act(() => router.push('/old#details'));
+  act(() => { changed(); });
+  history.replaceState(previous, '', '/old');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state:previous})); });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

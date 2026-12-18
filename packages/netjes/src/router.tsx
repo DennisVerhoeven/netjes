@@ -1042,7 +1042,7 @@ class Navigator {
     const saved = this.scrollPositions.get(key);
     const scroll: ScrollIntent = saved ? { kind: 'restore', ...saved } : url.hash ? { kind: 'hash', hash: url.hash } : TOP;
     const cached = this.entries.get(key);
-    const known = cached && samePage(cached.url, url) ? cached : !this.coveredPageIsStale && samePage(url, this.current.url) ? this.current : null;
+    const known = cached && samePage(cached.url, url) ? cached : !this.currentIsStale && samePage(url, this.current.url) ? this.current : null;
     // A fragment the browser moved to itself keeps the page, and so its values, as a fragment link does; the entry
     // starts with none of its own. Back or Forward shows the values of the entry it went to.
     const values = fragment ? withCarried(this.values, readValues(event.state)) : readValues(event.state);
@@ -1862,9 +1862,14 @@ export function RouterProvider({
     [Shell, view, errorPage, loader, router, preview, instantLoading],
   );
 
+  // A failed recovery has no payload of its own. Only the loading component may still read the previous view.
+  const recoveryError: PagePayload | null = invalidated && navigation.state === 'idle' && navigation.error
+    ? { kind: 'page', page: null, route: null, segments: [], props: {}, shared: null, params: {}, status: 500,
+        url: url.pathname + url.search, version: payload.version, basePath: payload.basePath ?? '' }
+    : null;
   const content = !invalidated ? page
-    : navigation.state === 'idle' && navigation.error
-      ? <ErrorFallback error={new Error('Could not load the page')} errorPage={errorPage} loader={loader} payload={payload} />
+    : recoveryError
+      ? <ErrorFallback error={new Error('Could not load the page')} errorPage={errorPage} loader={loader} payload={recoveryError} />
       : <div data-netjes-loading="" aria-busy="true" tabIndex={-1}>
           <ErrorBoundary resetKey={preview} fallback={() => null}>{preview && <preview.Loading />}</ErrorBoundary>
         </div>;
@@ -1872,9 +1877,9 @@ export function RouterProvider({
   return (
     <RouterContext value={router}>
       <GuardsContext value={guards}>
-        <ViewContext value={viewValue}>
+        <ViewContext value={recoveryError ? { payload: recoveryError, url } : viewValue}>
           <NavigationContext value={navigation}>
-            <HistoryContext value={history}>{content}</HistoryContext>
+            <HistoryContext value={recoveryError ? { ...history, values: NO_VALUES } : history}>{content}</HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
             <RouteAnnouncer invalidated={invalidated} location={url.pathname + url.search} path={withoutBasePath(url.pathname, payload.basePath ?? '')} />

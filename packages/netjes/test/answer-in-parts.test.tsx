@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useLocale } from '../src/locale.ts';
 import { parseLayout } from '../src/payload.ts';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, usePagePayload, useParams, usePathname, type Router } from '../src/router.tsx';
+import { RouterProvider, useRouter, usePagePayload, useSharedProps, useParams, usePathname, type Router } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct') {
+async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account = false) {
   vi.useFakeTimers();
   history.replaceState(null, '', '/');
   let router!: Router;
@@ -22,23 +22,28 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct') {
     constructor() { notify = () => this.onmessage?.(new MessageEvent('message', {data:'cookies-changed'})); }
     close() {}
   });
+  function Account() {
+    const shared = useSharedProps() as {name:string} | null;
+    return <span>{shared?.name ?? 'anonymous'}</span>;
+  }
   const loader = createModuleLoader({
+    '/app/error.tsx': async () => ({default: () => <main>Error <Account/></main>}),
     '/app/fresh/page.tsx': async () => ({default: ({name}:{name:string}) => <p>{name}</p>}),
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
     '/app/new/sub/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <article>{children}</article>}),
     '/app/new/sub/loading.tsx': async () => ({default: () => <p>Inner waiting</p>}),
     '/app/new/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <section><input/>{children}</section>}),
-    '/app/new/loading.tsx': async () => ({default: () => <p>Waiting</p>}),
+    '/app/new/loading.tsx': async () => ({default: () => <><p>Waiting</p>{account && <Account/>}</>}),
     '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
   });
-  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{} };
+  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:account ? {name:"Alice"} : {}, params:{} };
   const page = {...initial,page:'app/new/page.tsx',url:'/new',route:'/new',segments:[{id:'app/new', layout:'app/new/layout.tsx',loading:'app/new/loading.tsx',props:{}}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})).mockResolvedValue(Response.json(page));
   vi.stubGlobal('fetch',fetcher);
   vi.spyOn(history,'go').mockImplementation(() => {});
-  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={account ? {page:'app/error.tsx',segments:[]} : null}/>);
   const state = history.state;
   const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
   if (mode === 'prefetch') {
@@ -254,4 +259,15 @@ it('shows the error page if reloading the covered page also fails', async () => 
 
 it.each([{locale: 42}, {mounts: {pkg:'//outside'}}])('rejects invalid layout context %j', fields => {
   expect(() => parseLayout({page:'app/page.tsx', params:{}, segments:[], version:'1', ...fields})).toThrow();
+});
+
+it('keeps shared props while loading but supplies no old identity to the recovery error page', async () => {
+  const {notify, fetcher} = await setup('direct', true);
+  let fail!: (value: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise(resolve => { fail = resolve; }))
+    .mockResolvedValueOnce(new Response('', {status:503}));
+  act(() => notify());
+  expect(screen.getByText('Alice')).toBeTruthy();
+  await act(async () => fail(new Response('', {status:503})));
+  expect(screen.getByRole('main').textContent).toBe('Error anonymous');
 });
