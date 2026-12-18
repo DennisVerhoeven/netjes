@@ -416,6 +416,45 @@ public class AnswerInPartsTests
     }
 
     [Fact]
+    public async Task DeferredLayoutAndDescendantsWaitForThePageRegistry()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/layout.tsx", "app/a/layout.tsx", "app/a/b/layout.tsx", "app/a/b/page.tsx"], map: a =>
+            {
+                a.MapLayoutLoader("/", () => Page.Props());
+                a.MapLayoutLoader("/a", () => Page.Props(new { Later = Page.Defer(Task.FromResult(17)) }));
+                a.MapLayoutLoader("/a/b", () => Page.Props());
+                a.MapPageLoader("/a/b", () => Page.Props()).AnswerInParts();
+            });
+        using var request = Request();
+        request.RequestUri = new Uri("/a/b", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!).ToArray();
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("layout", (string?)lines[0]["kind"]);
+        Assert.Single(lines[0]["segments"]!.AsArray());
+        Assert.Equal("page", (string?)lines[1]["kind"]);
+        Assert.Equal(3, lines[1]["segments"]!.AsArray().Count);
+        Assert.Equal(17, (int?)lines[2]["value"]);
+    }
+
+    [Fact]
+    public async Task WithoutALayoutLoaderTheResponseFeatureStaysInPlace()
+    {
+        await using var app = await TestApp.StartAsync(Files, configureApp: a => a.Use((http, next) =>
+        {
+            http.Items["response"] = http.Features.Get<IHttpResponseFeature>();
+            return next(http);
+        }), map: a => a.MapPageLoader("/", (HttpContext http) =>
+            Page.Props(new { Original = ReferenceEquals(http.Items["response"], http.Features.Get<IHttpResponseFeature>()) }))
+            .AnswerInParts());
+        using var response = await app.Client.SendAsync(Request(), Ct);
+        var page = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct));
+        Assert.True((bool?)page!["props"]!["original"]);
+    }
+
+    [Fact]
     public async Task WithoutALayoutLoaderThePageCanStillWriteHeaders()
     {
         await using var app = await TestApp.StartAsync(Files, map: a =>
