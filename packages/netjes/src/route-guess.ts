@@ -1,7 +1,7 @@
 import type { PagePayload, Params, SegmentRef } from './payload.ts';
 import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, routedFiles, segmentsFor } from './segments.ts';
 
-type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts'>> & {
+type Context = Partial<Pick<PagePayload, 'basePath' | 'mounts'>> & {
   appDir?: string;
   localeParameter?: string;
   /** Accepted language prefixes when the first (default) language can omit its prefix. */
@@ -46,22 +46,30 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
       cache.set(files, index);
     }
     const { routes, mounts } = index.compiled;
-    const prefix = path[0];
     const language = `[${context.localeParameter ?? 'lang'}]`;
-    const locales = context.unprefixedLocales;
-    const unprefixed = locales?.length && !locales.some(locale => locale.toLowerCase() === prefix?.toLowerCase());
-    if (!locales && prefix && (prefix === context.locale || Object.hasOwn(context.localeAlternates ?? {}, prefix))
-        && !routes.some(route => route.parts[0] === language)) path.shift();
-    let winner;
-    for (const route of routes) {
-      if (winner && winner.rank !== route.rank) break;
-      const parts = unprefixed && route.parts[0] === language ? route.parts.slice(1) : route.parts;
-      const last = parts.at(-1);
-      const min = parts.length - (last?.startsWith('[[...') ? 1 : 0);
-      if (path.length < min || (path.length > parts.length && !last?.includes('[...'))) continue;
-      if (!parts.every((part,i) => part.startsWith('[') || part.toLowerCase() === path[i]?.toLowerCase())) continue;
-      if (winner) return;
-      winner = parts === route.parts ? route : { ...route, parts };
+    const unprefixed = context.unprefixedLocales && !context.unprefixedLocales.some(l => l.toLowerCase() === path[0]?.toLowerCase());
+    // The winner of routing, null when two routes tie.
+    const match = () => {
+      let winner;
+      for (const route of routes) {
+        if (winner && winner.rank !== route.rank) break;
+        const { parts } = route;
+        const last = parts.at(-1);
+        const min = parts.length - (last?.startsWith('[[...') ? 1 : 0);
+        if (path.length < min || (path.length > parts.length && !last?.includes('[...'))) continue;
+        if (!parts.every((part,i) => part.startsWith('[') || part.toLowerCase() === path[i]?.toLowerCase())) continue;
+        if (winner) return null;
+        winner = route;
+      }
+      return winner;
+    };
+    let winner = match();
+    if (winner === null) return;
+    // As the server does: an address that no page outside the language folder owns is asked again with the default language in front.
+    if (unprefixed && (!winner || winner.parts[0] === language)) {
+      path.unshift(context.unprefixedLocales![0]!);
+      winner = match();
+      if (winner?.parts[0] !== language) return;
     }
     if (!winner || !mounts.length) return winner;
     const params: Params = {};

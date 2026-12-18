@@ -18,7 +18,6 @@ for (const line of readFileSync(0,'utf8').trim().split('\n')) {
     deepStrictEqual([result.page,result.segments.map(s=>s.id)], [page,ids], label);
   }
 }
-// 192 localized shapes with 5 sources and 11 targets, 48 others with 3 and 6, at two base paths.
-strictEqual(checked, 2 * (192 * 5 * 11 + 48 * 3 * 6));
+strictEqual(checked, Number(process.argv[2]));
 console.log({checked,missed:missed.length});
 if (missed.length) throw Error(missed[0]);

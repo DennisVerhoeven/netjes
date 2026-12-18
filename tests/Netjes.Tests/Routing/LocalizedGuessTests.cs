@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Netjes.Routing;
 using Netjes.Tests.Endpoints;
 
 namespace Netjes.Tests.Routing;
@@ -89,7 +92,7 @@ public class LocalizedGuessTests
                     mountFolders = document["mountFolders"], localeParameter = document["localeParameter"],
                     unprefixedLocales = document["unprefixedLocales"] });
             }
-            void AssertSamePrefixes(System.Text.Json.Nodes.JsonNode? value)
+            void AssertSamePrefixes(JsonNode? value)
             {
                 if (prefixed) Assert.Null(value);
                 else Assert.Equal(["en", "nl"], value!.Deserialize<string[]>()!);
@@ -108,9 +111,94 @@ public class LocalizedGuessTests
             }));
         }
 
+        // 192 localized shapes with 5 sources and 11 targets, 48 others with 3 and 6, at two base paths.
+        await CompareAsync(rows, 2 * (192 * 5 * 11 + 48 * 3 * 6));
+    }
+
+    /// <summary>
+    /// Page folders nobody would pick by hand: literal language folders beside their siblings, catch-alls beside and below
+    /// the language folder. The seed is the app's number, so a failure is the same app every time.
+    /// </summary>
+    [Fact]
+    public async Task BrowserMatchesTheServerInGeneratedApps()
+    {
+        string[] first = ["[lang]", "[lang]", "[lang]", "[lang]", "en", "nl", "(a)", "(a)", "store", "guide", "[slug]", "[...rest]", "[[...rest]]"];
+        string[] deeper = ["store", "store", "guide", "guide", "en", "nl", "(b)", "[id]", "[...rest]", "[[...rest]]"];
+        string[] words = ["en", "nl", "EN", "store", "guide", "x"];
+        var rows = new ConcurrentBag<string>();
+        var compared = 0;
+        await Parallel.ForAsync(0, 120, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = TestContext.Current.CancellationToken }, async (seed, _) =>
+        {
+            var random = new Random(seed);
+            var files = new SortedSet<string>(StringComparer.Ordinal);
+            for (var pages = random.Next(2, 7); pages > 0; pages--)
+            {
+                var folders = new List<string>();
+                for (var depth = random.Next(0, 4); depth > 0 && !(folders.Count > 0 && folders[^1].Contains("...")); depth--)
+                {
+                    var choices = folders is [] or ["(a)"] ? first : deeper;
+                    var folder = choices[random.Next(choices.Length)];
+                    if (!folders.Contains(folder) || folder[0] is not ('[' or '(')) folders.Add(folder);
+                }
+                files.Add(string.Join('/', ["app", .. folders, "page.tsx"]));
+                for (var i = 0; i <= folders.Count; i++)
+                {
+                    var folder = string.Join('/', ["app", .. folders.Take(i)]);
+                    if (random.Next(10) < 4) files.Add(folder + "/layout.tsx");
+                    if (random.Next(10) < 3) files.Add(folder + "/loading.tsx");
+                }
+            }
+            var prefixed = random.Next(2) == 0;
+            TestApp app;
+            try
+            {
+                app = await TestApp.StartAsync(files,
+                    services: s => s.AddNetjesLocalization(o =>
+                    {
+                        o.SupportedCultures = ["en", "nl"];
+                        o.PrefixDefaultLocale = prefixed;
+                    }),
+                    configureApp: a => a.UseNetjesLocalization());
+            }
+            catch (RouteConflictException)
+            {
+                return; // Two of the generated pages have one URL: such an app does not start.
+            }
+            await using var started = app;
+
+            var targets = new List<object>();
+            JsonNode? source = null;
+            foreach (var url in words.SelectMany(a => words.Select(b => $"/{a}/{b}")).Concat(words.Select(a => "/" + a)).Append("/")
+                .Concat(Enumerable.Range(0, 12).Select(_ => "/" + string.Join('/', random.GetItems(words, 3)))).Distinct())
+            {
+                using var response = await app.GetDataAsync(url);
+                if (!response.IsSuccessStatusCode) continue;
+                var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+                if (data["page"] is null) continue; // A redirect to the address without the default language.
+                targets.Add(new { url, page = (string?)data["page"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
+                if (source is not null) continue;
+                using var document = await app.GetDocumentAsync(url);
+                source = app.Renderer.LastPayload;
+            }
+            if (source is null) return;
+            Interlocked.Add(ref compared, targets.Count);
+            rows.Add(JsonSerializer.Serialize(new
+            {
+                shape = new { seed, prefixed, files }, files, targets,
+                contexts = new[] { new { basePath = "", locale = source["locale"], localeAlternates = source["localeAlternates"],
+                    unprefixedLocales = source["document"]!["unprefixedLocales"] } }
+            }));
+        });
+
+        Assert.True(compared > 2000, $"only {compared} addresses to compare");
+        await CompareAsync(rows.OrderBy(r => r.Length), compared);
+    }
+
+    private static async Task CompareAsync(IEnumerable<string> rows, int expected)
+    {
         using var check = Process.Start(new ProcessStartInfo("node")
         {
-            ArgumentList = { "--experimental-strip-types", Path.Combine(SegmentFixtureTests.RepoRoot(), "packages", "netjes", "test", "fixtures", "segments", "check-guesses.mjs") },
+            ArgumentList = { "--experimental-strip-types", Path.Combine(SegmentFixtureTests.RepoRoot(), "packages", "netjes", "test", "fixtures", "segments", "check-guesses.mjs"), $"{expected}" },
             RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false
         })!;
         var errors = check.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);

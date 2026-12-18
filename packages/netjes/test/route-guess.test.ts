@@ -19,10 +19,20 @@ it('declines ambiguous routes, slots, interceptions, missing mounts and other ap
   expect(guessSegments(new URL('https://outside.test/x'), ['app/x/page.tsx'], {})).toBeUndefined();
 });
 
-it('matches a default locale without a prefix and an alternate under a base path', () => {
-  const files = ['app/x/page.tsx'];
-  for (const path of ['/site/x','/site/nl/x'])
-    expect(guessSegments(new URL(path, location.href), files, {basePath:'/site',locale:'en',localeAlternates:{en:'/x',nl:'/nl/x'}})?.page).toBe(files[0]);
+it('never takes a language out of an address, as the server does not', () => {
+  const files = ['app/en/layout.tsx', 'app/en/store/page.tsx', 'app/store/page.tsx'];
+  const page = (path: string) => guessSegments(new URL(path, location.href), files, {basePath:'/site'})?.page;
+  expect(page('/site/en/store')).toBe('app/en/store/page.tsx');
+  expect(page('/site/store')).toBe('app/store/page.tsx');
+  expect(page('/site/nl/store')).toBeUndefined();
+});
+
+it('asks for a page at the address itself before the one below the default language', () => {
+  const files = ['app/[[...rest]]/page.tsx', 'app/[lang]/store/page.tsx', 'app/[lang]/items/[id]/[...more]/page.tsx'];
+  const page = (path: string) => guessSegments(new URL(path, location.href), files, {unprefixedLocales:['en','nl']})?.page;
+  expect(page('/store')).toBe(files[0]);
+  expect(page('/nl/store')).toBe(files[1]);
+  expect(page('/items/1/a')).toBe(files[0]);
 });
 
 for (const guess of guesses) it(`matches the endpoint for ${guess.url}`, () => {
@@ -56,7 +66,7 @@ it('declines package guesses from older documents without folder information', (
 
 it('keeps the group for a mounted page under a base path and an unprefixed default locale', () => {
   const files = ['app/[lang]/(site)/layout.tsx','pkg/app/page.tsx','pkg/app/@side/page.tsx','pkg/app/@side/(.)photo/page.tsx'];
-  const context = {unprefixedLocales:['en','nl'],basePath:'/base',locale:'en',mounts:{pkg:'/help'},mountFolders:{pkg:'[lang]/(site)/help'}};
+  const context = {unprefixedLocales:['en','nl'],basePath:'/base',mounts:{pkg:'/help'},mountFolders:{pkg:'[lang]/(site)/help'}};
   const url = new URL('/base/help',location.href);
   expect(guessSegments(url,files,context)?.segments[0]?.id).toBe('app/[lang]/(site)');
   expect(guessSegments(new URL('/base/help/photo',location.href),files,context)).toBeUndefined();
@@ -72,7 +82,7 @@ it('resolves a new tenant even when the previous page had no mount URL', () => {
 
 it('switches from a prefixed locale to the default inside a group', () => {
   const files = ['app/(site)/[lang]/layout.tsx','pkg/app/page.tsx'];
-  const context = {unprefixedLocales:['en','nl'],locale:'nl',localeAlternates:{nl:'/nl/about',en:'/about'},mounts:{pkg:'/nl/help'},mountFolders:{pkg:'(site)/[lang]/help'}};
+  const context = {unprefixedLocales:['en','nl'],mounts:{pkg:'/nl/help'},mountFolders:{pkg:'(site)/[lang]/help'}};
   const guess = guessSegments(new URL('/help',location.href), files, context);
   expect(guess?.segments[0]?.id).toBe('app/(site)/[lang]');
   expect(guess?.mounts).toEqual({pkg:'/help'});
@@ -81,7 +91,7 @@ it('switches from a prefixed locale to the default inside a group', () => {
 it.each([true,false])('matches an unprefixed page with a competing localized root: %s', root => {
   const files = ['app/[culture]/(world)/layout.tsx','app/[culture]/(world)/store/page.tsx',
     ...(root ? ['app/[culture]/page.tsx','app/[culture]/loading.tsx'] : [])];
-  const context = {localeParameter:'culture',unprefixedLocales:['en','nl'],locale:'en'};
+  const context = {localeParameter:'culture',unprefixedLocales:['en','nl']};
   expect(guessSegments(new URL('/store',location.href), files, context)?.page).toBe(files[1]);
   expect(guessSegments(new URL('/NL/store',location.href), files, context)?.page).toBe(files[1]);
 });
