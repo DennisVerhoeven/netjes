@@ -218,7 +218,7 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
     [`/${folder}/[id]/loading.tsx`]: async () => ({default: () => <p>Waiting</p>}),
     [`/${folder}/[id]/layout.tsx`]: async () => ({default: Layout}),
   });
-  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:locale.slice(1),mounts:prefix ? {pkg:prefix} : {},url:base + locale + '/',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
+  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:locale.slice(1),...prefix ? {mounts:{pkg:prefix}} : {},url:base + locale + '/',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
   const page = {...initial,page:folder + '/[id]/page.tsx',url:base + path,params:{id:'7'},segments:[{id:'app' + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
