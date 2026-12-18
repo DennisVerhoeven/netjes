@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { serverAction } from '../src/actions.tsx';
 import { useLocale, useAlternateLocales } from '../src/locale.ts';
 import { parseLayout } from '../src/payload.ts';
 import { createModuleLoader } from '../src/modules.ts';
@@ -12,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account = false) {
+async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' = 'direct', account = false) {
   vi.useFakeTimers();
   history.replaceState(null, '', '/');
   let router!: Router;
@@ -29,7 +30,13 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account =
   function Waiting() {
     const [active, setActive] = useState(false);
     useNavigationGuard({when:active, onAttempt:attempt => attempt.stay()});
-    return <><p>Waiting</p>{account && <Account/>}<button onClick={() => setActive(true)}>Protect</button></>;
+    return <><p>Waiting</p><input type="search" aria-label="filter"/>{account && <Account/>}<button onClick={() => setActive(true)}>Protect</button></>;
+  }
+  function Layout({children}: {children:ReactNode}) {
+    useEffect(() => {
+      if (mode === 'replace') void serverAction('layout.open')(new FormData());
+    }, []);
+    return <section><input/>{children}</section>;
   }
   const loader = createModuleLoader({
     '/app/error.tsx': async () => ({default: () => <main>Error <Account/></main>}),
@@ -37,7 +44,7 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account =
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
     '/app/new/sub/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <article>{children}</article>}),
     '/app/new/sub/loading.tsx': async () => ({default: () => <p>Inner waiting</p>}),
-    '/app/new/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <section><input/>{children}</section>}),
+    '/app/new/layout.tsx': async () => ({default: Layout}),
     '/app/new/loading.tsx': async () => ({default: Waiting}),
     '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
   });
@@ -51,10 +58,16 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account =
   render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={account ? {page:'app/error.tsx',segments:[]} : null}/>);
   const state = history.state;
   const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
-  if (mode === 'prefetch') {
+  if (mode === 'prefetch' || mode === 'replace') {
     router.prefetch('/new');
     await send({...page,kind:'layout'});
     expect(screen.queryByRole('textbox')).toBeNull();
+  }
+  if (mode === 'replace') {
+    fetcher.mockImplementation(() => new Promise<Response>(() => {}));
+    act(() => { void router.replace('/new'); });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    return {page,send,stream,fetcher,state,notify,router};
   }
   act(() => { void router.push('/new'); });
   await act(() => vi.advanceTimersByTimeAsync(100));
@@ -335,4 +348,21 @@ it('commits an early layout in the same turn as its protection check', async () 
   });
   expect(screen.getByRole('textbox')).toBeTruthy();
   expect(protect.isConnected).toBe(false);
+});
+
+it('keeps an editor in the loading state visible when an early layout arrives', async () => {
+  const {send,page} = await setup('whole');
+  const field = screen.getByLabelText('filter');
+  field.focus();
+  await send({...page,kind:'layout'});
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('does not mount a prefetched layout or fetch a token for its action during a code replacement', async () => {
+  const {fetcher} = await setup('replace');
+  expect(fetcher.mock.calls.map(([url]) => new URL(url, location.href).pathname)).toEqual(['/new']);
+  expect(screen.getByText('Home')).toBeTruthy();
+  expect(screen.queryByText('Waiting')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });

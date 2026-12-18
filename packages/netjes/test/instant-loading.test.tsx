@@ -1,3 +1,5 @@
+import { Form } from '../src/form.tsx';
+import { Link } from '../src/link.tsx';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Script } from '../src/script.tsx';
 import { serverAction, useAction } from '../src/actions.tsx';
@@ -257,7 +259,7 @@ it('a slow replacement restores the previous address and entry on failure', asyn
   const {router,response} = await setup();
   const state = history.state;
   const push = vi.spyOn(history,'pushState');
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   await tick(100);
   expect(screen.getByText('Loading')).toBeTruthy();
   await act(async () => response.resolve(new Response('',{status:503})));
@@ -290,19 +292,24 @@ it('leaves a visible shared editable field focused during and after a preview', 
   expect(document.activeElement).toBe(field);
 });
 
+function DraftWithButton() {
+  return <><input aria-label="draft"/><button>Continue</button></>;
+}
+
 for (const first of ['push','replace'] as const) {
   it.each(['push','replace','hash','Back','handoff','guard'] as const)(first + ' preview followed by %s', async next => {
-    const {router,initial,response,hard,held} = await setup();
+    const {router,initial,response,hard,held} = await setup(true, false, DraftWithButton);
     const draft = screen.getByLabelText('draft');
     const layout = screen.getByLabelText('layout');
     fireEvent.change(draft,{target:{value:'draft'}});
     fireEvent.change(layout,{target:{value:'layout'}});
-    draft.focus();
+    const button = screen.getByText('Continue');
+    button.focus();
     vi.stubGlobal("scrollY", 310);
     const before = history.state;
     const push = vi.spyOn(history,'pushState');
     const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
-    act(() => { void router[first]('/new'); });
+    act(() => { void router[first]('/new', {source:'link'}); });
     await tick(100);
     expect(screen.getByText('Loading')).toBeTruthy();
     expect(screen.getByLabelText('layout')).toBe(layout);
@@ -332,7 +339,7 @@ for (const first of ['push','replace'] as const) {
     } else {
       let release!: (response:Response) => void;
       vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-      act(() => { void router[next]('/other'); });
+      act(() => { void router[next]('/other', {source:'link'}); });
       await tick(100);
       expect(screen.getByText('Shared fallback')).toBeTruthy();
       expect(location.pathname).toBe('/other');
@@ -344,7 +351,7 @@ for (const first of ['push','replace'] as const) {
     expect(screen.queryByText('Loading')).toBeNull();
     expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe('layout');
     const arrived = next === 'push' || next === 'replace';
-    expect(document.activeElement).toBe(arrived ? document.body : draft);
+    expect(document.activeElement).toBe(arrived ? document.body : button);
     expect(document.querySelector('[data-netjes-route-announcer]')?.textContent).toBe(arrived ? '/other' : '');
     expect(scroll).toHaveBeenLastCalledWith(0, arrived || next === 'hash' ? 0 : 310);
     if (arrived) expect(screen.queryByLabelText('draft')).toBeNull();
@@ -386,12 +393,13 @@ it('keeps the visible page and its draft through a cookie change without a previ
 
 it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure', 'Forward after Back'])(
   'settles draft, layout, focus, scroll and announcement on %s', async ending => {
-    const {initial, router, response, changed} = await setup();
+    const {initial, router, response, changed} = await setup(true, false, DraftWithButton);
     const draft = screen.getByLabelText('draft');
     const layout = screen.getByLabelText('layout');
     fireEvent.change(draft, {target: {value: 'draft'}});
     fireEvent.change(layout, {target: {value: 'layout'}});
-    draft.focus();
+    const button = screen.getByText('Continue');
+    button.focus();
     const previous = history.state;
     const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     vi.stubGlobal('scrollY', 310);
@@ -409,7 +417,7 @@ it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure',
         act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state})); });
       };
       traverse(previous, '/old');
-      expect(document.activeElement).toBe(draft);
+      expect(document.activeElement).toBe(button);
       expect(scroll).toHaveBeenLastCalledWith(0, 310);
       expect(announcement()).toBe('');
       expect((draft as HTMLInputElement).value).toBe('draft');
@@ -431,7 +439,7 @@ it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure',
     expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe(ending === 'cookie change' ? '' : 'layout');
     expect(screen.queryByLabelText('draft')).toBe(failed ? draft : null);
     if (failed) expect((draft as HTMLInputElement).value).toBe('draft');
-    expect(document.activeElement).toBe(failed ? draft : document.body);
+    expect(document.activeElement).toBe(failed ? button : document.body);
     expect(scroll).toHaveBeenLastCalledWith(0, failed ? 310 : 0);
     expect(announcement()).toBe(failed ? '' : target);
   },
@@ -441,7 +449,7 @@ it.each(['push', 'replace'] as const)('settles a %s preview before displaying a 
   const {router, showDocument} = await setup();
   const go = vi.spyOn(history, 'go').mockImplementation(() => {});
   const push = vi.spyOn(history, 'pushState');
-  act(() => { void router[first]('/new'); });
+  act(() => { void router[first]('/new', {source:'link'}); });
   await tick(100);
   expect(screen.getByText('Loading')).toBeTruthy();
   vi.mocked(fetch).mockResolvedValueOnce(new Response('<p>Sent</p>', {headers: {'Content-Type': 'text/html'}}));
@@ -570,18 +578,18 @@ it('disconnects effects but retains selection and local scroll while the editor 
   function Editor() {
     useEffect(() => { events.push('subscribe'); return () => { events.push('save'); }; }, []);
     useLayoutEffect(() => { events.push('measure'); return () => { events.push('disconnect'); }; }, []);
-    return <textarea aria-label="edit" defaultValue="abcdef"/>;
+    return <Form action="/new"><textarea aria-label="edit" defaultValue="abcdef"/></Form>;
   }
-  const {router, response} = await setup(true, false, Editor);
+  const {response} = await setup(true, false, Editor);
   const input = screen.getByLabelText('edit') as HTMLTextAreaElement;
   input.focus();
   input.setSelectionRange(1,4);
   input.scrollTop = 42;
   vi.spyOn(history,'go').mockImplementation(() => {});
-  act(() => { void router.push('/new'); });
+  fireEvent.submit(input.form!);
   await tick(100);
   expect(events).toEqual(['measure','subscribe','disconnect','save']);
-  expect(input.style.display).toBe('none');
+  expect(input.form!.style.display).toBe('none');
   expect(screen.queryByRole('textbox',{name:'edit'})).toBeNull();
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(events).toEqual(['measure','subscribe','disconnect','save','measure','subscribe']);
@@ -600,9 +608,9 @@ it('leaves an open dialog on screen until the destination commits', async () => 
 });
 
 it('undoes a provisional push before refreshing the original entry', async () => {
-  const {router, initial} = await setup();
-  const draft = screen.getByLabelText('draft');
-  draft.focus();
+  const {router, initial} = await setup(true, false, DraftWithButton);
+  const button = screen.getByText('Continue');
+  button.focus();
   vi.stubGlobal('scrollY', 345);
   const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   const original = history.state;
@@ -618,7 +626,7 @@ it('undoes a provisional push before refreshing the original entry', async () =>
   expect(history.state.__netjesIndex).toBe(original.__netjesIndex);
   expect(go).toHaveBeenCalledWith(-1);
   expect(location.pathname).toBe('/old');
-  expect.soft(document.activeElement).toBe(draft);
+  expect.soft(document.activeElement).toBe(button);
   expect(scroll).toHaveBeenLastCalledWith(0,345);
   expect(screen.queryByText('Loading')).toBeNull();
 });
@@ -705,7 +713,7 @@ it('retains a single unload listener while a guarded navigation fails', async ()
   }
   const {router, response, initial} = await setup(true, false, Editor);
   const input = screen.getByLabelText('edit');
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   fireEvent.change(input, {target:{value:'first'}});
   await tick(100);
   await act(async () => response.resolve(new Response('',{status:503})));
@@ -732,7 +740,7 @@ it('delivers only unseen web vitals when the covered reporter reconnects', async
   }
   const {router, response} = await setup(true, false, Reporter);
   vitals.report({name:'LCP'});
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   await tick(100);
   vitals.report({name:'CLS'});
   await act(async () => response.resolve(new Response('', {status:503})));
@@ -743,7 +751,7 @@ it('does not repeat a script load callback when the covered page reconnects', as
   const loaded = vi.fn();
   const {router, response} = await setup(true, false, () => <Script id="covered-script" onLoad={loaded}>{''}</Script>);
   expect(loaded).toHaveBeenCalledOnce();
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   await tick(100);
   await act(async () => response.resolve(new Response('', {status:503})));
   expect(loaded).toHaveBeenCalledOnce();
@@ -767,7 +775,7 @@ it('keeps action and history state and reuses a fresh query after revealing the 
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({kind:'action',ok:true,status:200,result:'saved',revalidate:false}));
   await act(async () => { fireEvent.submit(screen.getByRole('form')); });
   expect(screen.getByText('saved remembered')).toBeTruthy();
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   await tick(100);
   await act(async () => response.resolve(new Response('', {status:503})));
   expect(screen.getByText('saved remembered')).toBeTruthy();
@@ -922,7 +930,7 @@ it('does not carry a pending form or its redirect into a later visit to the same
   history.replaceState(original,'','/old');
   act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:original})); });
   expect(screen.getByLabelText('draft')).toBeTruthy();
-  act(() => { void router.replace('/new'); });
+  act(() => { void router.replace('/new', {source:'link'}); });
   await tick(100);
   expect(screen.getByText('Loading')).toBeTruthy();
   await act(async () => response.resolve(new Response('',{status:503})));
@@ -933,4 +941,80 @@ it('does not carry a pending form or its redirect into a later visit to the same
   });
   expect(fetch).toHaveBeenCalledTimes(3);
   expect(location.pathname).toBe('/old');
+});
+
+it.each(['field', 'button'])('keeps the shared editor live during a save replacement with focus on a %s', async focus => {
+  vi.useFakeTimers();
+  history.replaceState(null, '', '/posts/new');
+  const save = serverAction<FormData, string>('posts.save');
+  function Editor({ children }: { children: ReactNode }) {
+    const router = useInternalRouter();
+    const [state, submit] = useAction(save);
+    useEffect(() => {
+      if (state?.ok) void router.replace('/posts/' + state.result, { scroll: false });
+    }, [state, router]);
+    return <><Form action={submit}><input aria-label="title"/><textarea aria-label="body"/><button>Save</button></Form>{children}</>;
+  }
+  const loader = createModuleLoader({
+    '/app/posts/layout.tsx': async () => ({default: Editor}),
+    '/app/posts/new/page.tsx': async () => ({default: () => <p>New</p>}),
+    '/app/posts/[id]/page.tsx': async () => ({default: () => <p>Saved</p>}),
+    '/app/posts/[id]/loading.tsx': async () => ({default: () => <p>Saving</p>}),
+  });
+  const initial = { kind:'page' as const, page:'app/posts/new/page.tsx', url:'/posts/new', route:'/posts/new',
+    segments:[{id:'app/posts',layout:'app/posts/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{},
+    antiforgery:{formFieldName:'test',headerName:'X-Test',requestToken:'test'} };
+  let release!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { release = resolve; });
+  const requests = vi.fn().mockResolvedValueOnce(Response.json({kind:'action',ok:true,status:200,result:'1',revalidate:false})).mockReturnValue(held);
+  vi.stubGlobal('fetch', requests);
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  const body = screen.getByLabelText('body') as HTMLTextAreaElement;
+  const button = screen.getByText('Save');
+  fireEvent.change(screen.getByLabelText('title'), {target:{value:'Post'}});
+  await act(async () => { fireEvent.click(button); });
+  fireEvent.change(body, {target:{value:'Text before '}});
+  const active = focus === 'field' ? body : button;
+  active.focus();
+  await tick(100);
+  expect(screen.queryByText('Saving')).toBeNull();
+  expect(requests.mock.calls[1]?.[1].headers['X-Netjes-Parts']).toBeUndefined();
+  expect(document.activeElement).toBe(active);
+  fireEvent.change(body, {target:{value:body.value + 'and after'}});
+  await act(async () => release(Response.json({...initial, page:'app/posts/[id]/page.tsx', url:'/posts/1', route:'/posts/[id]', params:{id:'1'},
+    segments:[...initial.segments, {id:'app/posts/[id]', loading:'app/posts/[id]/loading.tsx'}]})));
+  expect(screen.getByText('Saved')).toBeTruthy();
+  expect(screen.getByLabelText('body')).toBe(body);
+  expect(body.value).toBe('Text before and after');
+  expect(document.activeElement).toBe(active);
+  expect(requests.mock.calls.map(([url, init]) => [init.method, new URL(url, location.href).pathname])).toEqual([
+    ['POST', '/_netjes/actions/posts.save'], ['GET', '/posts/1'],
+  ]);
+});
+
+it('previews a clicked replace link', async () => {
+  await setup(true, false, () => <Link replace href="/new">Next</Link>);
+  fireEvent.click(screen.getByText('Next'));
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+});
+
+it.each(['input','textarea','select','editable'])('keeps a focused %s visible during the delay', async kind => {
+  const {router} = await setup(true, false, () => kind === 'editable'
+    ? <div contentEditable tabIndex={0} aria-label="edit"/> : kind === 'select'
+    ? <select aria-label="edit"/> : kind === 'textarea' ? <textarea aria-label="edit"/> : <input aria-label="edit"/>);
+  act(() => { void router.push('/new'); });
+  const field = screen.getByLabelText('edit');
+  field.focus();
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(document.activeElement).toBe(field);
+});
+
+it.each([true,false])('previews only the focused field’s own submission (same form %s)', async same => {
+  await setup(true, false, () => <><Form action="/new" replace aria-label="search"><input aria-label="query"/></Form><input aria-label="other"/></>);
+  screen.getByLabelText(same ? 'query' : 'other').focus();
+  fireEvent.submit(screen.getByLabelText('search'));
+  await tick(100);
+  expect(!!screen.queryByText('Loading')).toBe(same);
 });

@@ -100,7 +100,8 @@ export function Form({ method = 'get', action, replace = false, reloadDocument =
     url.hash = '';
     // Built from the form's own action, which is not one of the app's typed routes.
     const href = url.href as Href;
-    void (replace ? router.replace(href, { focusedAtStart }) : router.push(href, { focusedAtStart }));
+    const options = { focusedAtStart, source: form };
+    void (replace ? router.replace(href, options) : router.push(href, options));
   }
 
   return (

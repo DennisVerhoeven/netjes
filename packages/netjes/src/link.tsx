@@ -124,7 +124,7 @@ export function Link({
           if (event.defaultPrevented || reloadDocument || !isPlainLeftClick(event)) return;
           if (new URL(href, window.location.href).origin !== window.location.origin) return;
           event.preventDefault();
-          const options = { scroll, focusedAtStart, ...(historyState ? { historyState } : {}) };
+          const options = { scroll, focusedAtStart, source: 'link' as const, ...(historyState ? { historyState } : {}) };
           const navigation = replace ? router.replace(href, options) : router.push(href, options);
           setPending(navigation);
           const finish = () => setPending(current => current === navigation ? null : current);

@@ -40,7 +40,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { PreviewBranches, type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -110,7 +110,8 @@ export type ActionListener = (response: ActionResponse) => void;
  * as the navigation starts, so where they move the focus, such as back to the button of a menu that closes, is where
  * the navigation put it.
  */
-type FocusAtStart = { focusedAtStart?: Element | null };
+type NavigationSource = { source?: 'link' | HTMLFormElement };
+type FocusAtStart = NavigationSource & { focusedAtStart?: Element | null };
 
 export type InternalRouter = Omit<Router, 'push' | 'replace'> & {
   push(href: Href, options?: NavigateOptions & FocusAtStart): Promise<void>;
@@ -505,6 +506,7 @@ async function* readLines(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 }
 
 type NavigatorDeps = {
+  branches: PreviewBranches;
   instantLoading: boolean;
   preview(value: Preview | null): void;
   discardLayouts(url?: URL, values?: HistoryValues): void;
@@ -538,7 +540,7 @@ type HistoryEntry = { lineage: number; values: HistoryValues };
 type CommittedEntry = HistoryEntry & { restored: boolean };
 
 /** How `Navigator.navigate` goes. */
-type NavigateCall = {
+type NavigateCall = NavigationSource & {
   /** Scroll to the top, or to the fragment's element. Default true. */
   scroll?: boolean | undefined;
   /** What had the focus as the navigation started: by default what has it as `navigate` is called. */
@@ -551,7 +553,7 @@ type NavigateCall = {
   redirected?: boolean | undefined;
 };
 
-type GoOptions = {
+type GoOptions = NavigationSource & {
   history: HistoryMode;
   scroll: ScrollIntent | 'auto';
   pending: 'loading' | 'submitting';
@@ -646,13 +648,21 @@ class Navigator {
     };
   }
 
-  private canPreview() {
+  private canPreview(depth: number, source: NavigationSource['source']) {
+    const field = document.activeElement;
+    if (field && (field.matches('textarea, select, input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=image])') ||
+        field.closest('[contenteditable]:not([contenteditable=false])'))) {
+      const submitting = source && source !== 'link' && ('form' in field ? field.form === source : source.contains(field));
+      if (!submitting && this.deps.branches.covers(depth, field)) return false;
+    }
     if (this.deps.guards.holding || document.querySelector('dialog[open], input[type="file"]:focus')) return false;
     if (globalThis.CSS?.supports?.('selector(:popover-open)') && document.querySelector(':popover-open')) return false;
     return this.visit.pendingForms === 0;
   }
 
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
+    // Code often replaces the address of an editor that must stay live throughout the request.
+    if (options.history === 'replace' && !options.source) return;
     const loading = this.fallback(url);
     if (!loading) return;
     const progress: Progress = { clear: () => { if (!signal.aborted) this.deps.discardLayouts(); } };
@@ -660,7 +670,7 @@ class Navigator {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
       // A reader may have edited the page while the request or the loading module was pending.
-      if (!this.canPreview()) return;
+      if (!this.canPreview(preview.depth, options.source)) return;
       if (options.history !== 'none') {
         if (this.provisional === 'replace' && options.history === 'push') this.undoPreview();
         if (!this.provisional) {
@@ -679,7 +689,7 @@ class Navigator {
         if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
         const segments = line.segments.slice(base.depth);
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
-          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line || !this.canPreview()) return;
+          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line || !this.canPreview(preview.depth, options.source)) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
           this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, page: line.page } });
         }, () => {});
@@ -849,6 +859,7 @@ class Navigator {
 
     await this.go(url, { method: 'GET' }, {
       history,
+      ...(options.source && { source: options.source }),
       scroll: !scroll ? NONE : url.hash ? { kind: 'hash', hash: url.hash } : TOP,
       pending: 'loading',
       usePrefetch: true,
@@ -1657,6 +1668,7 @@ export function RouterProvider({
   const covered = useRef(false);
   useLayoutEffect(() => { covered.current = preview !== null; }, [preview]);
   const [navigation, setNavigation] = useState<NavigationState>(IDLE);
+  const [branches] = useState(() => new PreviewBranches());
   const [guards] = useState(() => new NavigationGuards());
   const [navigator] = useState(() => {
     // Server actions called before the effect below registers this router wait for it (the server runs no effects).
@@ -1665,6 +1677,7 @@ export function RouterProvider({
       {
         loader,
         instantLoading,
+        branches,
         // Show the fallback and early layouts before another input can invalidate the protection check.
         preview: value => value ? flushSync(() => setPreview(value)) : setPreview(null),
         invalidateCoveredPage: () => {
@@ -1929,7 +1942,9 @@ export function RouterProvider({
       <GuardsContext value={guards}>
         <ViewContext value={recoveryError ? { payload: recoveryError, url: recoveryUrl } : viewValue}>
           <NavigationContext value={navigation}>
-            <HistoryContext value={recoveryError ? { ...history, values: NO_VALUES } : history}>{content}</HistoryContext>
+            <HistoryContext value={recoveryError ? { ...history, values: NO_VALUES } : history}>
+              <PreviewBranches.Context value={branches}>{content}</PreviewBranches.Context>
+            </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
             <RouteAnnouncer invalidated={invalidated} location={url.pathname + url.search} path={withoutBasePath(url.pathname, payload.basePath ?? '')} />
