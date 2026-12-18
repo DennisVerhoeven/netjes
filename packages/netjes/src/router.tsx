@@ -401,8 +401,6 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
         const item: unknown = JSON.parse(first.value);
         if (progress && item && typeof item === 'object' && 'kind' in item) {
           if (item.kind === 'whole') {
-            progress.clear?.();
-            delete progress.latest;
             await lines.return();
             return fetchPayload(url, request, signal, { ...options, progress: undefined });
           }
@@ -622,7 +620,7 @@ class Navigation {
   active: ActiveNavigation | null = null;
   private readonly deps: NavigatorDeps;
   saved: { view: View; focus: Element | null; x: number; y: number; top: boolean; title: string } | null = null;
-  private destination!: { url: URL; options: GoOptions; signal: AbortSignal; start: string };
+  private destination!: { url: URL; options: GoOptions; signal: AbortSignal; start: string; edits?: HistoryValues };
   private position!: Omit<NonNullable<Navigation['saved']>, 'view'>;
 
   begin(url: URL, options: GoOptions, signal: AbortSignal) {
@@ -633,8 +631,12 @@ class Navigation {
 
   incomingValues() {
     const { options } = this.destination;
-    return options.entryValues ?? options.historyState ?? NO_VALUES;
+    return this.destination.edits ?? options.entryValues ?? options.historyState ?? NO_VALUES;
   }
+
+  discardEdits() { this.pending.clear(); }
+
+  get title() { return this.saved?.title ?? this.position.title; }
 
   capture(view: View) {
     return this.saved = { view, ...this.position };
@@ -645,6 +647,8 @@ class Navigation {
     else window.history.forward();
   }
 
+  // History can replace only the browser's current entry. Flush edits to another entry on its next visit.
+  private readonly pending = new Map<string, HistoryValues>();
   private readonly scrollPositions = new Map<string, { x: number; y: number }>();
   currentKey = createKey();
   /** The `useHistoryState` values of the entry on screen, as its `history.state` holds them. */
@@ -709,16 +713,11 @@ class Navigation {
     }
   }
 
-  /**
-   * Sets a `useHistoryState` value of the entry on screen, computed from the entry's values, in its `history.state`,
-   * for a setter of the values' `lineage`. A setter of a page that has left (setting a value as it unmounts), or of the
-   * entry before Back or Forward, changes nothing, and so does any setter while the browser is on another entry.
-   */
   setValue(lineage: number, name: string, compute: (values: HistoryValues) => unknown) {
-    if (lineage !== this.lineage || this.betweenEntries) return;
+    if (lineage !== this.lineage) return;
     const values = { ...this.values, [name]: compute(this.values) };
-    // First, so a value the browser cannot keep throws before anything changed.
-    window.history.replaceState(entryState(this.currentKey, this.index, values, window.history.state), '');
+    if (this.betweenEntries) this.pending.set(this.currentKey, structuredClone(values));
+    else window.history.replaceState(entryState(this.currentKey, this.index, values, window.history.state), '');
     this.values = values;
     this.deps.setEntry({ lineage, values });
   }
@@ -757,6 +756,12 @@ class Navigation {
 
   traverse(event: PopStateEvent) {
     const index = readIndex(event.state);
+    const visited = readKey(event.state);
+    const pending = visited && this.pending.get(visited);
+    if (visited && pending) {
+      window.history.replaceState(entryState(visited, index, pending, event.state), '');
+      this.pending.delete(visited);
+    }
     const puttingBack = this.puttingBack;
     this.puttingBack = null;
     // The router's own step back, after a guard held Back or Forward or a page did not come: the browser shows the URL
@@ -790,7 +795,7 @@ class Navigation {
     const scroll: ScrollIntent = saved ? { kind: 'restore', ...saved } : url.hash ? { kind: 'hash', hash: url.hash } : TOP;
     // A fragment the browser moved to itself keeps the page, and so its values, as a fragment link does; the entry
     // starts with none of its own. Back or Forward shows the values of the entry it went to.
-    const values = fragment ? withCarried(this.values, readValues(event.state)) : readValues(event.state);
+    const values = fragment ? withCarried(this.values, readValues(event.state)) : pending || readValues(event.state);
     if (fragment) window.history.replaceState(entryState(key, this.index, values, event.state), '');
     return { key, url, scroll, values, fragment, letThrough };
   }
@@ -809,16 +814,16 @@ class Navigation {
       } else window.history.replaceState(window.history.state, '', url.href);
     }
     const focus = document.activeElement === document.body ? options.focusedAtStart ?? document.body : document.activeElement;
-    const values = () => options.entryValues ?? options.historyState ?? NO_VALUES;
+
     const write: Preview['write'] = (name, compute) => {
-      if (signal.aborted || this.destination.signal !== signal) return;
-      const next = { ...values(), [name]: structuredClone(compute(values())) };
-      if (options.history === 'none') options.entryValues = next;
-      else options.historyState = next;
+      if (signal.aborted || this.active?.controller.signal !== signal) return;
+      const values = this.incomingValues();
+      const next = { ...values, [name]: structuredClone(compute(values)) };
+      this.destination.edits = next;
       this.deps.updatePreviewValues(next);
     };
     this.position = { focus, x: window.scrollX, y: window.scrollY, top: options.scroll !== NONE, title: document.title };
-    return { url, values: values(), write };
+    return { url, values: this.incomingValues(), write };
   }
 
   show(key: string, loaded: Loaded, values: HistoryValues, carries: boolean) {
@@ -837,7 +842,7 @@ class Navigation {
     switch (end.kind) {
       case 'cancel': return this.undoPreview();
       case 'traversed': return this.undoPreview(true);
-      case 'return': return this.stepBack();
+      case 'return': return this.provisional ? this.undoPreview() : this.stepBack();
       case 'entry': return this.commitEntry(end.url, end.mode, end.key ?? createKey(), end.values ?? NO_VALUES);
     }
     const { shown } = end;
@@ -847,10 +852,13 @@ class Navigation {
     // Back or Forward: the entry's own values. Else the page's values go with it while it stays on screen (a refresh,
     // another query or fragment), as its React state does; another page starts over. The values carried go on top.
     const carries = !end.stale && history !== 'none' && pageKeyOf(shown) === pageKeyOf(this.current);
-    const values = history === 'none' ? (options.entryValues ?? NO_VALUES) : withCarried(carries ? this.values : NO_VALUES, options.historyState);
+    const edits = samePage(shown.url, this.destination.url) ? this.destination.edits : undefined;
+    const values = history === 'none' ? (edits ?? options.entryValues ?? NO_VALUES) : withCarried(carries ? this.values : NO_VALUES, edits ?? options.historyState);
     let key = options.key ?? createKey();
     if (history === 'none') {
-      if (!options.key || values !== readValues(window.history.state)) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
+      if (!options.key || edits || shown.url.href !== this.destination.url.href) {
+        window.history.replaceState(entryState(key, this.index, values, window.history.state), '', shown.url.href);
+      }
     } else {
       key = createKey();
       if (options.refresh && this.puttingBack?.rollback && this.index === this.shownIndex) {
@@ -871,6 +879,7 @@ class Navigation {
     if (!mode || traversed) return;
     if (mode === 'replace') {
       window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
+      this.pending.delete(this.currentKey);
       this.betweenEntries = false;
     } else {
       this.stepBack();
@@ -1205,6 +1214,7 @@ class Navigator {
       this.visit = { pendingForms: 0 };
     }
     this.entries.clear();
+    this.navigation.discardEdits();
     const loading = [...this.prefetched].filter(([, prefetch]) => prefetch.loading);
     this.prefetched.clear();
     for (const [href, prefetch] of loading) {
@@ -1350,7 +1360,7 @@ class Navigator {
       if (request.method === 'POST' && !navigation.changedCookies) this.prefetched.clear();
       if ('hard' in result) {
         // A download can leave this document in place without firing any further event.
-        if (result.documentMayStay) this.navigation.finish({ kind: 'cancel' });
+        if (result.documentMayStay) this.navigation.finish({ kind: 'return' });
         this.hard(result.hard, options.letThrough);
         return;
       }
@@ -1916,6 +1926,14 @@ export function RouterProvider({
   // sets, the one Back restores included.
   const entries = navigator.navigation;
   useLayoutEffect(() => {
+    if (!preview || invalidated || document.title) return;
+    // Activity removes a title rendered by the page itself. Keep it until React restores or replaces the page.
+    const title = document.createElement('title');
+    title.textContent = entries.title;
+    document.head.prepend(title);
+    return () => title.remove();
+  }, [!!preview, invalidated, entries]);
+  useLayoutEffect(() => {
     if (!preview) return;
     if (entries.saved) {
       const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
@@ -1943,7 +1961,7 @@ export function RouterProvider({
     const saved = entries.saved;
     entries.saved = null;
     const refreshed = view.scroll.kind === 'none' && samePage(saved.view.loaded.url, view.loaded.url);
-    if (refreshed || saved.view === view || saved.view.loaded.payload === view.loaded.payload) {
+    if (samePage(saved.view.loaded.url, view.loaded.url) || saved.view.loaded.payload === view.loaded.payload) {
       if (document.activeElement === document.body && saved.focus instanceof HTMLElement && saved.focus.isConnected) {
         focusElement(saved.focus);
       }

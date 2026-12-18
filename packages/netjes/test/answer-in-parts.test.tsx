@@ -231,11 +231,12 @@ it('rejects a regular terminal page from another branch', async () => {
   expect(history.go).toHaveBeenCalledWith(-1);
 });
 
-it.each(['redirect','whole'])('removes early data before waiting for a %s', async kind => {
+it.each(['redirect','whole'])('keeps early data only for a compatible retry while waiting for a %s', async kind => {
   const {fetcher,send} = await setup();
   fetcher.mockReturnValue(new Promise<Response>(() => {}));
+  const field = screen.getByRole('textbox');
   await send({kind,location:'/other',version:'1'});
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBe(kind === 'whole' ? field : null);
 });
 
 it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination context during a preview with %s', async mode => {
