@@ -687,7 +687,9 @@ internal sealed partial class PageRenderer(
                     metadataFiles.HeadFor(http),
                     context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
                     context.Options.InstantLoading ? null : false,
-                    context.Options.InstantLoading ? MountFolders() : null));
+                    context.Options.InstantLoading ? MountFolders() : null,
+                    LocaleRouteValues.Options(http.RequestServices)?.RouteParameter is { } parameter && parameter != "lang"
+                        ? parameter : null));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         var parts = http.Items[typeof(Parts)] as Parts;

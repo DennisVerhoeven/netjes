@@ -26,7 +26,12 @@ it('matches a default locale without a prefix and an alternate under a base path
 });
 
 for (const guess of guesses) it(`matches the endpoint for ${guess.url}`, () => {
-  expect(guessSegments(new URL(guess.url, location.href), guess.files, guess)?.page ?? null).toBe(guess.page);
+  const result = guessSegments(new URL(guess.url, location.href), guess.files, guess);
+  expect(result?.page ?? null).toBe(guess.page);
+  if (guess.mounts) {
+    expect(result?.mounts).toEqual(guess.mounts);
+    expect(result?.segments[0]?.id).toBe('app/[culture]/(world)');
+  }
 });
 
 it('indexes a build once and keeps literal names ahead of dynamic folders', () => {

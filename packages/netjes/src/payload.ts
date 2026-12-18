@@ -182,6 +182,8 @@ export type DocumentInfo = {
   /** Where `<WebVitals />` reports to, when the server collects web vitals. */
   vitalsEndpoint?: string;
   instantLoading?: boolean;
+  /** The route parameter for localized pages, omitted for the default name lang. */
+  localeParameter?: string;
   /** Mount folders relative to appDir for groups and parameters. An empty map confirms all mounts are literal. */
   mountFolders?: Record<string, string>;
   /**
@@ -544,6 +546,7 @@ export function parseInitialPayload(value: unknown): InitialPayload {
     };
   }
   if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
+  if (document.localeParameter != null) info.localeParameter = string(document.localeParameter, 'document.localeParameter');
   if (document.mountFolders != null) {
     info.mountFolders = Object.fromEntries(
       Object.entries(object(document.mountFolders, 'document.mountFolders')).map(([name, folder]) =>

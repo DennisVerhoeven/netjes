@@ -88,16 +88,42 @@ public class SegmentFixtureTests
         foreach (var item in guesses)
         {
             var guess = item!.Deserialize<Guess>(Web)!;
-            await using var app = await TestApp.StartAsync(guess.Files,
-                services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
+            await using var app = await TestApp.StartAsync(guess.Files.Where(f => f.StartsWith("app/", StringComparison.Ordinal)).ToArray(),
+                prepareRoot: root =>
+                {
+                    foreach (var name in (guess.MountFolders ?? []).Keys)
+                    {
+                        var prefix = name + "/app/";
+                        TestPagePackage.Install(root, guess.Files.Where(f => f.StartsWith(prefix, StringComparison.Ordinal))
+                            .Select(f => f[prefix.Length..]).ToArray(), name);
+                    }
+                },
+                map: a =>
+                {
+                    foreach (var (name, folder) in guess.MountFolders ?? [])
+                    {
+                        a.MapPagePackage(new PagePackage(name, typeof(TestPagePackage).Assembly), "/" + folder);
+                    }
+                },
+                services: s => s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.RouteParameter = guess.LocaleParameter ?? "lang";
+                    o.PrefixDefaultLocale = guess.PrefixDefaultLocale;
+                }),
                 configureApp: a => a.UseNetjesLocalization());
             var payload = await app.GetDataJsonAsync(guess.Url);
             Assert.Equal(guess.Page, (string?)payload["page"]);
             if (guess.Locale != null) Assert.Equal(guess.Locale, (string?)payload["locale"]);
+            if (guess.Page == null) continue;
+            await app.GetDocumentAsync(guess.Url);
+            Assert.Equal(guess.LocaleParameter, (string?)app.Renderer.LastPayload["document"]?["localeParameter"]);
+            AssertSameJson("mounts", item!["mounts"], payload["mounts"]);
         }
     }
 
-    private sealed record Guess(string Url, string[] Files, string? Page, string? Locale);
+    private sealed record Guess(string Url, string[] Files, string? Page, string? Locale,
+        string? LocaleParameter, Dictionary<string, string>? MountFolders, bool PrefixDefaultLocale = true);
 
     private sealed record SegmentCases(IReadOnlyList<SegmentCase> Cases);
 

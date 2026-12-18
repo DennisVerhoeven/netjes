@@ -3,6 +3,7 @@ import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, routedFiles, se
 
 type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts'>> & {
   appDir?: string;
+  localeParameter?: string;
   mountFolders?: Record<string, string>;
   packages?: readonly { name: string; pages?: string }[];
 };
@@ -44,8 +45,9 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
     }
     const { routes, mounts } = index.compiled;
     const prefix = path[0];
+    const language = `[${context.localeParameter ?? 'lang'}]`;
     if (prefix && (prefix === context.locale || Object.hasOwn(context.localeAlternates ?? {}, prefix))
-        && !routes.some(route => route.parts[0] === '[lang]')) path.shift();
+        && !routes.some(route => route.parts[0] === language)) path.shift();
     // A group is part of the layout identity but not of the mount URL. A
     // default locale can also be absent from the URL, even on a locale switch.
     const unprefixed = context.locale && mounts.length && prefix !== context.locale &&
@@ -53,13 +55,13 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
         Object.entries(context.localeAlternates ?? {}).some(([locale, url]) => url.split('/')[1] !== locale) ||
         mounts.some(({ name, folder }) => {
           const parts = folder.split('/').filter(f => !isGroup(f));
-          return parts[0] === '[lang]' && context.mounts?.[name]?.split('/').filter(Boolean).length === parts.length - 1;
+          return parts[0] === language && context.mounts?.[name]?.split('/').filter(Boolean).length === parts.length - 1;
         })
       );
     let winner;
     for (const route of routes) {
       if (winner && winner.rank !== route.rank) break;
-      const parts = unprefixed && route.parts[0] === '[lang]' ? route.parts.slice(1) : route.parts;
+      const parts = unprefixed && route.parts[0] === language ? route.parts.slice(1) : route.parts;
       const last = parts.at(-1);
       const min = parts.length - (last?.startsWith('[[...') ? 1 : 0);
       if (path.length < min || (path.length > parts.length && !last?.includes('[...'))) continue;
@@ -73,7 +75,7 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
       if (part.startsWith('[') && !part.includes('...')) params[part.slice(1, -1)] = path[i]!;
     });
     const destination = unprefixed ? mounts.map(m => ({
-      ...m, folder: m.folder.split('/').filter(f => !isGroup(f)).filter((f, i) => i !== 0 || f !== '[lang]').join('/'),
+      ...m, folder: m.folder.split('/').filter(f => !isGroup(f)).filter((f, i) => i !== 0 || f !== language).join('/'),
     })) : mounts;
     return { page: winner.page, segments: winner.segments, mounts: mountUrls(destination, params) };
   } catch {

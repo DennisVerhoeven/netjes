@@ -79,6 +79,7 @@ export class ModuleLoadError extends Error {
 
 export type ModuleLoaderOptions = {
   appDir?: string;
+  localeParameter?: string;
   mountFolders?: Record<string, string>;
   packages?: readonly { name: string; pages: string }[];
   /**
