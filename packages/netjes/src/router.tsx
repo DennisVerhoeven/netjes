@@ -9,7 +9,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useInsertionEffect,
   useMemo,
   useRef,
   useState,
@@ -508,7 +507,6 @@ type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
   discardLayouts(url?: URL, values?: HistoryValues): void;
-  isCovered(): boolean;
   invalidateCoveredPage(): boolean;
   loader: ModuleLoader;
   version: string;
@@ -631,6 +629,10 @@ class Navigator {
     return loader.load(file).then(Loading => ({ depth, Loading: Loading as Preview['Loading'] }), () => undefined);
   }
 
+  private canPreview() {
+    return !this.deps.guards.holding && !document.querySelector('dialog[open]');
+  }
+
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
     const loading = this.fallback(url);
     if (!loading) return;
@@ -638,8 +640,8 @@ class Navigator {
     const timer = setTimeout(async () => {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
-      // A modal dialog escapes ancestor inertness and can keep focus trapped outside the preview.
-      if (document.querySelector('dialog[open]')) return;
+      // A reader may have edited the page while the request or the loading module was pending.
+      if (!this.canPreview()) return;
       if (options.history !== 'none') {
         if (this.provisional === 'replace' && options.history === 'push') this.undoPreview();
         if (!this.provisional) {
@@ -658,7 +660,7 @@ class Navigator {
         if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
         const segments = line.segments.slice(base.depth);
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
-          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line) return;
+          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line || !this.canPreview()) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
           this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, page: line.page } });
         }, () => {});
@@ -1096,7 +1098,7 @@ class Navigator {
           if (now === undefined || now === index) return;
           this.letThrough = index;
           window.history.go(index - now);
-        }, this.stayCovered),
+        }),
     };
     this.betweenEntries = true;
     window.history.go(-steps);
@@ -1424,14 +1426,6 @@ class Navigator {
     else console.error(`netjes: refusing to navigate to ${url.protocol} URL`);
   }
 
-  readonly stayCovered = () => {
-    if (!this.deps.isCovered()) return;
-    this.cancelActive();
-    this.deps.preview(null);
-    if (!this.provisional && this.betweenEntries) this.stepBack();
-    else this.undoPreview();
-  };
-
   private cancelActive() {
     if (!this.active) return;
     this.active.controller.abort();
@@ -1647,7 +1641,6 @@ export function RouterProvider({
         loader,
         instantLoading,
         preview: setPreview,
-        isCovered: () => covered.current,
         invalidateCoveredPage: () => {
           if (!covered.current) return false;
           setInvalidated(true);
@@ -1830,7 +1823,7 @@ export function RouterProvider({
       } catch (error) {
         return Promise.reject(error);
       }
-      return guards.attempt(to, history, () => navigator.navigate(href, history, { ...options, focusedAtStart, historyState, letThrough: true }), navigator.stayCovered);
+      return guards.attempt(to, history, () => navigator.navigate(href, history, { ...options, focusedAtStart, historyState, letThrough: true }));
     };
     return {
       push: (href, options) => guarded(href, 'push', options),
@@ -2195,8 +2188,10 @@ export function useHistoryRestore(callback: () => void): void {
 export function useNavigationGuard(options: NavigationGuardOptions): void {
   const guards = useContext(GuardsContext);
   if (!guards) throw new Error('netjes: this hook must be used inside a Netjes page');
-  const binding = useMemo(() => guards.binding(), [guards]);
-  // Insertion cleanup runs on deletion, not when Activity disconnects layout and passive effects.
-  useInsertionEffect(() => binding.release, [binding]);
-  useLayoutEffect(() => binding.connect(options), [binding, options]);
+  const latest = useRef(options);
+  useEffect(() => {
+    latest.current = options;
+  });
+  const { when } = options;
+  useEffect(() => (when ? guards.register(() => latest.current) : undefined), [guards, when]);
 }

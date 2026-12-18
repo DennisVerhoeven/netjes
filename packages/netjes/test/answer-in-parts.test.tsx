@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLocale, useAlternateLocales } from '../src/locale.ts';
 import { parseLayout } from '../src/payload.ts';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, usePagePayload, useHistoryState, useSearchParams, useSharedProps, useParams, usePathname, type Router } from '../src/router.tsx';
+import { RouterProvider, useNavigationGuard, useRouter, usePagePayload, useHistoryState, useSearchParams, useSharedProps, useParams, usePathname, type Router } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -26,6 +26,11 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account =
     const shared = useSharedProps() as {name:string} | null;
     return <span>{shared?.name ?? 'anonymous'}</span>;
   }
+  function Waiting() {
+    const [active, setActive] = useState(false);
+    useNavigationGuard({when:active, onAttempt:attempt => attempt.stay()});
+    return <><p>Waiting</p>{account && <Account/>}<button onClick={() => setActive(true)}>Protect</button></>;
+  }
   const loader = createModuleLoader({
     '/app/error.tsx': async () => ({default: () => <main>Error <Account/></main>}),
     '/app/fresh/page.tsx': async () => ({default: ({name}:{name:string}) => <p>{name}</p>}),
@@ -33,7 +38,7 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct', account =
     '/app/new/sub/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <article>{children}</article>}),
     '/app/new/sub/loading.tsx': async () => ({default: () => <p>Inner waiting</p>}),
     '/app/new/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <section><input/>{children}</section>}),
-    '/app/new/loading.tsx': async () => ({default: () => <><p>Waiting</p>{account && <Account/>}</>}),
+    '/app/new/loading.tsx': async () => ({default: Waiting}),
     '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
   });
   const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:account ? {name:"Alice"} : {}, params:{} };
@@ -307,4 +312,14 @@ it('drops the previous early layout as soon as a new request supersedes it', asy
   fetcher.mockImplementation(() => new Promise<Response>(() => {}));
   act(() => { void router.push('/other'); });
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('checks guards again before swapping a loading component for an early layout', async () => {
+  const {send,page} = await setup('whole');
+  fireEvent.click(screen.getByText('Protect'));
+  await send({...page,kind:'layout'});
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  await send(page);
+  expect(screen.getByText('Done')).toBeTruthy();
 });

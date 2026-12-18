@@ -20,7 +20,7 @@ export type NavigationGuardOptions = {
   onAttempt(attempt: NavigationAttempt): void;
 };
 
-type Guard = { options: NavigationGuardOptions; connected: boolean };
+type Guard = { read(): NavigationGuardOptions };
 
 /**
  * The guards of one router: the ones that hold now, in the order they started to, and the attempt being asked about.
@@ -55,35 +55,19 @@ export class NavigationGuards {
     return this.guards.length > 0;
   }
 
-  // One registration per hook. Activity disconnects layout effects while hidden. Keep the
-  // last connected callback and its position in the queue until reveal or actual removal.
-  binding() {
-    let guard: Guard | undefined;
-    const release = () => {
-      if (!guard) return;
-      this.guards.splice(this.guards.indexOf(guard), 1);
-      guard = undefined;
-      if (!this.holding) window.removeEventListener('beforeunload', this.onBeforeUnload);
-    };
-    return {
-      release,
-      connect: (options: NavigationGuardOptions) => {
-        if (!options.when) {
-          release();
-          return;
-        }
-        if (!guard) {
-          if (!this.holding) {
-            this.unloadLetThrough = false;
-            window.addEventListener('beforeunload', this.onBeforeUnload);
-          }
-          guard = { options, connected: true };
-          this.guards.push(guard);
-        }
-        guard.options = options;
-        guard.connected = true;
-        return () => { if (guard) guard.connected = false; };
-      },
+  /** Holds navigations until the function it returns is called; `read` gives the latest options. */
+  register(read: () => NavigationGuardOptions): () => void {
+    const guard: Guard = { read };
+    this.guards.push(guard);
+    if (this.guards.length === 1) {
+      this.unloadLetThrough = false;
+      window.addEventListener('beforeunload', this.onBeforeUnload);
+    }
+    return () => {
+      const at = this.guards.indexOf(guard);
+      if (at < 0) return;
+      this.guards.splice(at, 1);
+      if (this.guards.length === 0) window.removeEventListener('beforeunload', this.onBeforeUnload);
     };
   }
 
@@ -108,7 +92,7 @@ export class NavigationGuards {
    * else asks the guards that hold, newest first, and runs it once each has let it proceed. Resolves with `go`'s
    * promise, or once a guard keeps the page or a newer attempt takes its place.
    */
-  attempt(to: string, type: NavigationAttemptType, go: () => Promise<void>, stayCovered?: () => void): Promise<void> {
+  attempt(to: string, type: NavigationAttemptType, go: () => Promise<void>): Promise<void> {
     this.asking?.drop();
     if (this.guards.length === 0) return go();
     return new Promise<void>((resolve) => {
@@ -131,7 +115,7 @@ export class NavigationGuards {
           return;
         }
         let answered = false;
-        guard.options.onAttempt({
+        guard.read().onAttempt({
           to,
           type,
           proceed: () => {
@@ -142,7 +126,6 @@ export class NavigationGuards {
           stay: () => {
             if (answered) return;
             answered = true;
-            if (this.asking === asking && !guard.connected && this.guards.includes(guard)) stayCovered?.();
             asking.drop();
           },
         });

@@ -5,8 +5,9 @@ import { useReportWebVitals } from '../src/vitals.tsx';
 import { renderToString } from 'react-dom/server';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { Activity, StrictMode, useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { createModuleLoader } from '../src/modules.ts';
+import type { NavigationAttempt } from '../src/navigation-guard.ts';
 import { RouterProvider, useInternalRouter, useHistoryState, useNavigationGuard, useNavigation, type InternalRouter } from '../src/router.tsx';
 
 afterEach(() => {
@@ -33,11 +34,12 @@ async function setup(instantLoading = true, throws = false, editor?: React.Compo
     '/app/layout.tsx': async () => ({ default: ({children,modal}: {children: ReactNode; modal?: ReactNode}) => {
       router = useInternalRouter();
       const navigation = useNavigation();
-      useNavigationGuard({when:!editor && navigation.state === 'loading', onAttempt: attempt => {
+      const [armed, arm] = useState(false);
+      useNavigationGuard({when:armed, onAttempt: attempt => {
         if (attempt.to === '/held') { held(); attempt.stay(); }
         else attempt.proceed();
       }});
-      return <main>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
+      return <main><button onClick={() => arm(true)}>Protect</button>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
     }}),
     '/app/old/page.tsx': async () => ({ default: editor ?? (() => <input aria-label="draft"/>) }),
     '/app/new/loading.tsx': loading,
@@ -160,6 +162,7 @@ it('a second click supersedes a visible preview and ignores the old answer', asy
 
 it('a guard can refuse a second click while the original preview is visible', async () => {
   const {router,held,answer} = await visiblePreview();
+  fireEvent.click(screen.getByText('Protect'));
   await act(async () => { void router.push('/held'); });
   expect(held).toHaveBeenCalledOnce();
   expect(screen.getByText('Loading')).toBeTruthy();
@@ -306,6 +309,7 @@ for (const first of ['push','replace'] as const) {
     expect(scroll).toHaveBeenCalledWith(0,0);
     expect(document.querySelector('[data-netjes-route-announcer]')?.textContent).toBe('');
     if (next === 'guard') {
+      fireEvent.click(screen.getByText('Protect'));
       await act(async () => { void router.push('/held'); });
       expect(held).toHaveBeenCalledOnce();
       expect(screen.getByText('Loading')).toBeTruthy();
@@ -481,6 +485,7 @@ it('keeps the provisional push when a guard refuses a two-entry traversal', asyn
     history.replaceState(state, '', url);
     act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state})); });
   };
+  fireEvent.click(screen.getByText('Protect'));
   traverse('/held', {__netjesIndex:pending.__netjesIndex - 2});
   expect(go).toHaveBeenCalledWith(2);
   traverse('/new', pending);
@@ -500,52 +505,63 @@ it('fetches a same-page history entry again during an uncovered account refresh'
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it.each(['stay','commit','discard'])('keeps the covered guard and unload protection until %s', async end => {
-  const block = vi.fn();
+it('leaves the confirmation reachable when the reader edits after the click', async () => {
   function Editor() {
     const [text, setText] = useState('');
-    useNavigationGuard({when:!!text, onAttempt: attempt => {
-      block(text, attempt.type, attempt.to);
-      attempt.stay();
-    }});
-    return <input aria-label="edit" value={text} onChange={event => setText(event.target.value)}/>;
+    const [leaving, setLeaving] = useState<NavigationAttempt | null>(null);
+    useNavigationGuard({when: !!text, onAttempt: setLeaving});
+    return <>
+      <input aria-label="edit" value={text} onChange={event => setText(event.target.value)}/>
+      {leaving && <button onClick={() => { leaving.stay(); setLeaving(null); }}>Stay</button>}
+    </>;
   }
-  const {router, answer, changed} = await setup(true, false, Editor);
-  const original = history.state;
-  const go = vi.spyOn(history,'go').mockImplementation(() => {
-    history.replaceState(original,'','/old');
-    window.dispatchEvent(new PopStateEvent('popstate',{state:original}));
-  });
-  const allowed = () => window.dispatchEvent(new Event('beforeunload', {cancelable:true}));
+  const {router, response} = await setup(true, false, Editor);
   act(() => { void router.push('/new'); });
+  await tick(99);
   const input = screen.getByLabelText('edit');
   input.focus();
   fireEvent.change(input, {target:{value:'unsaved'}});
-  await tick(100);
-  expect(screen.getByText('Loading')).toBeTruthy();
-  expect(allowed()).toBe(false);
-  if (end === 'stay') {
-    await act(async () => { void router.push('/other'); });
-    expect(block).toHaveBeenCalledExactlyOnceWith('unsaved', 'push', '/other');
-    expect(go).toHaveBeenCalledWith(-1);
-    expect(location.pathname).toBe('/old');
-    expect(screen.queryByText('Loading')).toBeNull();
-    expect(document.activeElement).toBe(input);
-    expect((input as HTMLInputElement).value).toBe('unsaved');
-    await act(async () => answer());
-    expect(screen.queryByText('Done')).toBeNull();
-    expect(allowed()).toBe(false);
-    await act(() => router.push('/other'));
-    expect(block).toHaveBeenCalledTimes(2);
-    fireEvent.change(input, {target:{value:''}});
-  } else if (end === 'commit') {
-    await act(async () => answer());
-    expect(screen.getByText('Done')).toBeTruthy();
-  } else {
-    act(() => { changed(); });
-    expect(screen.queryByLabelText('edit')).toBeNull();
+  await tick(1);
+  await act(async () => { void router.push('/other'); });
+  fireEvent.click(screen.getByRole('button', {name:'Stay'}));
+  expect(location.pathname).toBe('/old');
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(false);
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect((screen.getByRole('textbox',{name:'edit'}) as HTMLInputElement).value).toBe('unsaved');
+});
+
+it.each(['enabled','no loading file','disabled'])('releases a guard hidden by the app’s Activity in Strict Mode (%s)', async mode => {
+  history.replaceState(null, '', '/');
+  const held = vi.fn();
+  let router!: InternalRouter;
+  function Editor() {
+    useNavigationGuard({when:true, onAttempt: attempt => { held(); attempt.stay(); }});
+    return <input/>;
   }
-  expect(allowed()).toBe(true);
+  function Page() {
+    router = useInternalRouter();
+    const [hidden, hide] = useState(false);
+    return <><button onClick={() => hide(true)}>Hide</button>
+      <Activity mode={hidden ? 'hidden' : 'visible'}><Editor/></Activity></>;
+  }
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default:Page}),
+    '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
+    ...(mode === 'no loading file' ? {} : {'/app/new/loading.tsx': async () => ({default: () => <p>Loading</p>})}),
+  });
+  const initial = {kind:'page' as const,page:'app/page.tsx',url:'/',route:'/',segments:[],status:200,version:'1',props:{},shared:{},params:{}};
+  const modules = await loader.loadRoute(initial);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({...initial,page:'app/new/page.tsx',url:'/new',route:'/new'})));
+  render(<StrictMode><RouterProvider initial={initial} initialModules={modules} loader={loader} instantLoading={mode !== 'disabled'} errorPage={null}/></StrictMode>);
+  const allowed = () => window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
+  expect(allowed()).toBe(false);
+  fireEvent.click(screen.getByText('Hide'));
+  expect.soft(allowed()).toBe(true);
+  await act(() => router.push('/new'));
+  expect(held).not.toHaveBeenCalled();
+  expect(screen.getByText('Done')).toBeTruthy();
 });
 
 it('disconnects effects but retains selection and local scroll while the editor is covered', async () => {
@@ -677,7 +693,7 @@ it('keeps the same direct layout children in server HTML and after navigation wi
   expect(shapes[1]).toEqual(shapes[0]);
 });
 
-it('retains a single unload listener across a failed preview and asks the reconnected guard once', async () => {
+it('retains a single unload listener while a guarded navigation fails', async () => {
   const add = vi.spyOn(window, 'addEventListener');
   const remove = vi.spyOn(window, 'removeEventListener');
   const calls = vi.fn();
@@ -757,4 +773,15 @@ it('keeps action and history state and reuses a fresh query after revealing the 
   expect(query).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledTimes(2);
   client.clear();
+});
+
+it('skips the preview if a shared layout starts holding during the delay', async () => {
+  const {router, answer} = await setup();
+  act(() => { void router.push('/new'); });
+  fireEvent.click(screen.getByText('Protect'));
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(screen.getByRole('textbox',{name:'draft'})).toBeTruthy();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
 });
