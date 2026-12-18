@@ -16,7 +16,7 @@
     },
     {
       "name": "a folder with only a loading file",
-      "files": ["app/layout.tsx", "app/docs/loading.tsx", "app/docs/intro/page.tsx"],
+      "files": ["app/layout.tsx", "app/docs/loading.tsx", "app/docs/intro/page.tsx", "app/docs/[slug]/page.tsx"],
       "url": "/docs/intro",
       "page": "app/docs/intro/page.tsx",
       "params": {},
@@ -30,9 +30,9 @@
     {
       "name": "a folder with only a not-found file",
       "files": ["app/layout.tsx", "app/blog/not-found.tsx", "app/blog/[slug]/page.tsx"],
-      "url": "/blog/hello",
+      "url": "/blog/a%20b",
       "page": "app/blog/[slug]/page.tsx",
-      "params": { "slug": "hello" },
+      "params": { "slug": "a b" },
       "route": "/blog/[slug]",
       "status": 200,
       "segments": [

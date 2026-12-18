@@ -45,6 +45,7 @@ public class SegmentFixtureTests
 
         var payload = app.Renderer.LastPayload;
         Assert.Equal(expected.Page, (string?)payload["page"]);
+        Assert.True(expected.PageKind != null || expected.Files.Contains(expected.Page) || packages.Count > 0);
         Assert.Equal(expected.Route, (string?)payload["route"]);
         Assert.Equal(expected.PageKind, (string?)payload["pageKind"]);
         Assert.Equal(expected.Status, (int?)payload["status"]);
