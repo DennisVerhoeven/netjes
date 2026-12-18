@@ -323,3 +323,16 @@ it('checks guards again before swapping a loading component for an early layout'
   await send(page);
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it('commits an early layout in the same turn as its protection check', async () => {
+  const {stream,page} = await setup('whole');
+  const protect = screen.getByText('Protect');
+  await act(async () => {
+    stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n'));
+    await vi.advanceTimersByTimeAsync(0);
+    // No earlier loading UI should still accept input after the layout has been admitted.
+    expect(protect.isConnected).toBe(false);
+  });
+  expect(screen.getByRole('textbox')).toBeTruthy();
+  expect(protect.isConnected).toBe(false);
+});

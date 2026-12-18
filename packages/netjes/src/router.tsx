@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { type ActionClient, actionRequest, expectActionClient, fetchAction, setActionClient } from './actions.tsx';
 import { deferredRegistry, revivePayload } from './deferred.ts';
 import type { EncodedForm } from './form-data.ts';
@@ -1657,7 +1658,8 @@ export function RouterProvider({
       {
         loader,
         instantLoading,
-        preview: setPreview,
+        // Show the fallback and early layouts before another input can invalidate the protection check.
+        preview: value => value ? flushSync(() => setPreview(value)) : setPreview(null),
         invalidateCoveredPage: () => {
           if (!covered.current) return false;
           setInvalidated(true);

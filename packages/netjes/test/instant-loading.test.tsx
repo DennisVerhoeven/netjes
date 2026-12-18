@@ -831,3 +831,29 @@ it('keeps a focused file input visible when the reader starts choosing a file', 
   await act(async () => answer());
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it.each(['dialog', 'edit'])('leaves no gap for %s between the protection check and preview commit', async interaction => {
+  function Editor() {
+    const [dirty, setDirty] = useState(false);
+    useNavigationGuard({when:dirty, onAttempt:attempt => attempt.stay()});
+    return <><input aria-label="edit" onChange={() => setDirty(true)}/><dialog>Confirm</dialog></>;
+  }
+  const {router, answer} = await setup(true, false, Editor);
+  act(() => { void router.push('/new'); });
+  await act(async () => {
+    // Hold React's normal batch open after the timer and module promise finish.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(location.pathname).toBe('/new');
+    const field = screen.queryByRole('textbox', {name:'edit'});
+    if (field) {
+      if (interaction === 'dialog') document.querySelector('dialog')!.open = true;
+      else fireEvent.change(field, {target:{value:'unsaved'}});
+    }
+  });
+  const dialog = document.querySelector('dialog')!;
+  const field = screen.getByLabelText('edit') as HTMLInputElement;
+  if (dialog.open) expect(screen.getByRole('dialog')).toBe(dialog);
+  if (field.value) expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(false);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  await act(async () => answer());
+});
