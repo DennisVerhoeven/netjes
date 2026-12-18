@@ -15,6 +15,8 @@ afterEach(() => {
 
 async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' | 'template' = 'direct', account = false) {
   vi.useFakeTimers();
+  // A fresh document, even when the previous test left entries in jsdom.
+  vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'navigate' } as PerformanceNavigationTiming]);
   history.replaceState(null, '', '/');
   let router!: Router;
   let notify!: () => void;
