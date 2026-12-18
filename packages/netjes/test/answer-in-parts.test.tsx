@@ -10,7 +10,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup() {
+async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct') {
   vi.useFakeTimers();
   history.replaceState(null, '', '/');
   let router!: Router;
@@ -37,12 +37,17 @@ async function setup() {
   vi.spyOn(history,'go').mockImplementation(() => {});
   render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
   const state = history.state;
+  const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
+  if (mode === 'prefetch') {
+    router.prefetch('/new');
+    await send({...page,kind:'layout'});
+    expect(screen.queryByRole('textbox')).toBeNull();
+  }
   act(() => { void router.push('/new'); });
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(fetcher.mock.calls[0]?.[1].headers['X-Netjes-Parts']).toBe('1');
   expect(screen.getByText('Waiting')).toBeTruthy();
-  const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
-  await send({...page,kind:'layout'});
+  if (mode === 'direct') await send({...page,kind:'layout'});
   return {page,send,stream,fetcher,state,notify};
 }
 
@@ -122,4 +127,27 @@ it('rejects a branch change between layout lines', async () => {
   await send({...page,kind:'layout',segments:[{id:'wrong'}, ...page.segments]});
   expect(history.go).toHaveBeenCalledWith(-1);
   expect(screen.getByText('Home').style.display).toBe('');
+});
+
+it('accepts an old server sending the page as the first NDJSON line', async () => {
+  const {send,page,fetcher} = await setup('whole');
+  await send(page);
+  expect(screen.getByText('Done')).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
+it('reveals a prefetched layout only after the click and delay', async () => {
+  const {send,page,fetcher} = await setup('prefetch');
+  const field = screen.getByRole('textbox');
+  await send(page);
+  expect(screen.getByRole('textbox')).toBe(field);
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
+it('rolls back a stream that errors after the first layout', async () => {
+  const {stream} = await setup();
+  await act(async () => stream.error(new Error('interrupted')));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Home').style.display).toBe('');
+  expect(history.go).toHaveBeenCalledWith(-1);
 });
