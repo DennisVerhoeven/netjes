@@ -1,9 +1,13 @@
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { Script } from '../src/script.tsx';
+import { serverAction, useAction } from '../src/actions.tsx';
+import { useReportWebVitals } from '../src/vitals.tsx';
 import { renderToString } from 'react-dom/server';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useInternalRouter, useNavigationGuard, useNavigation, type InternalRouter } from '../src/router.tsx';
+import { RouterProvider, useInternalRouter, useHistoryState, useNavigationGuard, useNavigation, type InternalRouter } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -695,4 +699,62 @@ it('retains a single unload listener across a failed preview and asks the reconn
   await act(() => router.push('/other'));
   expect(calls).toHaveBeenCalledExactlyOnceWith('second');
   expect(remove.mock.calls.filter(([name]) => name === 'beforeunload')).toHaveLength(1);
+});
+
+const vitals = vi.hoisted(() => ({report: (_metric: {name:string}) => {}}));
+vi.mock('web-vitals', () => ({
+  onLCP: (report: typeof vitals.report) => { vitals.report = report; },
+  onCLS: vi.fn(), onFCP: vi.fn(), onINP: vi.fn(), onTTFB: vi.fn(),
+}));
+
+it('delivers only unseen web vitals when the covered reporter reconnects', async () => {
+  const seen: string[] = [];
+  function Reporter() {
+    useReportWebVitals(metric => seen.push(metric.name));
+    return null;
+  }
+  const {router, response} = await setup(true, false, Reporter);
+  vitals.report({name:'LCP'});
+  act(() => { void router.replace('/new'); });
+  await tick(100);
+  vitals.report({name:'CLS'});
+  await act(async () => response.resolve(new Response('', {status:503})));
+  expect(seen).toEqual(['LCP','CLS']);
+});
+
+it('does not repeat a script load callback when the covered page reconnects', async () => {
+  const loaded = vi.fn();
+  const {router, response} = await setup(true, false, () => <Script id="covered-script" onLoad={loaded}>{''}</Script>);
+  expect(loaded).toHaveBeenCalledOnce();
+  act(() => { void router.replace('/new'); });
+  await tick(100);
+  await act(async () => response.resolve(new Response('', {status:503})));
+  expect(loaded).toHaveBeenCalledOnce();
+});
+
+it('keeps action and history state and reuses a fresh query after revealing the page', async () => {
+  const client = new QueryClient();
+  const query = vi.fn(async () => 'item');
+  const save = serverAction<FormData, string>('draft.save');
+  function Editor() {
+    const [state, submit] = useAction(save);
+    const [note, setNote] = useHistoryState('note', '');
+    useQuery({queryKey:['draft'], queryFn:query, staleTime:Infinity});
+    return <form aria-label="save" action={submit}>
+      <button type="button" onClick={() => setNote('remembered')}>write</button>
+      <output>{state?.ok && state.result} {note}</output>
+    </form>;
+  }
+  const {router, response} = await setup(true, false, () => <QueryClientProvider client={client}><Editor/></QueryClientProvider>);
+  fireEvent.click(screen.getByText('write'));
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({kind:'action',ok:true,status:200,result:'saved',revalidate:false}));
+  await act(async () => { fireEvent.submit(screen.getByRole('form')); });
+  expect(screen.getByText('saved remembered')).toBeTruthy();
+  act(() => { void router.replace('/new'); });
+  await tick(100);
+  await act(async () => response.resolve(new Response('', {status:503})));
+  expect(screen.getByText('saved remembered')).toBeTruthy();
+  expect(query).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  client.clear();
 });
