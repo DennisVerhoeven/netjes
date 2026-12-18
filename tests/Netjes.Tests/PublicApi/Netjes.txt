@@ -5,6 +5,7 @@ public static class Microsoft.AspNetCore.Builder.NetjesApplicationBuilderExtensi
   public static Microsoft.AspNetCore.Builder.IApplicationBuilder MapNotFoundHandler(this Microsoft.AspNetCore.Builder.IApplicationBuilder app, Func<Microsoft.AspNetCore.Http.HttpContext, System.Threading.Tasks.ValueTask<Netjes.NotFoundResponse?>> handler)
   public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseNetjes(this Microsoft.AspNetCore.Builder.IApplicationBuilder app)
 public static class Microsoft.AspNetCore.Builder.NetjesEndpointRouteBuilderExtensions
+  public static Microsoft.AspNetCore.Builder.RouteHandlerBuilder AnswerInParts(this Microsoft.AspNetCore.Builder.RouteHandlerBuilder builder)
   public static TBuilder AvailableOffline<TBuilder>(this TBuilder builder) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
   public static TBuilder CachePage<TBuilder>(this TBuilder builder, TimeSpan duration, params string[] tags) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
   public static TBuilder CacheQueryKeys<TBuilder>(this TBuilder builder, params string[] keys) where TBuilder : Microsoft.AspNetCore.Builder.IEndpointConventionBuilder
@@ -75,6 +76,7 @@ public static class Netjes.NetjesHeaders
   public const string Data = "X-Netjes-Data"
   public const string Offline = "X-Netjes-Offline"
   public const string OfflineScope = "X-Netjes-Offline-Scope"
+  public const string Parts = "X-Netjes-Parts"
   public const string Redirected = "X-Netjes-Redirected"
   public const string Segments = "X-Netjes-Segments"
   public const string ServerTime = "X-Netjes-Now"

@@ -84,7 +84,7 @@ internal sealed class PageErrorMiddleware(
                     http, renderer, () => renderer.RenderStatusAsync(http, status, denied: status is 401 or 403), null);
             }
         }
-        catch (Exception ex) when (!http.Response.HasStarted && !http.RequestAborted.IsCancellationRequested)
+        catch (Exception ex) when ((!http.Response.HasStarted || PageRenderer.SendingParts(http)) && !http.RequestAborted.IsCancellationRequested)
         {
             if (ex is BadHttpRequestException)
             {
@@ -95,7 +95,7 @@ internal sealed class PageErrorMiddleware(
                 logger.LogError(ex, "Unhandled exception serving page {Path}", http.Request.Path);
             }
 
-            http.Response.Clear();
+            if (!http.Response.HasStarted) http.Response.Clear();
             if (IsActionCall(http))
             {
                 // Before the action's own filters ran (binding in Development throws): still an action response.

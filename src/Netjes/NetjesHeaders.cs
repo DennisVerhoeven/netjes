@@ -5,6 +5,9 @@ public static class NetjesHeaders
 {
     /// <summary>Sent by the client router to ask for the page payload as JSON instead of a rendered document.</summary>
     public const string Data = "X-Netjes-Data";
+    /// <summary>Sent with a navigation that accepts layout lines before the page.</summary>
+    public const string Parts = "X-Netjes-Parts";
+
 
     /// <summary>
     /// The server's clock (Unix milliseconds) when a data response was sent, also for output-cached ones. The client
