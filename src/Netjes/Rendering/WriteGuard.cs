@@ -22,11 +22,12 @@ internal sealed class WriteGuard : IHttpResponseFeature, IDisposable
         _http = http;
         Pattern = pattern;
         _response = http.Features.GetRequiredFeature<IHttpResponseFeature>();
+        var cookies = http.Response.Cookies;
         _cookies = http.Features.Get<IResponseCookiesFeature>();
         _session = http.Features.Get<ISessionFeature>()?.Session;
         _headers = new HeaderGuard(_response.Headers, Check);
         http.Features.Set<IHttpResponseFeature>(this);
-        http.Features.Set<IResponseCookiesFeature>(new ResponseCookiesFeature(http.Features));
+        http.Features.Set<IResponseCookiesFeature>(new CookieGuard(cookies, Check));
         if (_session != null) http.Session = new SessionGuard(_session, Check);
     }
 
@@ -62,6 +63,41 @@ internal sealed class WriteGuard : IHttpResponseFeature, IDisposable
     }
 
     public void OnCompleted(Func<object, Task> callback, object state) => _response.OnCompleted(callback, state);
+
+    private sealed class CookieGuard(IResponseCookies inner, Action<string> check) : IResponseCookiesFeature, IResponseCookies
+    {
+        public IResponseCookies Cookies => this;
+
+        public void Append(string key, string value)
+        {
+            check("Set-Cookie");
+            inner.Append(key, value);
+        }
+
+        public void Append(string key, string value, CookieOptions options)
+        {
+            check("Set-Cookie");
+            inner.Append(key, value, options);
+        }
+
+        public void Append(ReadOnlySpan<KeyValuePair<string, string>> values, CookieOptions options)
+        {
+            check("Set-Cookie");
+            inner.Append(values, options);
+        }
+
+        public void Delete(string key)
+        {
+            check("Set-Cookie");
+            inner.Delete(key);
+        }
+
+        public void Delete(string key, CookieOptions options)
+        {
+            check("Set-Cookie");
+            inner.Delete(key, options);
+        }
+    }
 
     private sealed class HeaderGuard(IHeaderDictionary inner, Action<string> check) : IHeaderDictionary
     {

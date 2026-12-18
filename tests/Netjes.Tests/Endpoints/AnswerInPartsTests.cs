@@ -21,6 +21,66 @@ public class AnswerInPartsTests
         return request;
     }
 
+    [Theory]
+    [InlineData("deny", true)]
+    [InlineData("secure", true)]
+    [InlineData("consent", true)]
+    [InlineData("deny", false)]
+    [InlineData("secure", false)]
+    [InlineData("consent", false)]
+    public async Task CookiePolicyAppliesToLayoutAndPage(string policy, bool parts)
+    {
+        await using var app = await TestApp.StartAsync(Files, kestrel: true, configureApp: a =>
+            a.UseCookiePolicy(new CookiePolicyOptions
+            {
+                CheckConsentNeeded = _ => policy == "consent",
+                OnAppendCookie = context =>
+                {
+                    if (policy == "deny") context.IssueCookie = false;
+                    if (policy == "secure")
+                    {
+                        context.CookieOptions.Secure = true;
+                        context.CookieOptions.SameSite = SameSiteMode.Strict;
+                    }
+                }
+            }), map: a =>
+        {
+            a.MapLayoutLoader("/", (HttpContext http) =>
+            {
+                http.Response.Cookies.Append("visitor", "alice");
+                return Page.Props(new { Title = "Layout" });
+            });
+            a.MapPageLoader("/", (HttpContext http) =>
+            {
+                http.Response.Cookies.Append("reader", "bob");
+                return Page.Props(new { Title = "Page" });
+            }).AnswerInParts();
+        });
+        using var response = await app.Client.SendAsync(Request(parts), Ct);
+        CheckCookies(response, "visitor");
+        if (parts)
+        {
+            Assert.Contains("\"whole\"", await response.Content.ReadAsStringAsync(Ct));
+            using var retry = await app.Client.SendAsync(Request(false), Ct);
+            CheckCookies(retry, "visitor");
+            CheckCookies(retry, "reader");
+        }
+        else CheckCookies(response, "reader");
+
+        void CheckCookies(HttpResponseMessage answer, string key)
+        {
+            var values = answer.Headers.TryGetValues("Set-Cookie", out var headers) ? headers : [];
+            var matches = values.Where(c => c.StartsWith(key + "=", StringComparison.Ordinal));
+            if (policy != "secure") Assert.Empty(matches);
+            else
+            {
+                var cookie = Assert.Single(matches);
+                Assert.Contains("; secure", cookie, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
     [Fact]
     public async Task LayoutReachesProxyBeforePageFinishes()
     {
