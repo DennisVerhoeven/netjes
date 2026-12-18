@@ -24,14 +24,14 @@ async function setup(instantLoading = true, throws = false) {
   const loading = vi.fn(async () => ({ default: () => { if (throws) throw new Error('fallback failed'); return <p>Loading</p>; } }));
   const changed = () => channel.onmessage?.(new MessageEvent('message', {data:'cookies-changed'}));
   const loader = createModuleLoader({
-    '/app/layout.tsx': async () => ({ default: ({children}: {children: ReactNode}) => {
+    '/app/layout.tsx': async () => ({ default: ({children,modal}: {children: ReactNode; modal?: ReactNode}) => {
       router = useInternalRouter();
       const navigation = useNavigation();
       useNavigationGuard({when:navigation.state === 'loading', onAttempt: attempt => {
         if (attempt.to === '/held') { held(); attempt.stay(); }
         else attempt.proceed();
       }});
-      return <main>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}</main>;
+      return <main>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
     }}),
     '/app/old/page.tsx': async () => ({ default: () => <input aria-label="draft"/> }),
     '/app/new/loading.tsx': loading,
@@ -39,6 +39,8 @@ async function setup(instantLoading = true, throws = false) {
     '/app/new/deep/loading.tsx': async () => ({default: () => <p>Deep fallback</p>}),
     '/app/new/deep/page.tsx': async () => ({default: () => <p>Deep</p>}),
     '/app/other/page.tsx': async () => ({default: () => <p>Other</p>}),
+    '/app/@modal/(.)new/page.tsx': async () => ({default: () => <aside>Intercepted</aside>}),
+    '/app/@modal/default.tsx': async () => ({default: () => <aside>Parallel</aside>}),
     '/app/new/page.tsx': async () => ({ default: () => <p>Done</p> }),
   });
   const initial = { antiforgery:{formFieldName:'test',headerName:'X-Test',requestToken:'test'}, kind:'page' as const, page:'app/old/page.tsx', url:'/old', route:'/old', segments:[{id:'app', layout:'app/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{} };
@@ -330,3 +332,21 @@ for (const first of ['push','replace'] as const) {
     }
   });
 }
+
+it.each(['interception','parallel slot'])('settles a preview with a server-selected %s', async mode => {
+  const {initial,response} = await visiblePreview();
+  const draft = screen.getByLabelText('draft');
+  const target = {...initial,page:'app/new/page.tsx',route:'/new',url:'/new'};
+  const answer = mode === 'interception'
+    ? {...target,intercepts:[{segment:'app',slot:'modal',page:'app/@modal/(.)new/page.tsx',params:{}}]}
+    : {...target,segments:[{...initial.segments[0],slots:{modal:'app/@modal/default.tsx'}}]};
+  await act(async () => response.resolve(Response.json(answer)));
+  expect(screen.queryByText('Loading')).toBeNull();
+  if (mode === 'interception') {
+    expect(screen.getByText('Intercepted')).toBeTruthy();
+    expect(screen.getByLabelText('draft')).toBe(draft);
+  } else {
+    expect(screen.getByText('Parallel')).toBeTruthy();
+    expect(screen.getByText('Done')).toBeTruthy();
+  }
+});
