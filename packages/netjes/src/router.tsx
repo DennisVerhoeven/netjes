@@ -19,7 +19,7 @@ import type { EncodedForm } from './form-data.ts';
 import type { Href } from './href.ts';
 import { documentLang as langOf } from './lang.ts';
 import { type ErrorPageProps, MissingModuleError, type ModuleLoader, type RouteModules } from './modules.ts';
-import { moveFocusAfterNavigation } from './navigation-focus.ts';
+import { focusElement, moveFocusAfterNavigation } from './navigation-focus.ts';
 import { NavigationGuards, type NavigationGuardOptions } from './navigation-guard.ts';
 import {
   type ActionResponse,
@@ -570,7 +570,7 @@ class Navigator {
             entryState(createKey(), this.index, NO_VALUES, null), '', url.href);
         } else window.history.replaceState(window.history.state, '', url.href);
       }
-      this.deps.preview(preview);
+      this.deps.preview({ ...preview, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE });
     }, 100);
   }
 
@@ -1612,14 +1612,34 @@ export function RouterProvider({
   // In the commit that shows the page, before the browser paints it, and after the layout effects of the page and its
   // layouts, which have focused an autoFocus element by then. Every focus call keeps the scroll position applyScroll
   // sets, the one Back restores included.
+  const beforePreview = useRef<{ view: View; focus: Element | null; x: number; y: number; top: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!preview || beforePreview.current) return;
+    const top = !!preview.top;
+    beforePreview.current = { view, focus: preview.focus ?? null, x: window.scrollX, y: window.scrollY, top };
+    const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
+    if (region) focusElement(region);
+    if (top) applyScroll(TOP);
+  }, [preview, view]);
+
   useLayoutEffect(() => {
     if (view.id === 0) return;
-    const target = applyScroll(view.scroll);
+    const target = view.scroll.kind === 'top' && beforePreview.current?.top ? null : applyScroll(view.scroll);
     const key = pageKeyOf(view.loaded);
     const replaced = key !== committedPageKey.current;
     committedPageKey.current = key;
     moveFocusAfterNavigation({ target, replaced, keep: view.scroll.kind === 'none', focusedAtStart: view.focusedAtStart });
   }, [view]);
+
+  useLayoutEffect(() => {
+    if (preview || !beforePreview.current) return;
+    const saved = beforePreview.current;
+    beforePreview.current = null;
+    if (saved.view === view || saved.view.loaded.payload === view.loaded.payload) {
+      if (saved.focus instanceof HTMLElement && saved.focus.isConnected) focusElement(saved.focus);
+      if (saved.view === view) window.scrollTo(saved.x, saved.y);
+    }
+  }, [preview, view]);
 
   const router = useMemo<InternalRouter>(() => {
     /**

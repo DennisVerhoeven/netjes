@@ -6,11 +6,11 @@ import type { PageKind, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
-export type Preview = { depth: number; Loading: import("react").ComponentType };
+export type Preview = { depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number) {
   const active = preview?.depth === depth;
-  return <><Activity mode={active ? "hidden" : "visible"}>{child}</Activity>{active && <preview.Loading />}</>;
+  return <><Activity mode={active ? "hidden" : "visible"}>{child}</Activity>{active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>}</>;
 }
 
 type RouteTreeProps = {
