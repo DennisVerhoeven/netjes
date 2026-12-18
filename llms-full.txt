@@ -1555,9 +1555,7 @@ const [list] = useHistoryState('list', null, listHref);
   setTicked([]);
   ```
 
-  A setter changes nothing in two cases:
-  - Its page has left, or Back or Forward has gone to another entry, also while Back loads the page before it. A page that sets a value as it unmounts writes nothing into the next page's entry.
-  - The router is stepping back to the page's entry, after a guard held Back or Forward or when the page Back went to did not come. The browser is on the other entry until then.
+  While a navigation is pending, the current page and its shared layouts can still update their own entry. If the browser already shows another address, the router keeps those changes in memory until it can write them on return. Writes pause while the browser steps back after a guard or a failure. Once another entry takes over on screen, the old setter stops working.
 - **Other keys stay.** The router keeps its entry key, the entry's place in the tab's history and these values under keys of its own in `history.state`. It keeps what an app or a library put there when it replaces the entry. A navigation that loads a document (another origin, `reloadDocument`, a new build) carries no values. For the entry's place, see [Holding a navigation](#holding-a-navigation).
 
 ### Refreshing a page Back shows
@@ -1727,7 +1725,7 @@ A page with unsaved changes protected by `useNavigationGuard` stays on screen un
 
 An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.
 
-Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the destination commits.
+Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. An account change discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the destination commits.
 
 When cookies change, a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the navigation fails, the router fetches the original page again. The loading component stays visible until the fresh page arrives. If that request also fails, the error page appears.
 
@@ -13457,6 +13455,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Fixed
 
+- When Back or Forward needs a server request, a redirect now updates the address of that history entry. If the destination downloads a file instead, the browser returns to the entry for the page still on screen.
 - After a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
 
 ## [0.0.7] - 2026-12-12

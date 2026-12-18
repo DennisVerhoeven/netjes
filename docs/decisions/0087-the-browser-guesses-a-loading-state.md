@@ -10,6 +10,8 @@ The browser needs a page's file name to show its loading state before the server
 
 Use the file names, base path, locale and mounts to guess a loading state only. When the match is ambiguous, leave the current page visible. Keep the shared layouts and show the first loading state below them, falling back to the deepest shared layout's own. Give a fast answer 100 milliseconds to arrive first.
 
+One navigation owns two entries, the page on screen and the destination. It tracks their addresses, positions in history, values, scroll positions, focus and titles as they become known. The page and shared layouts write to the outgoing entry even when the browser already shows the destination address. Early layouts write to the destination and lose those edits if the account changes. One operation ends the navigation by keeping the destination, returning to the outgoing entry or handing control to the browser.
+
 Always request the original URL. Only the server chooses the page, runs authorization and supplies data. A mistaken guess can show the wrong fallback or none at all. It cannot select a loader, provide props or override a redirect. Loading components must be safe to show to anyone.
 
 ## Consequences

@@ -20,6 +20,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Fixed
 
+- When Back or Forward needs a server request, a redirect now updates the address of that history entry. If the destination downloads a file instead, the browser returns to the entry for the page still on screen.
 - After a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
 
 ## [0.0.7] - 2026-12-12
