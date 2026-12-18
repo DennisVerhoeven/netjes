@@ -444,6 +444,26 @@ describe('one visitor at a time', () => {
     expect((await data(worker, '/a')).text).not.toContain('"visitor":"A"');
   });
 
+  it.each(['A', 'B', 'anon'])('checks visitor %s before the end of a layout stream', async scope => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    network.route('/other', () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        body = controller;
+        controller.enqueue(new TextEncoder().encode('{"kind":"layout"}\n'));
+      },
+    }), { headers: { 'Content-Type': 'application/x-ndjson', 'X-Netjes-Offline-Scope': scope } }));
+    const event = payloadRequest(ORIGIN + '/other', { 'X-Netjes-Parts': '1' });
+    expect(worker.handle(event)).toBe(true);
+    const response = await event.answer();
+    await event.done();
+    expect(storage.holding(payloadKey('/a')).length).toBe(scope === 'A' ? 1 : 0);
+    expect(storage.holding(payloadKey('/other'))).toEqual([]);
+    body.error(new Error('interrupted'));
+    await expect(response.text()).rejects.toThrow();
+  });
+
   it("stores a visitor's pages in one cache named after the scope", async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a', '/b');
