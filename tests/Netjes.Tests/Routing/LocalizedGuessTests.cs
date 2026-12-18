@@ -101,7 +101,7 @@ public class LocalizedGuessTests
             {
                 var data = await app.GetDataJsonAsync(url);
                 Assert.Equal(200, (int?)data["status"]);
-                answers.Add(new { url, page = data["page"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
+                answers.Add(new { url, page = data["page"], mounts = data["mounts"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
             }
             rows.Add(JsonSerializer.Serialize(new
             {
@@ -117,7 +117,8 @@ public class LocalizedGuessTests
 
     /// <summary>
     /// Page folders nobody would pick by hand: literal language folders beside their siblings, catch-alls beside and below
-    /// the language folder. The seed is the app's number, so a failure is the same app every time.
+    /// the language folder, its name in another case than the option's, packages beside all of them. The seed is the app's
+    /// number, so a failure is the same app every time.
     /// </summary>
     [Fact]
     public async Task BrowserMatchesTheServerInGeneratedApps()
@@ -149,6 +150,12 @@ public class LocalizedGuessTests
                 }
             }
             var prefixed = random.Next(2) == 0;
+            var (folderName, parameter) = random.Next(4) switch { 0 => ("[Lang]", "lang"), 1 => ("[lang]", "LANG"), _ => ("[lang]", "lang") };
+            files = [.. files.Select(f => f.Replace("[lang]", folderName))];
+            string[] packageFiles = ["page.tsx", "loading.tsx", "view/page.tsx"];
+            var mounts = new Dictionary<string, string>();
+            if (random.Next(3) > 0) mounts["shop"] = (random.Next(4) == 0 ? "" : "/(team)/[lang]") + (random.Next(3) == 0 ? "/[tenant]" : "") + "/shop";
+            if (random.Next(3) == 0) mounts["info"] = (random.Next(2) == 0 ? mounts.GetValueOrDefault("shop") : "/[LANG]/(world)") + "/info";
             TestApp app;
             try
             {
@@ -156,9 +163,19 @@ public class LocalizedGuessTests
                     services: s => s.AddNetjesLocalization(o =>
                     {
                         o.SupportedCultures = ["en", "nl"];
+                        o.RouteParameter = parameter;
                         o.PrefixDefaultLocale = prefixed;
                     }),
-                    configureApp: a => a.UseNetjesLocalization());
+                    configureApp: a => a.UseNetjesLocalization(),
+                    prepareRoot: dir =>
+                    {
+                        foreach (var name in mounts.Keys) TestPagePackage.Install(dir, packageFiles, name);
+                    },
+                    map: a =>
+                    {
+                        foreach (var (name, prefix) in mounts)
+                            a.MapPagePackage(new PagePackage(name, typeof(TestPagePackage).Assembly), prefix);
+                    });
             }
             catch (RouteConflictException)
             {
@@ -169,13 +186,14 @@ public class LocalizedGuessTests
             var targets = new List<object>();
             JsonNode? source = null;
             foreach (var url in words.SelectMany(a => words.Select(b => $"/{a}/{b}")).Concat(words.Select(a => "/" + a)).Append("/")
-                .Concat(Enumerable.Range(0, 12).Select(_ => "/" + string.Join('/', random.GetItems(words, 3)))).Distinct())
+                .Concat(Enumerable.Range(0, 12).Select(_ => "/" + string.Join('/', random.GetItems(words, 3))))
+                .Concat(new[] { "", "/nl", "/EN" }.SelectMany(p => new[] { "/shop", "/shop/view", "/x/shop", "/info", "/shop/info", "/x/shop/info" }.Select(s => p + s))).Distinct())
             {
                 using var response = await app.GetDataAsync(url);
                 if (!response.IsSuccessStatusCode) continue;
                 var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
                 if (data["page"] is null) continue; // A redirect to the address without the default language.
-                targets.Add(new { url, page = (string?)data["page"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
+                targets.Add(new { url, page = (string?)data["page"], mounts = data["mounts"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
                 if (source is not null) continue;
                 using var document = await app.GetDocumentAsync(url);
                 source = app.Renderer.LastPayload;
@@ -184,8 +202,10 @@ public class LocalizedGuessTests
             Interlocked.Add(ref compared, targets.Count);
             rows.Add(JsonSerializer.Serialize(new
             {
-                shape = new { seed, prefixed, files }, files, targets,
-                contexts = new[] { new { basePath = "", locale = source["locale"], localeAlternates = source["localeAlternates"],
+                shape = new { seed, prefixed, parameter, files, mounts }, targets,
+                files = files.Concat(mounts.Keys.SelectMany(name => packageFiles.Select(file => $"{name}/app/{file}"))),
+                contexts = new[] { new { basePath = "", locale = source["locale"], localeAlternates = source["localeAlternates"], mounts = source["mounts"],
+                    mountFolders = source["document"]!["mountFolders"], localeParameter = source["document"]!["localeParameter"],
                     unprefixedLocales = source["document"]!["unprefixedLocales"] } }
             }));
         });

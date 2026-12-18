@@ -35,6 +35,18 @@ it('asks for a page at the address itself before the one below the default langu
   expect(page('/items/1/a')).toBe(files[0]);
 });
 
+it('reads the language folder and a language in any case, and spells the language as configured', () => {
+  const files = ['app/page.tsx', 'app/[Lang]/store/page.tsx', 'app/[Lang]/page.tsx', 'pkg/app/page.tsx'];
+  const context = {mounts:{pkg:null}, mountFolders:{pkg:'[lang]/shop'}};
+  const guess = (path: string, more: object) => guessSegments(new URL(path, location.href), files, {...context, ...more});
+  const unprefixed = {localeParameter:'LANG', unprefixedLocales:['en','pt-BR']};
+  expect(guess('/store', unprefixed)).toMatchObject({page:files[1], mounts:{pkg:'/shop'}});
+  expect(guess('/PT-br/store', unprefixed)).toMatchObject({page:files[1], mounts:{pkg:'/pt-BR/shop'}});
+  // A page outside the language folder has no address for a package below it.
+  expect(guess('/', unprefixed)).toMatchObject({page:files[0], mounts:{pkg:null}});
+  expect(guess('/PT-br/store', {locale:'en', localeAlternates:{en:'/en','pt-BR':'/pt-BR'}})).toMatchObject({page:files[1], mounts:{pkg:'/pt-BR/shop'}});
+});
+
 for (const guess of guesses) it(`matches the endpoint for ${guess.url}`, () => {
   const result = guessSegments(new URL(guess.url, location.href), guess.files, {
     ...guess, unprefixedLocales: guess.prefixDefaultLocale === false ? ['en','nl'] : undefined,

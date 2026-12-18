@@ -8,14 +8,17 @@ let checked = 0;
 const missed = [];
 for (const line of readFileSync(0,'utf8').trim().split('\n')) {
   const {shape,files,contexts,targets} = JSON.parse(line);
-  for (const context of contexts) for (const {url,page,ids} of targets) {
-    if (!context.mounts) delete context.mounts;
+  for (const context of contexts) for (const {url,page,ids,mounts} of targets) {
+    for (const key of Object.keys(context)) if (context[key] === null) delete context[key];
     if (context.basePath !== (url.startsWith('/base/') ? '/base' : '')) continue;
     const label = JSON.stringify({shape,from:context.path,url});
     const result = guessSegments(new URL(url,location.href),files,context);
     checked++;
     if (!result) { missed.push(label); continue; }
     deepStrictEqual([result.page,result.segments.map(s=>s.id)], [page,ids], label);
+    // Without the list of languages the browser can't respell one that the address has in another case.
+    const spelled = (/** @type {unknown} */ value) => context.unprefixedLocales ? value : JSON.parse(JSON.stringify(value).toLowerCase());
+    if (mounts) deepStrictEqual(spelled(result.mounts), spelled(mounts), label);
   }
 }
 strictEqual(checked, Number(process.argv[2]));

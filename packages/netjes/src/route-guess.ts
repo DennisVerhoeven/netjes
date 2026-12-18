@@ -1,7 +1,7 @@
 import type { PagePayload, Params, SegmentRef } from './payload.ts';
 import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, routedFiles, segmentsFor } from './segments.ts';
 
-type Context = Partial<Pick<PagePayload, 'basePath' | 'mounts'>> & {
+type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts'>> & {
   appDir?: string;
   localeParameter?: string;
   /** Accepted language prefixes when the first (default) language can omit its prefix. */
@@ -46,8 +46,10 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
       cache.set(files, index);
     }
     const { routes, mounts } = index.compiled;
-    const language = `[${context.localeParameter ?? 'lang'}]`;
-    const unprefixed = context.unprefixedLocales && !context.unprefixedLocales.some(l => l.toLowerCase() === path[0]?.toLowerCase());
+    // The server ignores case in the parameter's name and in a culture, which it then spells as configured.
+    const isLanguage = (part?: string) => part?.toLowerCase() === `[${context.localeParameter ?? 'lang'}]`.toLowerCase();
+    const sameCase = (value: string, names: readonly string[]) => names.find(n => n.toLowerCase() === value.toLowerCase());
+    const unprefixed = context.unprefixedLocales && !sameCase(path[0] ?? '', context.unprefixedLocales);
     // The winner of routing, null when two routes tie.
     const match = () => {
       let winner;
@@ -66,19 +68,22 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
     let winner = match();
     if (winner === null) return;
     // As the server does: an address that no page outside the language folder owns is asked again with the default language in front.
-    if (unprefixed && (!winner || winner.parts[0] === language)) {
+    const localized = unprefixed && (!winner || isLanguage(winner.parts[0]));
+    if (localized) {
       path.unshift(context.unprefixedLocales![0]!);
       winner = match();
-      if (winner?.parts[0] !== language) return;
+      if (!winner || !isLanguage(winner.parts[0])) return;
     }
     if (!winner || !mounts.length) return winner;
+    const locales = context.unprefixedLocales ?? [context.locale ?? '', ...Object.keys(context.localeAlternates ?? {})];
     const params: Params = {};
     winner.parts.forEach((part, i) => {
-      if (part.startsWith('[') && !part.includes('...')) params[part.slice(1, -1)] = path[i]!;
+      if (part.startsWith('[') && !part.includes('...')) params[part.slice(1, -1).toLowerCase()] = isLanguage(part) ? sameCase(path[i]!, locales) ?? path[i]! : path[i]!;
     });
-    const destination = unprefixed ? mounts.map(m => ({
-      ...m, folder: m.folder.split('/').filter(f => !isGroup(f)).filter((f, i) => i !== 0 || f !== language).join('/'),
-    })) : mounts;
+    const destination = mounts.map(m => ({
+      ...m, folder: m.folder.split('/').filter(f => !isGroup(f)).map(f => f.startsWith('[') ? f.toLowerCase() : f)
+        .filter((f, i) => !(localized && i === 0 && isLanguage(f))).join('/'),
+    }));
     return { page: winner.page, segments: winner.segments, mounts: mountUrls(destination, params) };
   } catch {
     // Invalid escapes or conflicting convention files cannot block navigation.
