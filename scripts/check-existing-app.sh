@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise an existing app outside the repository's SDK and test settings.
 set -euo pipefail
-stage=page
+stage=failures
 from=0.0.7
 to=tree
 browser=true
@@ -18,7 +18,7 @@ while (($#)); do
   esac
   shift 2
 done
-[[ $stage == before || $stage == add || $stage == page ]] || exit 2
+[[ $stage == before || $stage == add || $stage == page || $stage == failures ]] || exit 2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 helpers=$root/scripts/existing-app
@@ -123,6 +123,7 @@ stop
 
 add_page() {
   node "$helpers/follow-guide.mjs" page
+  node "$helpers/follow-guide.mjs" health
   sed -i '/<DefaultItemExcludes>/a\    <DefaultItemExcludes>$(DefaultItemExcludes);e2e/**</DefaultItemExcludes>' Depot.csproj
   cp -r "$overlay/files/." .
   npm install -D @playwright/test
@@ -142,4 +143,43 @@ if $browser; then
   npx playwright install chromium
   DEPOT_URL=$base npx playwright test existing.spec.ts
 fi
+stop
+[[ $stage != page ]] || exit 0
+stale() {
+  local rc=0
+  npx netjes generate --check >"$work/stale" 2>&1 || rc=$?
+  [[ $rc == 1 ]]
+  grep -i 'instructions' "$work/stale"
+  npx netjes info | grep 'generated/netjes.ts is older'
+}
+missing_node() {
+  local rc=0
+  (cd "$work/page" && Depot__DataFile=$data Netjes__NodeExecutable=depot-missing-node timeout 20 dotnet Depot.dll --urls "$base") >"$work/node" 2>&1 || rc=$?
+  [[ $rc == 1 ]]
+  [[ $(grep -c 'Node.js' "$work/node") == 1 ]]
+  grep -F 'Set Netjes:NodeExecutable' "$work/node"
+}
+
+npx netjes routes --json | node "$helpers/routes.mjs"
+sed -i 's/string Note);/string Note, string Instructions = "");/' Features/Account/AccountPage.cs
+stale
+publish stale
+npx netjes generate
+npx netjes generate --check
+
+missing_node
+mkdir "$work/path"
+for tool in dotnet sh; do ln -s "$(command -v "$tool")" "$work/path/$tool"; done
+if PATH=$work/path dotnet publish -c Release -o "$work/no-npm" >"$work/npm" 2>&1; then exit 1; fi
+grep -F 'The command "npm run build" exited with code 127' "$work/npm"
+
+start page
+visitor login
+child=$(pgrep -P "$pid" -f 'netjes-sidecar\.mjs')
+[[ $child =~ ^[0-9]+$ ]]
+kill -KILL "$child"
+node "$helpers/restart.mjs" "$base" "$work/visitor" "$work/before.json"
+ready "$base"
+visitor rendered
+compare
 stop

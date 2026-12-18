@@ -22,6 +22,7 @@ const document = await fetch(account, { headers, redirect: 'manual' });
 assert.equal(document.status, 200);
 const html = await document.text();
 assert.ok(html.includes('Ada'));
+if (operation === 'rendered') assert.match(html, /<h1[^>]*>Ada/);
 if (operation === 'login' || operation === 'capture') {
   const response = await fetch(account, { headers: { ...headers, ...data } });
   const { antiforgery, version } = await response.json();

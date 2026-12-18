@@ -18,7 +18,7 @@ public static class AccountPage
         app.MapPageLoader("/account", (ClaimsPrincipal user, HttpRequest request) =>
         {
             var name = user.Identity!.Name!;
-            return Page.Props(new Account(name, request.Host.Value, parcels[1], notes.GetValueOrDefault(name, "")));
+            return Page.Props(new Account(name, request.Host.ToString(), parcels[1], notes.GetValueOrDefault(name, "")));
         }).RequireAuthorization();
 
         app.MapAction("account.save", ([FromForm] Delivery input, ClaimsPrincipal user) =>

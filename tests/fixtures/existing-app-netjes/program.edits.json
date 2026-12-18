@@ -9,5 +9,8 @@
   "page": [
     ["        else", "            if (context.Request.Path.StartsWithSegments(\"/account\"))\n                return Page.RedirectToSignIn(context.HttpContext, \"/login\", \"ReturnUrl\");\n            else"],
     ["app.MapHealthChecks(\"/health\");", "app.MapAccount(parcels);"]
+  ],
+  "health": [
+    ["builder.Services.AddNetjes();", "builder.Services.AddHealthChecks().AddNetjes();"]
   ]
 }

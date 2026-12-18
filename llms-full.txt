@@ -1165,6 +1165,12 @@ Exclude nested projects and browser tests in the web project's property group.
 
 For a custom factory follow [the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project). Depot's tests use plain `WebApplicationFactory<Program>`. The check adds [a hosting startup](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/testing/DepotHosting.cs) to the test assembly and sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests` only for that process. Development mode reads page files from disk. A test renderer returns the payload without starting Node and the tests leave generated types alone. The published app checks the real rendering separately.
 
+## When something is missing
+
+- After changing a C# record, `npx netjes info` can warn that `generated/netjes.ts` is older. Run `npx netjes generate --check` to see the differing line and exit code 1. Publish can succeed with stale types. Run `npx netjes generate`, check again and commit the file.
+- A Linux publish without npm on the path reports that `npm run build` exited with code 127. Install Node and npm on the build host. At runtime a missing Node executable stops the entire app with exit code 1, including the old endpoints. The startup error names Node.js and the path. Install Node or set `Netjes__NodeExecutable` to its executable.
+- If Node exits after startup, the host restarts it. Register `builder.Services.AddHealthChecks().AddNetjes();` and map a [health endpoint](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#health-checks). It returns 503 during the gap. Depot still answers the API and tracking requests. With the default client fallback a signed-in visitor gets a 200 document for the account page. Once health returns 200, the server renders it again with the same cookie.
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md -->
 
 # Routing
