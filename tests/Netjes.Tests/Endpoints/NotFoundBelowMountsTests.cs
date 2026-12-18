@@ -39,7 +39,7 @@ public class NotFoundBelowMountsTests
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "ada")], Scheme.Name)), Scheme.Name)));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "ada.lovelace")], Scheme.Name)), Scheme.Name)));
     }
 
     /// <summary>
@@ -132,14 +132,14 @@ public class NotFoundBelowMountsTests
         var document = await app.GetDocumentAsync(url);
 
         // As on the desk's own page: the loader runs for Ada, whom only the back office's scheme signs in.
-        Assert.Equal("ada", DeskStaff(page));
+        Assert.Equal("ada.lovelace", DeskStaff(page));
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal($"{Inner}/app/not-found.tsx", (string?)payload["page"]);
         Assert.Equal(["app", "app/staff", "app/staff/(desk)", "app/staff/(desk)/help"], Ids(payload));
-        Assert.Equal("ada", DeskStaff(payload));
+        Assert.Equal("ada.lovelace", DeskStaff(payload));
         Assert.Equal(HttpStatusCode.NotFound, document.StatusCode);
         Assert.Equal($"{Inner}/app/not-found.tsx", (string?)app.Renderer.LastPayload["page"]);
-        Assert.Equal("ada", DeskStaff(app.Renderer.LastPayload));
+        Assert.Equal("ada.lovelace", DeskStaff(app.Renderer.LastPayload));
         Assert.Equal(0, desk.SignOuts);
         Assert.Equal(3, desk.Calls);
     }
@@ -182,7 +182,8 @@ public class NotFoundBelowMountsTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal($"{Outer}/app/not-found.tsx", (string?)payload["page"]);
         Assert.Equal(["app", "app/staff"], Ids(payload));
-        Assert.DoesNotContain("ada", body);
+        // The dot keeps the name apart from the random antiforgery token in the same answer.
+        Assert.DoesNotContain("ada.lovelace", body);
         Assert.Equal(HttpStatusCode.NotFound, document.StatusCode);
         Assert.Equal($"{Outer}/app/not-found.tsx", (string?)app.Renderer.LastPayload["page"]);
         Assert.Equal(0, desk.Calls);
@@ -265,8 +266,8 @@ public class NotFoundBelowMountsTests
         {
             // Inside the desk, for the user the back office signs in, as on its pages.
             Assert.Equal($"{Inner}/app/not-found.tsx", (string?)inner.Payload["page"]);
-            Assert.Equal("ada", DeskStaff(inner.Payload));
-            Assert.Equal("ada", DeskStaff(documentPayload));
+            Assert.Equal("ada.lovelace", DeskStaff(inner.Payload));
+            Assert.Equal("ada.lovelace", DeskStaff(documentPayload));
             Assert.Equal(HttpStatusCode.OK, deskPage.Status);
             Assert.Equal(3, desk.Calls);
         }
@@ -275,10 +276,10 @@ public class NotFoundBelowMountsTests
             // The nearest not-found above the desk, which neither runs nor reaches the visitor.
             Assert.Equal($"{Outer}/app/not-found.tsx", (string?)inner.Payload["page"]);
             Assert.Equal(["app", "app/staff"], Ids(inner.Payload));
-            Assert.DoesNotContain("ada", inner.Body);
+            Assert.DoesNotContain("ada.lovelace", inner.Body);
             Assert.Equal($"{Outer}/app/not-found.tsx", (string?)documentPayload["page"]);
             Assert.Equal(HttpStatusCode.Unauthorized, deskPage.Status);
-            Assert.DoesNotContain("ada", deskPage.Body);
+            Assert.DoesNotContain("ada.lovelace", deskPage.Body);
             Assert.Equal(0, desk.Calls);
         }
     }

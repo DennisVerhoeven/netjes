@@ -129,7 +129,7 @@ public class RateLimitTests
         var token = await TokenAsync(app);
 
         var response = await app.Client.SendAsync(Post(javaScript, "/guestbook?from=home", token,
-            ("name", "Ada"), ("message", "Hi"), ("mood", "happy"), ("newPassword", "s3cret"), ("note", "undeclared")), Ct);
+            ("name", "Ada.Lovelace"), ("message", "Hi"), ("mood", "happy"), ("newPassword", "s3cret"), ("note", "undeclared")), Ct);
         var page = await PageOf(javaScript, response, app);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
@@ -146,7 +146,7 @@ public class RateLimitTests
         Assert.Equal(429, (int?)state["status"]);
         Assert.Equal("Too many requests. Try again later.", (string?)state["errors"]![""]![0]);
         Assert.Equal(["name", "message", "mood"], state["values"]!.AsObject().Select(v => v.Key));
-        Assert.Equal("Ada", (string?)state["values"]!["name"]);
+        Assert.Equal("Ada.Lovelace", (string?)state["values"]!["name"]);
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.DoesNotContain("s3cret", body);
         Assert.DoesNotContain(app.Renderer.Payloads, p => p.Contains("s3cret", StringComparison.Ordinal));
@@ -161,7 +161,7 @@ public class RateLimitTests
         await using var app = await StartAsync(calls, onRejected: context => Page.TooManyRequests(context, "Slow down, " + context.HttpContext.Request.Path));
         var token = await TokenAsync(app);
 
-        var response = await app.Client.SendAsync(Post(javaScript, "/guestbook", token, ("name", "Ada")), Ct);
+        var response = await app.Client.SendAsync(Post(javaScript, "/guestbook", token, ("name", "Ada.Lovelace")), Ct);
         var page = await PageOf(javaScript, response, app);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
@@ -170,7 +170,7 @@ public class RateLimitTests
 
     /// <summary>
     /// An empty 429, which Netjes answers with the error page: no form state, and nothing of what was posted in a payload
-    /// or in the body.
+    /// or in the body. The name has a dot, which the random antiforgery token beside it never contains.
     /// </summary>
     private static async Task AssertHandsNothingBack(bool javaScript, HttpResponseMessage response, TestApp app)
     {
@@ -180,8 +180,8 @@ public class RateLimitTests
         Assert.Equal(429, (int?)page["status"]);
         Assert.Equal("app/error.tsx", (string?)page["page"]);
         Assert.Null(page["actionState"]);
-        Assert.DoesNotContain(app.Renderer.Payloads, p => p.Contains("actionState", StringComparison.Ordinal) || p.Contains("Ada", StringComparison.Ordinal));
-        Assert.DoesNotContain("Ada", await response.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain(app.Renderer.Payloads, p => p.Contains("actionState", StringComparison.Ordinal) || p.Contains("Ada.Lovelace", StringComparison.Ordinal));
+        Assert.DoesNotContain("Ada.Lovelace", await response.Content.ReadAsStringAsync(Ct));
     }
 
     // A server action's form posted without JavaScript takes its own way back, to the page at its return URL.
@@ -197,7 +197,7 @@ public class RateLimitTests
         var token = await TokenAsync(app);
 
         var response = await app.Client.SendAsync(
-            Post(javaScript, url, token with { Value = "forged" }, ("name", "<b>Ada</b>"), ("__netjes_return", "/guestbook")), Ct);
+            Post(javaScript, url, token with { Value = "forged" }, ("name", "<b>Ada.Lovelace</b>"), ("__netjes_return", "/guestbook")), Ct);
 
         await AssertHandsNothingBack(javaScript, response, app);
         Assert.Equal("30", response.Headers.GetValues("Retry-After").Single());
@@ -214,7 +214,7 @@ public class RateLimitTests
         await using var app = await StartAsync(calls);
         var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new FormUrlEncodedContent([new("name", "<b>Ada</b>"), new("__netjes_return", "/guestbook")]),
+            Content = new FormUrlEncodedContent([new("name", "<b>Ada.Lovelace</b>"), new("__netjes_return", "/guestbook")]),
         };
         if (javaScript)
         {
@@ -239,15 +239,15 @@ public class RateLimitTests
         var calls = new List<string>();
         await using var app = await StartAsync(calls);
         var token = await TokenAsync(app);
-        var request = Post(javaScript, url, token, ("name", "<b>Ada</b>"), ("__netjes_return", "/guestbook"));
+        var request = Post(javaScript, url, token, ("name", "<b>Ada.Lovelace</b>"), ("__netjes_return", "/guestbook"));
         request.Headers.Add(header, value);
 
         var response = await app.Client.SendAsync(request, Ct);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.Empty(calls);
-        Assert.DoesNotContain(app.Renderer.Payloads, p => p.Contains("actionState", StringComparison.Ordinal) || p.Contains("Ada", StringComparison.Ordinal));
-        Assert.DoesNotContain("Ada", await response.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain(app.Renderer.Payloads, p => p.Contains("actionState", StringComparison.Ordinal) || p.Contains("Ada.Lovelace", StringComparison.Ordinal));
+        Assert.DoesNotContain("Ada.Lovelace", await response.Content.ReadAsStringAsync(Ct));
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public class RateLimitTests
         await using var app = await StartAsync(calls);
         var token = await TokenAsync(app);
 
-        var response = await app.Client.SendAsync(Post(javaScript: true, "/_netjes/actions/guestbook.sign", token, ("name", "Ada"), ("newPassword", "s3cret")), Ct);
+        var response = await app.Client.SendAsync(Post(javaScript: true, "/_netjes/actions/guestbook.sign", token, ("name", "Ada.Lovelace"), ("newPassword", "s3cret")), Ct);
         var answer = await JsonOf(response);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
@@ -280,7 +280,7 @@ public class RateLimitTests
         var token = await TokenAsync(app);
 
         var response = await app.Client.SendAsync(Post(javaScript: false, "/_netjes/actions/guestbook.sign", token,
-            ("name", "Ada"), ("message", "Hi"), ("newPassword", "s3cret"), ("__netjes_return", "/guestbook?from=home")), Ct);
+            ("name", "Ada.Lovelace"), ("message", "Hi"), ("newPassword", "s3cret"), ("__netjes_return", "/guestbook?from=home")), Ct);
         var page = app.Renderer.LastPayload;
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
@@ -323,7 +323,7 @@ public class RateLimitTests
         await using var app = await StartAsync(calls, sayWhen: false);
         var token = await TokenAsync(app);
 
-        var response = await app.Client.SendAsync(Post(javaScript: true, "/guestbook", token, ("name", "Ada")), Ct);
+        var response = await app.Client.SendAsync(Post(javaScript: true, "/guestbook", token, ("name", "Ada.Lovelace")), Ct);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.False(response.Headers.Contains("Retry-After"));
