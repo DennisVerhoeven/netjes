@@ -430,6 +430,20 @@ describe('storing pages', () => {
 });
 
 describe('one visitor at a time', () => {
+  it('clears the previous visitor’s pages on a streamed response without storing the parts', async () => {
+    const worker = await start();
+    await storeAs(worker, 'A', '/a');
+    network.route('/other', () => new Response('{"kind":"layout"}\n{"kind":"page"}\n', {
+      headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store, private', 'X-Netjes-Offline-Scope': 'B' },
+    }));
+    expect((await data(worker, '/other', { 'X-Netjes-Parts': '1' })).text).toContain('"layout"');
+    expect(storage.holding(payloadKey('/other'))).toEqual([]);
+    expect(storage.holding(documentKey('/a'))).toEqual([]);
+    expect(storage.holding(payloadKey('/a'))).toEqual([]);
+    network.state = 'down';
+    expect((await data(worker, '/a')).text).not.toContain('"visitor":"A"');
+  });
+
   it("stores a visitor's pages in one cache named after the scope", async () => {
     const worker = await start();
     await storeAs(worker, 'A', '/a', '/b');

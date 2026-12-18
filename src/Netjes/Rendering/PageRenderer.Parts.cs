@@ -25,7 +25,7 @@ internal sealed partial class PageRenderer
             || http.Request.Headers[NetjesHeaders.Parts] != "1" || metadata?.GetMetadata<PageRouteMetadata>()?.IsLoader != true
             || metadata.GetMetadata<CachedPageMetadata>() != null || metadata.GetMetadata<IOutputCachePolicy>() != null
             || metadata.GetMetadata<OutputCacheAttribute>() != null || http.Features.Get<IOutputCacheFeature>()?.Context.AllowCacheStorage == true
-            || RouteOf(http) is not { } route || _whole.ContainsKey(route.Pattern))
+            || !offline.CanStream(http) || RouteOf(http) is not { } route || _whole.ContainsKey(route.Pattern))
         {
             return await next(call);
         }
@@ -70,6 +70,7 @@ internal sealed partial class PageRenderer
         if (collector.Values.Count != 0) return;
         if (!SendingParts(http))
         {
+            OfflinePages.MarkPageResponse(http);
             http.Items[typeof(Parts)] = new Parts(AntiforgeryFor(http));
             http.Response.Headers.Append("Vary", "X-Netjes-Data, X-Netjes-Segments, X-Netjes-Parts");
             NoStore.Force(http, "no-store, private");

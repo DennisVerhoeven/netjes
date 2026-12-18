@@ -63,6 +63,14 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     /// <summary>The request's endpoint is <c>AvailableOffline()</c>.</summary>
     public static bool IsOptedIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<OfflinePageMetadata>() is not null;
 
+    // Only whole pages can be stored. Other responses must identify the visitor at the first flush.
+    public bool CanStream(HttpContext http) =>
+        !IsOptedIn(http) && (!AnyOptedIn || (http.Items.ContainsKey(ScopedKey)
+            && AuthenticationReady(http) && ScopeOf(http.User) != Unknown));
+
+    private bool AuthenticationReady(HttpContext http) =>
+        !_authenticates || http.Features.Get<IAuthenticationFeature>() is not null;
+
     /// <summary>
     /// The renderer wrote this page (a page, a boundary or a payload), so it carries the scope whatever endpoint it came
     /// from, also when the output cache answers with it later (<see cref="PageResponseHeader"/>). Nothing else is marked:
@@ -100,7 +108,7 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
 
                 // A stored entry of the output cache may hold an old one.
                 http.Response.Headers.Remove(NetjesHeaders.OfflineScope);
-                if (pages._authenticates && http.Features.Get<IAuthenticationFeature>() is null)
+                if (!pages.AuthenticationReady(http))
                 {
                     // Authentication has not run: say nothing.
                     http.Response.Headers.Remove(NetjesHeaders.Offline);
