@@ -2658,6 +2658,8 @@ app.MapPageLoader("/articles", (ArticleStore store) => Page.Props(new { Items = 
 
 On an eligible client request the layout loaders run one after another, outermost first, then the page loader. Each layout must check access to its own data before returning it. A layout that refuses access stops the chain before the page loader runs. Keep the page's checks too. Documents, cached pages and requests without the parts header keep the usual order. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
 
+A page marked `.AvailableOffline()` always answers whole, and other pages in an offline-enabled app send the visitor’s scope before the first part or answer whole if the scope is unknown.
+
 Before opting in, finish all header work before the first layout line. Check the page loader, inner layout loaders and middleware. A loader that checks `Response.HasStarted` can silently skip a cookie. A middleware callback registered with `OnStarting` can run before the loader supplies the value it needs. Neither case gives the server a write to detect. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave such pages on whole responses.
 
 When the server detects a late write, it asks the browser to fetch the page once more without parts. The loader can run twice, so keep reads safe to repeat. That server instance remembers the pattern and sends whole responses thereafter. Development logs identify the route and the write.
@@ -4895,6 +4897,7 @@ Offline pages let a few pages open without a network. Examples are an installed 
   - `unknown` when the server cannot tell the users apart.
 
   Three exceptions. A page with scope `unknown` is never marked `X-Netjes-Offline: 1`. In an app that registers authentication, a page Netjes answers before the app's authentication middleware carries neither header. Redirects and other responses carry no scope.
+- **Offline pages answer whole.** A [navigation in parts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first) to another page sends the scope before the first layout so the worker can clear a previous visitor’s pages.
 - **Your service worker stores and serves.** `offlinePages()` from `netjes/service-worker` takes the worker's events. It stores what the server marked and shows the stored copy when the network fails.
 - **Your pages keep and clear.** `keepOffline()` asks the worker to store pages ahead of time. `clearOffline()` deletes every stored page after a sign-out.
 
@@ -13577,6 +13580,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 - Check layouts that read the type or props of `children` to identify a page. With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, React wraps the page and each nested layout even before a click. The wrapper can be the direct child or sit inside the layout’s own template, error boundary or Suspense. A layout can silently stop recognizing the page and reset a form. Pass the information it needs through React context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 - A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
 - When cookies change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
+- Pages marked `.AvailableOffline()` always answer whole. Other pages in an app with offline support send the visitor’s scope before streaming layouts or answer whole when the scope is unknown.
 - Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
 - With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
 
