@@ -19,13 +19,13 @@ function compile(files: readonly string[], context: Context) {
   });
   const routed = routedFiles(files.map(f => f.replace(/^\//, '')), root, mounts);
   const app = appFiles(routed, root);
-  const routes = routed.flatMap(({ id, path }) => {
+  const routes = routed.flatMap(({ id, path, source }) => {
     const parsed = parse(path, root);
     if (!parsed || parsed.name !== 'page' || parsed.folders.some(f => isPrivate(f) || isSlot(f) || f.startsWith('(.)'))) return [];
     const parts = parsed.folders.filter(f => !isGroup(f));
     const rank = parts.map(p => p.startsWith('[[...') ? '1' : p.startsWith('[...') ? '2' : p.startsWith('[') ? '3' : '5').join('') + '4';
-    return [{ page: id, parts, rank, segments: segmentsFor(id, { ...app, slots: new Map() }, parsed.folders, root, {}) }];
-  }).sort((a,b) => a.rank < b.rank ? 1 : a.rank === b.rank ? 0 : -1);
+    return [{ page: id, own: source === 'app', parts, rank, segments: segmentsFor(id, { ...app, slots: new Map() }, parsed.folders, root, {}) }];
+  }).sort((a,b) => a.rank < b.rank ? 1 : a.rank > b.rank ? -1 : Number(b.own) - Number(a.own));
   return { routes, mounts };
 }
 
@@ -53,11 +53,11 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
     const isLanguage = (part?: string) => part?.toLowerCase() === `[${context.localeParameter ?? 'lang'}]`.toLowerCase();
     const sameCase = (value: string, names: readonly string[]) => names.find(n => n.toLowerCase() === value.toLowerCase());
     const unprefixed = context.unprefixedLocales && !sameCase(path[0] ?? '', context.unprefixedLocales);
-    // The winner of routing, null when two routes tie.
+    // The winner of routing, null when two routes tie. An app starts with a page of its own beside a package's only to replace it.
     const match = () => {
       let winner;
       for (const route of routes) {
-        if (winner && winner.rank !== route.rank) break;
+        if (winner && (winner.rank !== route.rank || winner.own !== route.own)) break;
         const { parts } = route;
         const last = parts.at(-1);
         const min = parts.length - (last?.startsWith('[[...') ? 1 : 0);

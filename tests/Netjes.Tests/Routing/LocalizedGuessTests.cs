@@ -117,8 +117,8 @@ public class LocalizedGuessTests
 
     /// <summary>
     /// Page folders nobody would pick by hand: literal language folders beside their siblings, catch-alls beside and below
-    /// the language folder, its name in another case than the option's, packages beside all of them. The seed is the app's
-    /// number, so a failure is the same app every time.
+    /// the language folder, its name in another case than the option's, packages beside all of them, and in every second app
+    /// pages of its own in place of a package's. The seed is the app's number, so a failure is the same app every time.
     /// </summary>
     [Fact]
     public async Task BrowserMatchesTheServerInGeneratedApps()
@@ -128,6 +128,7 @@ public class LocalizedGuessTests
         string[] words = ["en", "nl", "EN", "store", "guide", "x"];
         var rows = new ConcurrentBag<string>();
         var compared = 0;
+        var replaced = 0;
         await Parallel.ForAsync(0, 120, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = TestContext.Current.CancellationToken }, async (seed, _) =>
         {
             var random = new Random(seed);
@@ -156,6 +157,12 @@ public class LocalizedGuessTests
             var mounts = new Dictionary<string, string>();
             if (random.Next(3) > 0) mounts["shop"] = (random.Next(4) == 0 ? "" : "/(team)/[lang]") + (random.Next(3) == 0 ? "/[tenant]" : "") + "/shop";
             if (random.Next(3) == 0) mounts["info"] = (random.Next(2) == 0 ? mounts.GetValueOrDefault("shop") : "/[LANG]/(world)") + "/info";
+            var ownPages = seed % 2 == 0 ? mounts.Values.SelectMany(prefix => new[] { prefix, prefix + "/view" }).ToHashSet() : [];
+            string OwnFolder(string folder) => "app" + folder.Replace("[LANG]", folderName); // The app has one language folder, the package may spell it otherwise.
+            files.UnionWith(ownPages.Select(folder => OwnFolder(folder) + "/page.tsx"));
+            // Windows and macOS have one folder for two names that differ in case only, and then the list isn't what is on the disk.
+            var onDisk = files.SelectMany(f => f.Split('/').Select((_, i) => string.Join('/', f.Split('/').Take(i)))).ToHashSet();
+            Assert.Equal(onDisk.Count, onDisk.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             TestApp app;
             try
             {
@@ -174,7 +181,11 @@ public class LocalizedGuessTests
                     map: a =>
                     {
                         foreach (var (name, prefix) in mounts)
-                            a.MapPagePackage(new PagePackage(name, typeof(TestPagePackage).Assembly), prefix);
+                        {
+                            var mount = a.MapPagePackage(new PagePackage(name, typeof(TestPagePackage).Assembly), prefix);
+                            foreach (var folder in new[] { prefix, prefix + "/view" }.Where(ownPages.Contains))
+                                mount.Override(string.Concat(folder.Split('/').Where(f => f.Length > 0 && f[0] != '(').Select(f => "/" + f)));
+                        }
                     });
             }
             catch (RouteConflictException)
@@ -193,6 +204,7 @@ public class LocalizedGuessTests
                 if (!response.IsSuccessStatusCode) continue;
                 var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
                 if (data["page"] is null) continue; // A redirect to the address without the default language.
+                if (ownPages.Any(folder => OwnFolder(folder) + "/page.tsx" == (string?)data["page"])) Interlocked.Increment(ref replaced);
                 targets.Add(new { url, page = (string?)data["page"], mounts = data["mounts"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
                 if (source is not null) continue;
                 using var document = await app.GetDocumentAsync(url);
@@ -211,6 +223,7 @@ public class LocalizedGuessTests
         });
 
         Assert.True(compared > 2000, $"only {compared} addresses to compare");
+        Assert.True(replaced > 50, $"only {replaced} of them at an app's page in place of a package's");
         await CompareAsync(rows.OrderBy(r => r.Length), compared);
     }
 

@@ -47,6 +47,19 @@ it('reads the language folder and a language in any case, and spells the languag
   expect(guess('/PT-br/store', {locale:'en', localeAlternates:{en:'/en','pt-BR':'/pt-BR'}})).toMatchObject({page:files[1], mounts:{pkg:'/pt-BR/shop'}});
 });
 
+it("finds the app's page that replaces a package's, inside the package's folders", () => {
+  const files = ['app/(team)/desk/page.tsx', 'app/(team)/desk/[id]/page.tsx', 'pkg/app/layout.tsx', 'pkg/app/loading.tsx',
+    'pkg/app/page.tsx', 'pkg/app/[id]/page.tsx', 'pkg/app/people/page.tsx', 'other/app/page.tsx', 'twin/app/page.tsx'];
+  const guess = (path: string) => guessSegments(new URL(path, location.href), files,
+    {mounts:{pkg:'/desk', other:'/same', twin:'/same'}, mountFolders:{pkg:'(team)/desk', other:'same', twin:'same'}});
+  for (const [path, page] of [['/desk', files[0]], ['/desk/7', files[1]], ['/desk/people', 'pkg/app/people/page.tsx']] as const) {
+    expect(guess(path)?.page).toBe(page);
+    expect(guess(path)?.segments.at(-1)).toMatchObject({layout:'pkg/app/layout.tsx', loading:'pkg/app/loading.tsx'});
+  }
+  // No app starts with two packages' pages at one address.
+  expect(guess('/same')).toBeUndefined();
+});
+
 it('declines an address with an empty segment or an escaped slash, which the server routes as it stands', () => {
   const files = ['app/a/b/page.tsx', 'app/a/[...rest]/page.tsx'];
   const page = (path: string) => guessSegments(new URL(path, location.href), files, {basePath:'/site'})?.page;
