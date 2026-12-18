@@ -9,7 +9,7 @@ ASP.NET Core does the routing. Every page file becomes an endpoint with an ordin
 | `page.tsx` | The page for its folder's URL. |
 | `layout.tsx` | Wraps every page below it. Stays mounted across navigations, so its state survives. |
 | `template.tsx` | Like a layout, but remounted on every navigation. |
-| `loading.tsx` | Suspense fallback. Streams first while the page below waits on deferred values or lazy code. |
+| `loading.tsx` | Automatic client navigation feedback after 100 ms and a Suspense fallback for deferred values or lazy code. Keep it safe for every visitor. |
 | `error.tsx` | Error boundary below its layout. Props `{ error, reset }` (`ErrorPageProps`). |
 | `not-found.tsx` | Rendered for `Page.NotFound()` from a loader below it. The root one also renders for unknown URLs, except below a page package's mount, where the package's renders. |
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` and `Page.Unauthorized()`, and for empty 403 and 401 responses from authorization. Without one, the error page renders. |
@@ -214,7 +214,7 @@ So under `MapPages().RequireAuthorization()`, the root `unauthorized.tsx` render
 
 `Page.Render(pattern)` from a minimal API runs the page's layout loaders under that endpoint's authorization. Protect it as the page is.
 
-A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: a page's loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
+A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: on whole responses the page loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
 
 ## Page packages
 
@@ -252,3 +252,9 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 ## More
 
 [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md), [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md) and [Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md) in the guides, and the [React API](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/react-api.md) for every component and hook.
+
+## While a page loads
+
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. When the fallback appears the address changes. Back or a failed navigation restores the previous page. React Activity preserves typed text but stops effects while hidden and restarts them on return.
+
+Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](caching-and-streaming.md#sending-layouts-first) is a separate choice per page.
