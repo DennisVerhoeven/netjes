@@ -1367,6 +1367,7 @@ class Navigator {
     // on the router is on its way to that URL, and a failure is that navigation's, not the post's, so the form does not
     // offer to send it again.
     const at: { url: URL; request: PageRequest } = { url, request };
+    const waitForEntry = () => untilAborted(this.navigation.landing!, controller.signal).catch(() => {});
     const failed = (status: number | null) => {
       if (!this.coveredPageIsStale && options.history === 'none' && !this.navigation.canReturn) {
         // An entry inserted outside the router has no known distance from the page on screen.
@@ -1394,7 +1395,7 @@ class Navigator {
           redirected: options.redirected,
           onRedirect,
         }), controller.signal);
-      if (this.navigation.landing && !(options.refresh && isLoaded(result))) await this.navigation.landing;
+      if (this.navigation.landing && !(options.refresh && isLoaded(result))) await waitForEntry();
       // Superseded by another navigation, or started over because cookies changed: then it ends with the new attempt.
       if (controller.signal.aborted) return navigation.restarted;
       if (navigation.stale && this.coveredPageIsStale) return this.refresh();
@@ -1447,7 +1448,7 @@ class Navigator {
       const scroll = shown.base ? NONE : options.scroll === 'auto' ? (shown.url.pathname === previous.pathname ? NONE : TOP) : options.scroll;
       this.deps.commit(shown, scroll, focusedAtStart, { lineage: this.navigation.lineage, values, restored: false });
     } catch (error) {
-      if (this.navigation.landing) await this.navigation.landing;
+      if (this.navigation.landing) await waitForEntry();
       if (controller.signal.aborted) return navigation.restarted;
       if (this.coveredPageIsStale) return failed(null);
       if (at.request.method === 'POST') {
@@ -1471,7 +1472,7 @@ class Navigator {
       clearTimeout(timer?.timer);
       if (!committed && this.coveredPageIsStale && this.navigation.owns(controller.signal)) {
         // Never uncover a previous account. The document request handles redirects and errors.
-        if (this.navigation.landing) await this.navigation.landing;
+        if (this.navigation.landing) await waitForEntry();
         if (this.navigation.owns(controller.signal)) this.deps.hardNavigate(this.current.url.href, true, true);
       }
       if (this.navigation.active === navigation) {

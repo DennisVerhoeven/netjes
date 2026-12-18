@@ -73,7 +73,7 @@ function edit(id:string) {
 }
 
 const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
-type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice' | 'invalid redirect' | 'handoff';
+type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice' | 'answered' | 'invalid redirect' | 'handoff';
 type Moment = 'before' | 'pending' | 'landed';
 async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
   vi.useFakeTimers();
@@ -176,10 +176,12 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
       });
       await act(() => vi.advanceTimersByTimeAsync(100));
     }
+    let released = false;
     const next = () => {
       switch (follow) {
         case 'hash then push': void router.push('/old#details'); void router.push('/other'); break;
-        case 'twice': void router.push('/new'); void router.replace('/other'); break;
+        case 'answered': void router.push('/new').then(() => { released = true; }); break;
+        case 'twice': void router.push('/new').then(() => { released = true; }); void router.replace('/other'); break;
         case 'push': void router.push('/other'); break;
         case 'replace': void router.replace('/other'); break;
         case 'hash': void router.push('/old#details'); break;
@@ -234,6 +236,8 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
       }
     });
     if (moment === 'pending') await act(async () => next());
+    if (follow === 'answered') await act(async () => { void router.replace('/other'); });
+    if (follow === 'twice' || follow === 'answered') expect(released,'superseded link released').toBe(true);
     if (entries.pending.length) {
       expect.soft(announced(),'silent during rollback').toBe('');
       const local = document.querySelector<HTMLAnchorElement>('#local');
@@ -400,3 +404,6 @@ it('returns from a refused redirect after a switch during a slow push', () =>
   exercise('push','early','failure',true,true,'invalid redirect'));
 it('returns from a document handoff after a switch on Forward', () =>
   exercise('forward','loading','failure',false,true,'handoff'));
+
+it('releases an answered link superseded by replace while rollback is pending', () =>
+  exercise('push','loading','attachment',false,false,'answered','pending'));
