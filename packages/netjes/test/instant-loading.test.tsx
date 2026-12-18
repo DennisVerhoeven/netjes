@@ -464,3 +464,23 @@ it('never intercepts over a page awaiting an account refresh or caches that base
   expect(intercepted).toBeNull();
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it('keeps the provisional push when a guard refuses a two-entry traversal', async () => {
+  const {router, held, answer} = await setup();
+  const push = vi.spyOn(history, 'pushState');
+  const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  const pending = history.state;
+  const traverse = (url: string, state: unknown) => {
+    history.replaceState(state, '', url);
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state})); });
+  };
+  traverse('/held', {__netjesIndex:pending.__netjesIndex - 2});
+  expect(go).toHaveBeenCalledWith(2);
+  traverse('/new', pending);
+  expect(held).toHaveBeenCalledOnce();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+  expect(push).toHaveBeenCalledOnce();
+});

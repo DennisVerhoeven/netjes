@@ -1009,7 +1009,6 @@ class Navigator {
   }
 
   private onPopState(event: PopStateEvent) {
-    this.undoPreview(true);
     const index = readIndex(event.state);
     const puttingBack = this.puttingBack;
     this.puttingBack = null;
@@ -1030,6 +1029,7 @@ class Navigator {
     // place, or it goes on. A step that keeps the page leaves the question open.
     if (!samePage(url, this.current.url)) this.deps.guards.dropAttempt();
     if (!letThrough && this.holdTraversal(url, index)) return;
+    this.undoPreview(true);
     // An entry with no place on the page on screen: a fragment the browser moved to itself (a plain `<a href="#…">`, a
     // fragment typed in the address bar, `location.hash`), which fires `popstate` with no state. It adds an entry after
     // the one on screen, which gets the next place, or replaces that entry when its URL is the one on screen (the same
@@ -1430,7 +1430,17 @@ class Navigator {
         progress.show?.(line);
       };
     }
-    return hit.result.then(
+    // Consuming removes the prefetch from the map. Cancellation now belongs to this navigation,
+    // even when a pending module import or a fetch implementation ignores abort.
+    const consumed = new Promise<LoadResult>((resolve, reject) => {
+      const cancel = () => {
+        reject(signal.reason);
+        hit.controller.abort();
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      hit.result.then(resolve, reject);
+    });
+    return consumed.then(
       (result) =>
         // A page that failed on the server is asked for again: it may answer now.
         'failed' in result
@@ -1438,7 +1448,10 @@ class Navigator {
           : 'payload' in result
             ? { ...result, url: samePage(result.url, url) ? withHash(result.url, url.hash) : result.url }
             : result,
-      () => this.load(url, { method: 'GET' }, signal, { reuseSegments: true }),
+      error => {
+        if (signal.aborted) throw error;
+        return this.load(url, { method: 'GET' }, signal, { reuseSegments: true });
+      },
     );
   }
 

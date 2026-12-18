@@ -254,3 +254,30 @@ it('clears only the pending link when the navigation fails', async () => {
     request.mockRestore();
   }
 });
+
+it('settles a superseded link before its unfinished prefetch answers', async () => {
+  function Label({name}: {name:string}) {
+    return <span>{name}{useLinkStatus().pending ? ' waiting' : ''}</span>;
+  }
+  const initial = {kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{}};
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default: () => <>
+      <Link href="/first"><Label name="first"/></Link>
+      <Link href="/second"><Label name="second"/></Link>
+    </>}),
+  });
+  const request = vi.spyOn(window, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+  try {
+    render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null}/>);
+    fireEvent.mouseEnter(screen.getByText('first'));
+    expect(request).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText('first'));
+    expect(screen.getByText('first waiting')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('second waiting')).toBeTruthy();
+    expect(screen.queryByText('first waiting')).toBeNull();
+  } finally {
+    request.mockRestore();
+  }
+});
