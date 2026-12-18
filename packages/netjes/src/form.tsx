@@ -48,7 +48,7 @@ export function Form({ method = 'get', action, replace = false, reloadDocument =
   const basePath = useBasePath();
   const isFunction = typeof action === 'function';
   const serverAction = actionMetaOf(action);
-  const actionUrl = useViewHref(typeof action === 'string' ? withBasePath(action, basePath) : undefined);
+  const actionUrl = useViewHref(typeof action === 'string' ? withBasePath(action, basePath) : isFunction ? null : undefined);
   const token = method === 'post' || serverAction ? payload.antiforgery : undefined;
   const hidden = (
     <>
@@ -122,7 +122,7 @@ export type SubmitButtonProps = Omit<ComponentPropsWithRef<'button'>, 'type'>;
  */
 export function SubmitButton({ formAction, ...rest }: SubmitButtonProps) {
   const basePath = useBasePath();
-  const href = useViewHref(typeof formAction === 'string' ? withBasePath(formAction, basePath) : undefined);
+  const href = useViewHref(typeof formAction === 'string' ? withBasePath(formAction, basePath) : null);
   const action = typeof formAction === 'string' ? href : formAction;
   return <button type="submit" formAction={action} {...rest} />;
 }

@@ -2136,7 +2136,8 @@ export function useViewUrl() {
 }
 
 // Native submissions and links opened in another tab resolve against the address bar, too.
-export function useViewHref(href: string | undefined) {
+export function useViewHref(href: string | undefined | null) {
+  if (href === null) return undefined;
   if (href && /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return href;
   const page = use(ViewContext);
   return page && use(RebaseContext) ? new URL(href ?? '', page.url).href : href;
