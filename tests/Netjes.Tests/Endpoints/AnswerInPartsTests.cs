@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Authentication;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
@@ -554,12 +555,26 @@ public class AnswerInPartsTestsAccess
         Assert.True((bool?)JsonNode.Parse(await result.Content.ReadAsStringAsync(Ct))!["props"]!["saved"]);
     }
 
-    private static Task<TestApp> ProtectedApp(Action loaded) => TestApp.StartAsync(["app/layout.tsx","app/page.tsx"],
+    private sealed class ReaderPolicy : IOutputCachePolicy
+    {
+        public ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellationToken)
+        {
+            var name = context.HttpContext.User.Identity!.Name!;
+            context.CacheVaryByRules.VaryByValues["reader"] = name;
+            context.EnableOutputCaching = context.AllowCacheLookup = context.AllowCacheStorage = true;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask ServeFromCacheAsync(OutputCacheContext context, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    private static Task<TestApp> ProtectedApp(Action loaded, bool cache = false) => TestApp.StartAsync(["app/layout.tsx","app/page.tsx"],
         environment:"Testing", mode:NetjesMode.Development, services:s =>
         {
             s.AddAuthentication("Cookies").AddCookie("Cookies");
             s.AddAuthorization();
-            s.AddOutputCache();
+            s.AddOutputCache(options => options.AddPolicy("reader", new ReaderPolicy()));
         }, configureApp:a =>
         {
             a.UseAuthentication();
@@ -570,8 +585,9 @@ public class AnswerInPartsTestsAccess
             a.MapGet("/login/{name}", (HttpContext http, string name) =>
                 http.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, name)], "Cookies"))));
             a.MapLayoutLoader("/", (ClaimsPrincipal user) => { loaded(); return Page.Props(new { Owner = user.Identity!.Name }); });
-            a.MapPageLoader("/", (ClaimsPrincipal user) => Page.Props(new { Reader = user.Identity!.Name }))
+            var page = a.MapPageLoader("/", (ClaimsPrincipal user) => Page.Props(new { Reader = user.Identity!.Name }))
                 .RequireAuthorization().AnswerInParts();
+            if (cache) page.CacheOutput("reader");
         });
 
     [Fact]
@@ -599,5 +615,30 @@ public class AnswerInPartsTestsAccess
             Assert.Equal(name, (string?)JsonNode.Parse(lines[0])!["segments"]![0]!["props"]!["owner"]);
             Assert.Equal(name, (string?)JsonNode.Parse(lines[1])!["props"]!["reader"]);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CachedAnswerIsReusedOnlyWithinTheSameIdentity(bool parts)
+    {
+        var loads = 0;
+        await using var app = await ProtectedApp(() => loads++, cache: true);
+        foreach (var (name, expected) in new[] { ("Alice", 1), ("Bob", 2), ("Alice", 2) })
+        {
+            using var login = await app.Client.GetAsync("/login/" + name, Ct);
+            for (var visit = 0; visit < 2; visit++)
+            {
+                using var request = Request();
+                if (!parts) request.Headers.Remove(NetjesHeaders.Parts);
+                request.Headers.Add("Cookie", login.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+                using var response = await app.Client.SendAsync(request, Ct);
+                var body = await response.Content.ReadAsStringAsync(Ct);
+                Assert.Contains(name, body);
+                Assert.DoesNotContain(name == "Alice" ? "Bob" : "Alice", body);
+                Assert.Equal(expected, loads);
+            }
+        }
+        Assert.Equal(2, loads);
     }
 }
