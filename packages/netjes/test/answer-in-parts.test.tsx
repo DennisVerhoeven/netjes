@@ -249,7 +249,9 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   const base = mode === 'base path' || mode === 'combined' ? '/site' : '';
   const locale = mode === 'locale' || mode === 'combined' ? '/nl' : '';
   const prefix = mode === 'mount' || mode === 'combined' ? '/help' : '';
-  const folder = prefix ? 'pkg/app' : 'app';
+  const language = locale ? '/[lang]' : '';
+  const folder = prefix ? 'pkg/app' : 'app' + language;
+  const params = {...locale ? {lang:'nl'} : {}, id:'7'};
   const path = locale + prefix + '/7';
   vi.useFakeTimers();
   history.replaceState(null,'',base + '/en/');
@@ -270,9 +272,9 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
     [`/${folder}/[id]/page.tsx`]: async () => ({default: () => <p>Done</p>}),
     [`/${folder}/[id]/loading.tsx`]: async () => ({default: () => <><p>Waiting</p>{!useParams().id && <Destination/>}</>}),
     [`/${folder}/[id]/layout.tsx`]: async () => ({default: Layout}),
-  }, {mountFolders:{}});
-  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:'en',localeAlternates:{nl:'/nl/'},mounts:{docs:'/en/docs',...prefix ? {pkg:prefix} : {}},url:base + '/en/',route:'/',segments:[],props:{previous:true},metadata:{title:'Home'},params:{old:'x'},status:200,version:'1',shared:{}};
-  const page = {...initial,locale:'nl',mounts:{...initial.mounts,docs:'/nl/docs'},page:folder + '/[id]/page.tsx',url:base + path,params:{id:'7'},segments:[{id:'app' + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
+  }, {mountFolders:prefix ? {pkg:language.slice(1) + (language && '/') + prefix.slice(1)} : {}});
+  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:'en',localeAlternates:{nl:'/nl/'},mounts:{docs:'/en/docs',...prefix ? {pkg:(locale && '/en') + prefix} : {}},url:base + '/en/',route:'/',segments:[],props:{previous:true},metadata:{title:'Home'},params:{old:'x'},status:200,version:'1',shared:{}};
+  const page = {...initial,locale:'nl',mounts:{docs:'/nl/docs',...prefix ? {pkg:locale + prefix} : {}},page:folder + '/[id]/page.tsx',url:base + path,params,segments:[{id:'app' + language + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})));
@@ -283,7 +285,7 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   const expected = {path, query:'detail', note:'target', alternates:[], route:null};
   expect.soft(JSON.parse(screen.getByRole('status').textContent!)).toEqual({...expected,params:{}});
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n')));
-  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({...expected,params:{id:'7'}});
+  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({...expected,params});
   expect(screen.getByText(path + ' 7 7 nl /nl/docs')).toBeTruthy();
 });
 
