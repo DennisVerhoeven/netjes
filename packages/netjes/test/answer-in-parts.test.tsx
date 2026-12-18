@@ -13,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' = 'direct', account = false) {
+async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' | 'template' = 'direct', account = false) {
   vi.useFakeTimers();
   history.replaceState(null, '', '/');
   let router!: Router;
@@ -36,9 +36,12 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' = 'direct
     useEffect(() => {
       if (mode === 'replace') void serverAction('layout.open')(new FormData());
     }, []);
-    return <section><input/>{children}</section>;
+    const [value,set] = useHistoryState('filter','');
+    const local = useRouter();
+    return <section><input/><button onClick={() => set('saved')}>{value || 'write'}</button><button onClick={() => local.prefetch('?filter')}>prefetch</button>{children}</section>;
   }
   const loader = createModuleLoader({
+    '/app/template.tsx': async () => ({default: ({children}:{children:ReactNode}) => <main>{children}</main>}),
     '/app/error.tsx': async () => ({default: () => <main>Error <Account/></main>}),
     '/app/fresh/page.tsx': async () => ({default: ({name}:{name:string}) => <p>{name}</p>}),
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
@@ -48,8 +51,8 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' = 'direct
     '/app/new/loading.tsx': async () => ({default: Waiting}),
     '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
   });
-  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:account ? {name:"Alice"} : {}, params:{} };
-  const page = {...initial,page:'app/new/page.tsx',url:'/new',route:'/new',segments:[{id:'app/new', layout:'app/new/layout.tsx',loading:'app/new/loading.tsx',props:{}}]};
+  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:mode === 'template' ? [{id:'app',template:'app/template.tsx'}] : [], status:200, version:'1', props:{}, shared:account ? {name:"Alice"} : {}, params:{} };
+  const page = {...initial,page:'app/new/page.tsx',url:'/new',route:'/new',segments:[...initial.segments,{id:'app/new', layout:'app/new/layout.tsx',loading:'app/new/loading.tsx',props:{}}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})).mockResolvedValue(Response.json(page));
@@ -367,10 +370,34 @@ it('does not mount a prefetched layout or fetch a token for its action during a 
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
+it('waits for the page under a shared template that remounts', async () => {
+  const {send,page} = await setup('template');
+  await send({...page,kind:'layout'});
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  await send(page);
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
 it('keeps the page when the whole retry stream ends before its payload', async () => {
   const {send,fetcher} = await setup();
   fetcher.mockResolvedValueOnce(new Response('',{headers:{'Content-Type':'application/x-ndjson'}}));
   await send({kind:'whole'});
   expect(history.go).toHaveBeenCalledWith(-1);
   expect(screen.getByText('Home')).toBeTruthy();
+});
+
+it('carries early layout history writes into the committed entry', async () => {
+  const {send,page} = await setup();
+  fireEvent.click(screen.getByText('write'));
+  expect(screen.getByText('saved')).toBeTruthy();
+  await send(page);
+  expect(screen.getByText('saved')).toBeTruthy();
+  expect(history.state.__netjesState.filter).toBe('saved');
+});
+
+it('resolves queries in an early layout against its destination', async () => {
+  const {fetcher} = await setup();
+  fireEvent.click(screen.getByText('prefetch'));
+  expect(fetcher.mock.calls[1]?.[0]).toBe(location.origin + '/new?filter');
 });

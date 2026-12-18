@@ -1,4 +1,4 @@
-import { Activity, Fragment, type FragmentInstance, version, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
@@ -6,28 +6,18 @@ import type { PageKind, PagePayload, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
-export const ViewContext = createContext<{ payload: PagePayload; url: URL; pendingValues?: Readonly<Record<string, unknown>> } | null>(null);
+type WriteValue = (name: string, compute: (values: Readonly<Record<string, unknown>>) => unknown) => void;
+
+export const ViewContext = createContext<{ payload: PagePayload; url: URL; pendingValues?: Readonly<Record<string, unknown>>; write?: WriteValue } | null>(null);
 
 export type Preview = {
+  write: WriteValue;
+  x: number;
+  y: number;
   url: URL;
   values: Readonly<Record<string, unknown>>;
   early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
   depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
-
-// Fragment refs let the router distinguish a shared layout from the branch it would hide without
-// inserting DOM elements. On React 19.2, protect the field even when we cannot tell which owns it.
-const fragmentRefs = Number(version.split('.')[1]) >= 3;
-export class PreviewBranches {
-  static Context = createContext<PreviewBranches | null>(null);
-  readonly roots = new Map<number, FragmentInstance>();
-
-  covers(depth: number, field: Element) {
-    if (field.closest('[data-netjes-loading]')) return true;
-    const root = this.roots.get(depth);
-    if (!root || !('compareDocumentPosition' in root) || typeof root.compareDocumentPosition !== 'function') return true;
-    return !!(root.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_CONTAINED_BY);
-  }
-}
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
   if (preview === undefined) return child;
@@ -36,8 +26,8 @@ function layer(child: ReactElement, preview: Preview | null | undefined, depth: 
   const branch = active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
   const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
   return <>
-    <Branch key={id} depth={depth} hidden={active}>{child}</Branch>
-    {early ? <Branch key={early.segments[0]!.id} depth={depth} preview={preview}>{next}</Branch> :
+    <Branch key={id} hidden={active}>{child}</Branch>
+    {early ? <Branch key={early.segments[0]!.id} preview={preview}>{next}</Branch> :
       next && <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{next}</PreviewContext></ErrorBoundary>}
   </>;
 }
@@ -53,26 +43,18 @@ export function PreviewContext({ children, preview }: { children: ReactNode; pre
     version, basePath: basePath ?? '', shared, props: {}, status: 200,
     params: early?.params ?? {}, segments: early?.segments ?? [], ...early?.context,
   };
-  return <ViewContext value={{ url, payload, pendingValues: values }}>{children}</ViewContext>;
+  return <ViewContext value={{ url, payload, pendingValues: values, write: preview.write }}>{children}</ViewContext>;
 }
 
 // Keep the same component and context provider when a speculative layout becomes permanent.
-function Branch({ children, hidden, preview, depth }: { depth: number; children: ReactNode; hidden?: boolean; preview?: Preview }) {
-  const roots = use(PreviewBranches.Context)?.roots;
+function Branch({ children, hidden, preview }: { children: ReactNode; hidden?: boolean; preview?: Preview }) {
   const early = preview?.early;
-  const register = (root: FragmentInstance | null) => {
-    if (!root || !roots) return;
-    roots.set(depth, root);
-    return () => { if (roots.get(depth) === root) roots.delete(depth); };
-  };
   return <Activity mode={hidden ? 'hidden' : 'visible'}>
     <PreviewContext preview={preview}>
       <ErrorBoundary resetKey={early} fallback={error => {
         if (early) return null;
         throw error;
-      }}>
-        {fragmentRefs ? <Fragment ref={register}>{children}</Fragment> : children}
-      </ErrorBoundary>
+      }}>{children}</ErrorBoundary>
     </PreviewContext>
   </Activity>;
 }

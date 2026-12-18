@@ -40,7 +40,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { PreviewBranches, type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -510,9 +510,9 @@ async function* readLines(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 }
 
 type NavigatorDeps = {
-  branches: PreviewBranches;
   instantLoading: boolean;
   preview(value: Preview | null): void;
+  updatePreviewValues(values: HistoryValues): void;
   discardLayouts(url?: URL, values?: HistoryValues): void;
   invalidateCoveredPage(): boolean;
   loader: ModuleLoader;
@@ -668,12 +668,12 @@ class Navigator {
     };
   }
 
-  private canPreview(depth: number, source: NavigationSource['source']) {
+  private canPreview(source: NavigationSource['source']) {
     const field = document.activeElement;
     if (field && (field.matches('textarea, select, input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=image])') ||
         field.closest('[contenteditable]:not([contenteditable=false])'))) {
       const submitting = source && source !== 'link' && ('form' in field ? field.form === source : source.contains(field));
-      if (!submitting && this.deps.branches.covers(depth, field)) return false;
+      if (!submitting) return false;
     }
     if (this.deps.guards.holding || document.querySelector('dialog[open], input[type="file"]:focus')) return false;
     if (globalThis.CSS?.supports?.('selector(:popover-open)') && document.querySelector(':popover-open')) return false;
@@ -690,7 +690,7 @@ class Navigator {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
       // A reader may have edited the page while the request or the loading module was pending.
-      if (!this.canPreview(preview.depth, options.source)) return;
+      if (!this.canPreview(options.source)) return;
       if (options.history !== 'none') {
         if (this.provisional === 'replace' && options.history === 'push') this.undoPreview();
         if (!this.provisional) {
@@ -703,15 +703,25 @@ class Navigator {
         } else window.history.replaceState(window.history.state, '', url.href);
       }
       const focus = document.activeElement === document.body ? options.focusedAtStart ?? document.body : document.activeElement;
-      const base = { ...preview, url, values: options.entryValues ?? options.historyState ?? NO_VALUES, focus, top: options.scroll !== NONE };
+      const values = () => options.entryValues ?? options.historyState ?? NO_VALUES;
+      const write: Preview['write'] = (name, compute) => {
+        if (signal.aborted || this.active?.controller.signal !== signal) return;
+        const next = { ...values(), [name]: structuredClone(compute(values())) };
+        if (options.history === 'none') options.entryValues = next;
+        else options.historyState = next;
+        this.deps.updatePreviewValues(next);
+      };
+      const base = { ...preview, url, values: values(), write, focus, x: window.scrollX, y: window.scrollY, top: options.scroll !== NONE };
       this.deps.preview(base);
+      // A shared template gets a new page key at commit. Anything mounted beneath it would lose its state.
+      if (this.current.payload.segments.slice(0, preview.depth).some(segment => segment.template)) return;
       progress.show = line => {
         if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
         const segments = line.segments.slice(base.depth);
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
-          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line || !this.canPreview(preview.depth, options.source)) return;
+          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line || !this.canPreview(options.source)) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
-          this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, page: line.page } });
+          this.deps.preview({ ...base, values: values(), Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, page: line.page } });
         }, () => {});
       };
       if (progress.latest) progress.show(progress.latest);
@@ -805,10 +815,11 @@ class Navigator {
 
     let frame = 0;
     const onScroll = () => {
-      if (frame) return;
+      if (frame || this.betweenEntries) return;
+      const key = this.currentKey;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        this.rememberScroll();
+        if (!this.betweenEntries && key === this.currentKey) this.rememberScroll();
       });
     };
     const onPopState = (event: PopStateEvent) => this.onPopState(event);
@@ -1269,7 +1280,7 @@ class Navigator {
       const values = history === 'none' ? (options.entryValues ?? NO_VALUES) : withCarried(carries ? this.values : NO_VALUES, options.historyState);
       let key = options.key ?? createKey();
       if (history === 'none') {
-        if (!options.key) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
+        if (!options.key || values !== readValues(window.history.state)) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
       } else {
         key = createKey();
         if (options.refresh && this.puttingBack?.rollback && this.index === this.shownIndex) {
@@ -1685,7 +1696,6 @@ export function RouterProvider({
   const covered = useRef(false);
   useLayoutEffect(() => { covered.current = preview !== null; }, [preview]);
   const [navigation, setNavigation] = useState<NavigationState>(IDLE);
-  const [branches] = useState(() => new PreviewBranches());
   const [guards] = useState(() => new NavigationGuards());
   const [navigator] = useState(() => {
     // Server actions called before the effect below registers this router wait for it (the server runs no effects).
@@ -1694,9 +1704,9 @@ export function RouterProvider({
       {
         loader,
         instantLoading,
-        branches,
         // Show the fallback and early layouts before another input can invalidate the protection check.
         preview: value => value ? flushSync(() => setPreview(value)) : setPreview(null),
+        updatePreviewValues: values => setPreview(current => current && { ...current, values }),
         invalidateCoveredPage: () => {
           if (!covered.current) return false;
           setInvalidated(true);
@@ -1836,7 +1846,7 @@ export function RouterProvider({
       return;
     }
     const top = !!preview.top;
-    beforePreview.current = { view, focus: preview.focus ?? null, x: window.scrollX, y: window.scrollY, top };
+    beforePreview.current = { view, focus: preview.focus ?? null, x: preview.x, y: preview.y, top };
     const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
     const focused = document.activeElement;
     if (region && (!focused || focused === document.body || focused.closest('[style*="display: none"], [hidden]'))) focusElement(region);
@@ -1960,7 +1970,7 @@ export function RouterProvider({
         <ViewContext value={recoveryError ? { payload: recoveryError, url: recoveryUrl } : viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={recoveryError ? { ...history, values: NO_VALUES } : history}>
-              <PreviewBranches.Context value={branches}>{content}</PreviewBranches.Context>
+              {content}
             </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
@@ -2218,9 +2228,11 @@ export function useHistoryState<Schema extends StandardSchemaV1>(
 ): [StandardSchemaV1.InferOutput<Schema>, SetHistoryState<StandardSchemaV1.InferOutput<Schema>>];
 export function useHistoryState(name: string, initial: unknown, schema?: StandardSchemaV1): [unknown, SetHistoryState<unknown>] {
   const history = useHistory();
-  const pending = useContext(ViewContext)?.pendingValues;
+  const view = useContext(ViewContext);
+  const pending = view?.pendingValues;
   const values = pending ?? history.values;
-  const lineage = pending ? -1 : history.lineage;
+  const lineage = history.lineage;
+  const write = view?.write;
   const { set } = history;
   // The first render's, as useState keeps its initial value: an array written inline is not a new value each render.
   const [fallback] = useState(() => initial);
@@ -2237,8 +2249,12 @@ export function useHistoryState(name: string, initial: unknown, schema?: Standar
   // Bound to the page's lineage, not to one entry: like a useState setter, it keeps working, and stays the same
   // function, through a navigation that keeps the page on screen with its values (a refresh, another query).
   const setValue = useCallback<SetHistoryState<unknown>>(
-    (next) => set(lineage, name, (current) => (typeof next === 'function' ? (next as (previous: unknown) => unknown)(resolve(current)) : next)),
-    [set, lineage, name, resolve],
+    (next) => {
+      const compute = (current: HistoryValues) => typeof next === 'function' ? (next as (previous: unknown) => unknown)(resolve(current)) : next;
+      if (write) write(name, compute);
+      else set(lineage, name, compute);
+    },
+    [set, lineage, name, resolve, write],
   );
   return [value, setValue];
 }

@@ -1,5 +1,6 @@
 import { keepOffline } from '../src/offline.ts';
 import { Form } from '../src/form.tsx';
+import { createPortal } from 'react-dom';
 import { Link, useLinkStatus } from '../src/link.tsx';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Script } from '../src/script.tsx';
@@ -281,13 +282,13 @@ it('keeps the draft when the speculative component throws and the server fails',
   expect((draft as HTMLInputElement).value).toBe('kept');
 });
 
-it('leaves a visible shared editable field focused during and after a preview', async () => {
+it('keeps a focused shared editor visible without a preview', async () => {
   const {router,answer} = await setup();
   const field = screen.getByLabelText('layout');
   field.focus();
   act(() => { void router.push('/new'); });
   await tick(100);
-  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(screen.queryByText('Loading')).toBeNull();
   expect(document.activeElement).toBe(field);
   await act(async () => answer());
   expect(document.activeElement).toBe(field);
@@ -1020,6 +1021,15 @@ it.each([true,false])('previews only the focused field’s own submission (same 
   expect(!!screen.queryByText('Loading')).toBe(same);
 });
 
+it('keeps a focused portal visible', async () => {
+  const {router} = await setup(true,false,() => createPortal(<input aria-label="floating"/>,document.body));
+  act(() => { void router.push('/new'); });
+  const input = screen.getByLabelText('floating');
+  input.focus();
+  await tick(100);
+  expect(input.style.display).toBe('');
+});
+
 it.each(['post','get'] as const)('targets the shared form at the committed page for %s', async method => {
   const {router} = await setup(true,false,undefined,() => <Form method={method} aria-label="shared"/>);
   act(() => { void router.push('/new'); });
@@ -1047,6 +1057,22 @@ it('stops reporting pending when a fragment supersedes a held page import', asyn
   expect(screen.getByText('ready')).toBeTruthy();
 });
 
+it('freezes outgoing scroll while the preview owns the viewport', async () => {
+  const {router,answer} = await setup();
+  const old = history.state;
+  vi.stubGlobal('scrollY',310);
+  const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  vi.stubGlobal('scrollY',0);
+  window.dispatchEvent(new Event('scroll'));
+  await tick(32);
+  await act(async () => answer());
+  history.replaceState(old,'','/old');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:old})); });
+  expect(scroll).toHaveBeenLastCalledWith(0,310);
+});
+
 it.each([true,false])('rolls back a preview for an attachment (redirect %s)', async redirect => {
   const {router,response,hard} = await setup();
   const old = history.state;
@@ -1062,6 +1088,16 @@ it.each([true,false])('rolls back a preview for an attachment (redirect %s)', as
   expect(hard).toHaveBeenCalledWith(location.origin + (redirect ? '/file' : '/new'));
   expect(location.pathname).toBe('/old');
   expect(history.state).toEqual(old);
+});
+
+it('keeps focus on a shared button when the preview appears', async () => {
+  const {router} = await setup();
+  const button = screen.getByText('Protect');
+  button.focus();
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(document.activeElement).toBe(button);
 });
 
 it('keeps the native destination of a relative link in the shared layout', async () => {
@@ -1104,4 +1140,18 @@ it('targets a native POST at the shared form’s own page during a preview', asy
   act(() => { void router.push('/new'); });
   await tick(100);
   expect((screen.getByLabelText('native') as HTMLFormElement).action).toBe(location.origin + '/old');
+});
+
+it('captures scroll before hiding a long page can shrink the viewport', async () => {
+  function LongPage() {
+    useLayoutEffect(() => () => { vi.stubGlobal('scrollY',0); }, []);
+    return <p>Long</p>;
+  }
+  const {router,response} = await setup(true,false,LongPage);
+  vi.stubGlobal('scrollY',1500);
+  const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
+  act(() => { void router.replace('/new',{source:'link'}); });
+  await tick(100);
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(scroll).toHaveBeenLastCalledWith(0,1500);
 });
