@@ -47,7 +47,7 @@ async function setup(instantLoading = true, throws = false) {
   let resolve!: (value: Response) => void;
   const promise = new Promise<Response>(done => { resolve = done; });
   const response = {promise, resolve};
-  vi.stubGlobal('fetch', vi.fn(() => response.promise));
+  vi.stubGlobal('fetch', vi.fn(() => response.promise.then(value => value.clone())));
   render(<RouterProvider hardNavigate={hard} instantLoading={instantLoading} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
   const answer = () => response.resolve(Response.json({...initial, page:'app/new/page.tsx', url:'/new', route:'/new'}));
   return { router, response, answer, changed, held, hard, initial, loading };
@@ -283,6 +283,7 @@ for (const first of ['push','replace'] as const) {
     fireEvent.change(draft,{target:{value:'draft'}});
     fireEvent.change(layout,{target:{value:'layout'}});
     draft.focus();
+    vi.stubGlobal("scrollY", 310);
     const before = history.state;
     const push = vi.spyOn(history,'pushState');
     const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
@@ -326,7 +327,12 @@ for (const first of ['push','replace'] as const) {
     }
     expect(screen.queryByText('Loading')).toBeNull();
     expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe('layout');
-    if (next === 'hash' || next === 'Back' || next === 'guard') {
+    const arrived = next === 'push' || next === 'replace';
+    expect(document.activeElement).toBe(arrived ? document.body : draft);
+    expect(document.querySelector('[data-netjes-route-announcer]')?.textContent).toBe(arrived ? '/other' : '');
+    expect(scroll).toHaveBeenLastCalledWith(0, arrived || next === 'hash' ? 0 : 310);
+    if (arrived) expect(screen.queryByLabelText('draft')).toBeNull();
+    else {
       expect(screen.getByLabelText('draft')).toBe(draft);
       expect((draft as HTMLInputElement).value).toBe('draft');
     }
@@ -366,3 +372,56 @@ it.each(['a page', 'another build'])('discards a stale POST returning %s before 
   expect(screen.getByText('Other')).toBeTruthy();
   expect(location.pathname).toBe('/old');
 });
+
+it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure', 'Forward after Back'])(
+  'settles draft, layout, focus, scroll and announcement on %s', async ending => {
+    const {initial, router, response, changed} = await setup();
+    const draft = screen.getByLabelText('draft');
+    const layout = screen.getByLabelText('layout');
+    fireEvent.change(draft, {target: {value: 'draft'}});
+    fireEvent.change(layout, {target: {value: 'layout'}});
+    draft.focus();
+    const previous = history.state;
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('scrollY', 310);
+    vi.spyOn(history, 'go').mockImplementation(() => {});
+    act(() => { void router.push('/new'); });
+    await tick(100);
+    const announcement = () => document.querySelector('[data-netjes-route-announcer]')?.textContent;
+    expect(announcement()).toBe('');
+    expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+    expect(scroll).toHaveBeenLastCalledWith(0, 0);
+    if (ending === 'Forward after Back') {
+      const next = history.state;
+      const traverse = (state: unknown, path: string) => {
+        history.replaceState(state, '', path);
+        act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state})); });
+      };
+      traverse(previous, '/old');
+      expect(document.activeElement).toBe(draft);
+      expect(scroll).toHaveBeenLastCalledWith(0, 310);
+      expect(announcement()).toBe('');
+      expect((draft as HTMLInputElement).value).toBe('draft');
+      traverse(next, '/new');
+      await tick(100);
+      expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+    }
+    const target = ending === 'redirect' ? '/other' : '/new';
+    const status = ending === 'notFound' ? 404 : ending === 'error' ? 500 : 200;
+    const final = Response.json({...initial, url: target, route: target, page: 'app' + target + '/page.tsx',
+      status, ...(status === 200 ? {} : {pageKind: ending})}, {status});
+    if (ending === 'cookie change') act(() => { changed(); });
+    if (ending === 'redirect') vi.mocked(fetch).mockResolvedValueOnce(final);
+    await act(async () => response.resolve(ending === 'redirect'
+      ? Response.json({kind: 'redirect', location: target, version: '1'})
+      : ending === 'failure' ? new Response('', {status: 503}) : final));
+    const failed = ending === 'failure';
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe(ending === 'cookie change' ? '' : 'layout');
+    expect(screen.queryByLabelText('draft')).toBe(failed ? draft : null);
+    if (failed) expect((draft as HTMLInputElement).value).toBe('draft');
+    expect(document.activeElement).toBe(failed ? draft : document.body);
+    expect(scroll).toHaveBeenLastCalledWith(0, failed ? 310 : 0);
+    expect(announcement()).toBe(failed ? '' : target);
+  },
+);

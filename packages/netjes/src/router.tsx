@@ -1830,21 +1830,20 @@ export function RouterProvider({
     [Shell, view, errorPage, loader, router, preview, instantLoading],
   );
 
-  if (invalidated) {
-    return navigation.state === 'idle' && navigation.error
+  const content = !invalidated ? page
+    : navigation.state === 'idle' && navigation.error
       ? <div role="alert">Could not load the page. <button onClick={() => void router.refresh()}>Try again</button></div>
       : <div aria-busy="true">Waiting</div>;
-  }
 
   return (
     <RouterContext value={router}>
       <GuardsContext value={guards}>
         <ViewContext value={viewValue}>
           <NavigationContext value={navigation}>
-            <HistoryContext value={history}>{page}</HistoryContext>
+            <HistoryContext value={history}>{content}</HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
-            <RouteAnnouncer location={url.pathname + url.search} path={withoutBasePath(url.pathname, payload.basePath ?? '')} />
+            <RouteAnnouncer invalidated={invalidated} location={url.pathname + url.search} path={withoutBasePath(url.pathname, payload.basePath ?? '')} />
           </NavigationContext>
         </ViewContext>
       </GuardsContext>
