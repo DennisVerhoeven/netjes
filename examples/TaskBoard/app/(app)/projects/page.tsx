@@ -1,9 +1,14 @@
-import { Form, Link, definePage, useAction } from 'netjes';
+import { Form, Link, definePage, useAction, useLinkStatus } from 'netjes';
 import { useOptimistic } from 'react';
 import { Field, SubmitButton, errorsOf, valueOf } from '../../../components/forms.tsx';
 import { type ProjectCard, pages, serverActions } from '../../../generated/netjes.ts';
 
 type ShownProject = ProjectCard & { pending?: boolean };
+function ProjectKey({ slug }: { slug: string }) {
+  const { pending } = useLinkStatus();
+  return <span className="key uppercase">{pending ? "Opening…" : slug}</span>;
+}
+
 
 /** ProjectsEndpoints.cs: the user's projects, and a form to start one (shown at once, saved by a server action). */
 export default definePage(pages['/projects'], function Projects({ projects }) {
@@ -39,7 +44,7 @@ export default definePage(pages['/projects'], function Projects({ projects }) {
               <Link href={`/projects/${item.slug}`} className="panel grid gap-3 p-5 transition-colors hover:border-ink-600">
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-lg font-semibold">{item.name}</span>
-                  <span className="key uppercase">{item.slug}</span>
+                  <ProjectKey slug={item.slug} />
                 </div>
                 <p className="line-clamp-2 min-h-[2.6em] text-ink-400">{item.description || 'No description.'}</p>
                 <p className="flex gap-4 text-[13px] text-ink-300">

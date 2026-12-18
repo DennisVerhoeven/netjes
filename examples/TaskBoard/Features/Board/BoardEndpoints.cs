@@ -48,7 +48,7 @@ public static class BoardEndpoints
         app.MapPageLoader("/projects/[id]", async (
             string id, string? q, string? priority, bool? mine, int? done, ClaimsPrincipal user, TaskBoardDb db, CancellationToken cancellationToken) =>
         {
-            // The layout's loader refuses non-members too, but it runs after this one: check here as well.
+            // Whole responses run this loader before the layout, so both check membership.
             var userId = user.UserId();
             var access = await db.AccessAsync(id, userId, cancellationToken);
             if (access is null)
@@ -100,7 +100,7 @@ public static class BoardEndpoints
             var doneTotal = columns.Single(c => c.State == TaskState.Done).Total;
             return Page.Props(new BoardProps(columns, donePage, donePage * DonePageSize < doneTotal))
                 .WithMetadata(new PageMetadata { Title = access.Name });
-        });
+        }).AnswerInParts();
 
         app.MapAction("tasks.create", async (
                 [FromForm] CreateTaskInput input, ClaimsPrincipal user, TaskBoardDb db, TimeProvider time, CancellationToken cancellationToken) =>

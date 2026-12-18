@@ -9,17 +9,20 @@ import { createProject, isMarked, markWindow, register, watchForErrors } from '.
  * - Back while a page loads: the page that was loading never shows and adds no entry.
  */
 
-type Held = { requests: Request[]; release(): void; settled(): Promise<void> };
+type Held = { started: Promise<void>; requests: Request[]; release(): void; settled(): Promise<void> };
 
 /** Holds every request for `path` until released; settled() waits until each one has finished or failed. */
 async function hold(page: Page, path: string): Promise<Held> {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
   const requests: Request[] = [];
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
   await page.route(
     (url) => url.pathname === path,
     async (route) => {
       requests.push(route.request());
+      start();
       await released;
       // The router may have aborted it meanwhile.
       await route.continue().catch(() => {});
@@ -27,7 +30,7 @@ async function hold(page: Page, path: string): Promise<Held> {
   );
   const settled = () =>
     Promise.all(requests.map((request) => request.response().then((response) => response?.finished(), () => null))).then(() => {});
-  return { requests, release, settled };
+  return { started, requests, release, settled };
 }
 
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);
@@ -51,6 +54,10 @@ test.describe('navigation cancellation', () => {
       const errors = watchForErrors(page);
       const slug = await onBoard(page);
       const before = await historyLength(page);
+      // These clicks and Back happen before the loading state takes the place of the board.
+      const now = new Date();
+      await page.clock.install({ time: now });
+      await page.clock.pauseAt(new Date(now.getTime() + 1000));
       const members = await hold(page, `/projects/${slug}/settings`);
       const membersLink = page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Members', exact: true });
       const taskLink = page.getByRole('link', { name: 'The newer click' });
@@ -58,9 +65,11 @@ test.describe('navigation cancellation', () => {
       // A hover prefetches; a click event alone fetches when it navigates, with the navigation's own abort signal.
       if (how === 'hovered first') await membersLink.click();
       else await membersLink.dispatchEvent('click');
-      await expect.poll(() => members.requests.length).toBeGreaterThan(0);
+      await members.started;
+      expect(members.requests.length).toBeGreaterThan(0);
       if (how === 'hovered first') await taskLink.click();
       else await taskLink.dispatchEvent('click');
+      await page.clock.resume();
       await expect(page).toHaveTitle(/The newer click/);
       members.release();
       await members.settled();
@@ -83,11 +92,17 @@ test.describe('navigation cancellation', () => {
     const errors = watchForErrors(page);
     const slug = await onBoard(page);
     const before = await historyLength(page);
+    // These clicks and Back happen before the loading state takes the place of the board.
+    const now = new Date();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(new Date(now.getTime() + 1000));
     const members = await hold(page, `/projects/${slug}/settings`);
 
     await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Members', exact: true }).click();
-    await expect.poll(() => members.requests.length).toBeGreaterThan(0);
+    await members.started;
+    expect(members.requests.length).toBeGreaterThan(0);
     await page.goBack();
+    await page.clock.resume();
     await expect(page).toHaveURL(/\/projects$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
     members.release();
