@@ -696,15 +696,14 @@ class Navigation {
    * The router is stepping back to the entry at `index`, after a guard held Back or Forward (once there, it `ask`s) or
    * a page did not come.
    */
-  private puttingBack: { index: number; ask: (() => void) | undefined; resume(): void; refreshed?: boolean } | null = null;
-  landing: Promise<void> | null = null;
+  private puttingBack: { index: number; ask: (() => void) | undefined; resume(): void; landed: Promise<void>; refreshed?: boolean } | null = null;
+  get landing() { return this.puttingBack?.landed; }
 
   private step(index: number, delta: number, ask?: () => void) {
     this.betweenEntries = true;
     let resume!: () => void;
     const landed = new Promise<void>(resolve => { resume = resolve; });
-    this.puttingBack = { index, ask, resume };
-    this.landing = landed;
+    this.puttingBack = { index, ask, resume, landed };
     window.history.go(delta);
   }
   /** The place a guard let Back or Forward go to: the step there is not held again. */
@@ -783,7 +782,6 @@ class Navigation {
     }
     const puttingBack = this.puttingBack;
     this.puttingBack = null;
-    this.landing = null;
     puttingBack?.resume();
     // The router's own step back, after a guard held Back or Forward or a page did not come: the browser shows the URL
     // of the entry it was on again.
@@ -795,8 +793,7 @@ class Navigation {
       // A traversal can leave a provisional replace behind. If the traversal fails, its
       // return slot still names the abandoned destination.
       if (puttingBack.refreshed || (!puttingBack.ask && visited !== this.currentKey)) {
-        this.write(this.current.url, 'replace', this.currentKey, this.values);
-        this.pending.delete(this.currentKey);
+        this.restoreEntry();
       }
       puttingBack.ask?.();
       return;
@@ -874,7 +871,7 @@ class Navigation {
     this.href = loaded.url.href;
     this.values = values;
     if (!carries) this.lineage += 1;
-    this.betweenEntries = false;
+    this.betweenEntries = !!this.puttingBack;
   }
 
   finish(end: PageEnd): PageCommit;
@@ -882,9 +879,15 @@ class Navigation {
   finish(end: End): PageCommit | void {
     switch (end.kind) {
       case 'restore': return this.show(end.key, end.loaded, end.values, end.carries);
-      case 'cancel': return this.undoPreview();
-      case 'traversed': return this.undoPreview(true);
-      case 'return': return this.provisional ? this.undoPreview() : this.stepBack();
+      case 'traversed': this.provisional = null; return;
+      case 'cancel':
+      case 'return': {
+        const mode = this.provisional;
+        this.provisional = null;
+        if (mode === 'replace') this.restoreEntry();
+        else if (mode || end.kind === 'return') this.stepBack();
+        return;
+      }
       case 'fragment':
         this.write(end.url, end.mode, end.key, end.values);
         return this.show(end.key, { ...this.current, url: end.url }, end.values, true);
@@ -908,24 +911,15 @@ class Navigation {
     } else this.write(shown.url, history, key, values);
 
     this.show(key, shown, values, carries);
-    this.betweenEntries = !!this.puttingBack;
     return { previous, values };
   }
 
   provisional: 'push' | 'replace' | null = null;
 
-  // A push has already allocated the next slot. A replace still occupies the original one.
-  private undoPreview(traversed = false) {
-    const mode = this.provisional;
-    this.provisional = null;
-    if (!mode || traversed) return;
-    if (mode === 'replace') {
-      window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
-      this.pending.delete(this.currentKey);
-      this.betweenEntries = false;
-    } else {
-      this.stepBack();
-    }
+  private restoreEntry() {
+    window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
+    this.pending.delete(this.currentKey);
+    this.betweenEntries = false;
   }
 
   private write(url: URL, mode: 'push' | 'replace', key: string, values: HistoryValues, preview = false) {
@@ -2036,9 +2030,9 @@ export function RouterProvider({
   );
 
   const content = !invalidated ? page
-      : <div data-netjes-loading="" aria-busy="true" tabIndex={-1}>
-          <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{preview && <preview.Loading />}</PreviewContext></ErrorBoundary>
-        </div>;
+    : <div data-netjes-loading="" aria-busy="true" tabIndex={-1}>
+        <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{preview && <preview.Loading />}</PreviewContext></ErrorBoundary>
+      </div>;
 
   return (
     <RouterContext value={router}>
