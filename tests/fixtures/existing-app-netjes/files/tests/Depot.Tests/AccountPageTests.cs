@@ -1,4 +1,9 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
@@ -6,8 +11,12 @@ using Xunit;
 public class AccountPageTests : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly HttpClient client;
-    public AccountPageTests(WebApplicationFactory<Program> factory) =>
+    private readonly WebApplicationFactory<Program> factory;
+    public AccountPageTests(WebApplicationFactory<Program> factory)
+    {
+        this.factory = factory;
         client = factory.CreateClient(new() { AllowAutoRedirect = false });
+    }
 
     private async Task<JsonNode> Navigate()
     {
@@ -33,9 +42,9 @@ public class AccountPageTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Contains("Ada", (await Navigate()).ToJsonString());
     }
 
-    private async Task<HttpResponseMessage> Post(string note, bool scripts)
+    private async Task<HttpResponseMessage> Post(string note, bool scripts, JsonNode? token = null)
     {
-        var token = (await Navigate())["antiforgery"]!;
+        token ??= (await Navigate())["antiforgery"]!;
         var fields = new Dictionary<string, string> { ["note"] = note, ["__netjes_return"] = "/account" };
         var request = new HttpRequestMessage(HttpMethod.Post, "/_netjes/actions/account.save");
         if (scripts)
@@ -69,6 +78,31 @@ public class AccountPageTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Contains("Side door", (await Navigate()).ToJsonString());
         await client.PostAsync("/logout", null);
         Assert.DoesNotContain("Side door", (await Navigate()).ToJsonString());
+
+        // Depot's login form knows only Ada. Issue a second ticket with the same cookie scheme.
+        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Depot");
+        var person = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Ben")], "Depot"));
+        var ticket = options.TicketDataFormat.Protect(new AuthenticationTicket(person, "Depot"));
+        client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={ticket}");
+        var second = (await Navigate()).ToJsonString();
+        Assert.Contains("Ben", second);
+        Assert.DoesNotContain("Side door", second);
+        Assert.Equal(HttpStatusCode.OK, (await Post("Front door", true)).StatusCode);
+        Assert.Contains("Front door", (await Navigate()).ToJsonString());
+        client.DefaultRequestHeaders.Remove("Cookie");
+        await Login();
+        Assert.Contains("Side door", (await Navigate()).ToJsonString());
+    }
+
+    [Fact]
+    public async Task SignedOut_WithValidAntiforgery_GoesToLoginWithoutSaving()
+    {
+        var token = JsonNode.Parse(await client.GetStringAsync("/_netjes/antiforgery"))!;
+        var response = await Post("Unclaimed", false, token);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/login", response.Headers.Location!.AbsolutePath);
+        await Login();
+        Assert.DoesNotContain("Unclaimed", (await Navigate()).ToJsonString());
     }
 
     [Fact]
