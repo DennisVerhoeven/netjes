@@ -417,7 +417,9 @@ A selector on `[aria-current]` styles both values. `usePathname()` also works, a
 
 ### Back and forward
 
-The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. An action or form post that sets or deletes a cookie makes the router forget them, so the pages load from the server again. Signing in or out does this. See [Signing in and out](actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. Signing in or out through a Netjes action or form clears that memory. Other open tabs get the message when `BroadcastChannel` is available. See [Signing in and out](actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+
+The router cannot see a cookie changed by your own endpoint or another program. After such a change, load a new document in each affected tab, for example with `window.location.reload()`. A router refresh alone leaves other history entries in memory.
 
 A fragment link to the same page (`#comments`) changes the history entry, scrolls to the element and focuses it, without a request. When it adds an entry, Back scrolls to where the page was, also for a link followed while the page was hydrating.
 
@@ -625,7 +627,7 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
+When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. If the covered page is still available, a failure brings it back with its address, scroll position, focus and typed text.
 
 With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 
@@ -637,9 +639,9 @@ A page with unsaved changes protected by `useNavigationGuard` stays on screen un
 
 An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.
 
-Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. An account change discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
+Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. A sign-in or sign-out the router detects discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
 
-When cookies change, a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the visit ends without a new page, for example after a failure or a download, the router restores the original history entry and loads that address as a document. The browser follows any redirects. The discarded page’s draft is gone.
+When the router [learns of a cookie change](#back-and-forward), a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the visit ends without a new page, for example after a failure or a download, the router restores the original history entry and loads that address as a document. The browser follows any redirects. The discarded page’s draft is gone.
 
 With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. Set `options.InstantLoading = false` to keep the original markup.
 
@@ -722,7 +724,7 @@ export function NavigationFailed() {
   return (
     <div role="alert">
       <p>{error.kind === 'refresh' ? 'This page could not be brought up to date.' : 'That page could not be opened.'}</p>
-      <p>{error.status === null ? 'No answer came. Check your connection.' : `The server answered ${error.status}.`}</p>
+      <p>{error.status === null ? 'Could not read the page.' : `The server answered ${error.status}.`}</p>
       {error.kind === 'refresh' && (
         <button type="button" onClick={() => void router.refresh()}>
           Try again

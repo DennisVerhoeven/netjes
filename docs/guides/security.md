@@ -469,7 +469,7 @@ On client navigations the router sends keys for the layouts it already shows, an
   builder.Services.AddNetjes(options =>
       options.SegmentKeySecret = builder.Configuration["Netjes:SegmentKeySecret"]);
   ```
-- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, which runs on every navigation. [Data loading](data-loading.md) explains this.
+- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, where it applies to requests for that page. Back and Forward can show a remembered page without a request or a new access check. [Data loading](data-loading.md) explains this.
 
 ## Page packages
 

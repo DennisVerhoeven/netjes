@@ -1136,7 +1136,11 @@ app.Run();
 
 ## One cookie scheme
 
-Keep the existing login form and validate its local return URL. Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
+Keep the existing login form and validate its local return URL.
+
+Signing in or out through a Netjes action or form clears remembered pages in this tab and tells other tabs through `BroadcastChannel`. Changes by your own login and logout endpoints or another program go unnoticed by open documents. Load a new document in each affected tab, for example with `window.location.reload()`, so [Back and Forward](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#back-and-forward) cannot reuse the previous visitor’s pages from the router’s memory.
+
+Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
 
 ```csharp
 options.Events.OnRedirectToLogin = context =>
@@ -1601,7 +1605,9 @@ A selector on `[aria-current]` styles both values. `usePathname()` also works, a
 
 ### Back and forward
 
-The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. An action or form post that sets or deletes a cookie makes the router forget them, so the pages load from the server again. Signing in or out does this. See [Signing in and out](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. Signing in or out through a Netjes action or form clears that memory. Other open tabs get the message when `BroadcastChannel` is available. See [Signing in and out](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+
+The router cannot see a cookie changed by your own endpoint or another program. After such a change, load a new document in each affected tab, for example with `window.location.reload()`. A router refresh alone leaves other history entries in memory.
 
 A fragment link to the same page (`#comments`) changes the history entry, scrolls to the element and focuses it, without a request. When it adds an entry, Back scrolls to where the page was, also for a link followed while the page was hydrating.
 
@@ -1809,7 +1815,7 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
+When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. If the covered page is still available, a failure brings it back with its address, scroll position, focus and typed text.
 
 With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 
@@ -1821,9 +1827,9 @@ A page with unsaved changes protected by `useNavigationGuard` stays on screen un
 
 An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.
 
-Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. An account change discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
+Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. A sign-in or sign-out the router detects discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
 
-When cookies change, a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the visit ends without a new page, for example after a failure or a download, the router restores the original history entry and loads that address as a document. The browser follows any redirects. The discarded page’s draft is gone.
+When the router [learns of a cookie change](#back-and-forward), a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the visit ends without a new page, for example after a failure or a download, the router restores the original history entry and loads that address as a document. The browser follows any redirects. The discarded page’s draft is gone.
 
 With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. Set `options.InstantLoading = false` to keep the original markup.
 
@@ -1906,7 +1912,7 @@ export function NavigationFailed() {
   return (
     <div role="alert">
       <p>{error.kind === 'refresh' ? 'This page could not be brought up to date.' : 'That page could not be opened.'}</p>
-      <p>{error.status === null ? 'No answer came. Check your connection.' : `The server answered ${error.status}.`}</p>
+      <p>{error.status === null ? 'Could not read the page.' : `The server answered ${error.status}.`}</p>
       {error.kind === 'refresh' && (
         <button type="button" onClick={() => void router.refresh()}>
           Try again
@@ -4169,7 +4175,7 @@ A request for a page goes through ASP.NET Core first. The page's endpoint runs t
 - **Document request**, a browser loading the URL: the payload goes to a Node process, the sidecar. The sidecar renders the whole HTML document with React and streams it back. The payload is embedded in the document, and the browser hydrates it. Once the client router runs, `<html>` carries `data-netjes-hydrated`, which end-to-end tests wait for. See [testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#wait-for-hydration).
 - **Client navigation**, from `<Link>`, `router.push` or a `<Form>` post: the browser asks the same URL for the payload as JSON. No Node process is involved. The browser loads the page module and renders it itself.
 
-Only document requests need the sidecar. Redirects, not-found and forbidden results, authorization and the response status are all decided in .NET before anything is rendered.
+Only document requests need the sidecar. .NET checks authorization before sending layouts. When a page answers in parts, the first layout commits HTTP 200. The final payload can still carry a redirect or an error status.
 
 ## The sidecar pool
 
@@ -4248,7 +4254,7 @@ A process that stopped answering counts as restarting from the moment it is take
 
 A [loading component](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) works with an ordinary page response. To show a new layout while its page loader is still running, [opt in on that page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first). The router advertises support with `X-Netjes-Parts: 1` when it anticipates a fallback, including on an intent prefetch.
 
-The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. Below a shared `template.tsx` that remounts on navigation, the loading state stays until the page arrives so the template cannot reset an early layout’s state. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream ends before a final answer, the router restores the previous page. If cookies changed while a loading component covered that page, the router drops early layouts and [loads the original address as a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
+The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. Below a shared `template.tsx` that remounts on navigation, the loading state stays until the page arrives so the template cannot reset an early layout’s state. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream breaks before a preview appears, the browser loads the destination as a document. Once a preview appears, a broken stream brings the previous page back instead. If the router learned of a cookie change while that page was covered, it discards the page and early layouts and [loads the original address as a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
 
 ## Streamed documents
 
@@ -4424,9 +4430,9 @@ Both are in the [React API reference](https://raw.githubusercontent.com/DennisVe
 
 ## Error pages
 
-When something fails while Netjes serves a page, Netjes renders the nearest boundary file instead, with the response's status:
+Netjes renders the nearest boundary for the page status. After the first layout has gone out, the HTTP status stays 200 even if the page fails.
 
-- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
+- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The page status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
 - **`Page.NotFound()`, `Page.Forbidden()`, `Page.Unauthorized()`, and empty 401, 403 and 404 responses** (from authorization, say): the nearest `not-found.tsx`, `forbidden.tsx` or `unauthorized.tsx`, else the error page. A user who fails a layout loader's `RequireAuthorization(...)` gets that section's own boundary, or the nearest one above it, inside the layouts above the section. The section's loader never runs.
 - **The error page fails to render too:** `app/global-error.tsx`, without any layout. If that is missing or fails as well, a plain HTML page with the status.
 
@@ -6913,7 +6919,7 @@ On client navigations the router sends keys for the layouts it already shows, an
   builder.Services.AddNetjes(options =>
       options.SegmentKeySecret = builder.Configuration["Netjes:SegmentKeySecret"]);
   ```
-- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, which runs on every navigation. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md) explains this.
+- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, where it applies to requests for that page. Back and Forward can show a remembered page without a request or a new access check. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md) explains this.
 
 ## Page packages
 
@@ -8104,7 +8110,7 @@ Check layouts that inspect their children and effects that must restart when a h
 
 Keep the Data Protection key ring, application name, cookie scheme and authentication configuration stable. Keep old content-hashed assets available for as long as old tabs may ask for them. The [existing app check](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/scripts/check-existing-app.sh) swaps one process on the same origin. For overlapping instances see [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md).
 
-- The same cookie signs the visitor in through both changes. The next navigation sees the new client build version and loads a whole document when that version differs. Unsaved fields can be lost on a document load.
+- The same cookie signs the visitor in through both changes. When a page request returns a different build version, the browser loads a new document. Unsaved fields can be lost on a document load.
 - A form already open can still post to the same action with its old antiforgery token. Depot keeps its field names, action and validation compatible. Both plain and scripted posts save a valid note or return field errors. A changed action contract can break this.
 - A script unique to the previous publish folder gets a 404 once that folder is gone. An unchanged script still served under its hash remains available.
 
@@ -8159,7 +8165,7 @@ The command never replaces a file that exists. It prints the directory, then eac
 The command checks those paths and that script only. Where `AGENTS.md` names the files in a suite, such as `AppFactory.cs`, or the Playwright config's two servers, it describes what `netjes new` writes. A suite in another place or under another script is not listed: add a line for it to `AGENTS.md`. The check runs when the command writes the file. After you add a suite, compare with `npx netjes agents --force`, as under [After upgrading Netjes](#after-upgrading-netjes). The skill is the same in every app and states those checks for any app.
 
 ## After upgrading Netjes
-nSee [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) for the package commands and checks.
+See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) for the package commands and checks.
 
 The skill and `AGENTS.md` describe the version that wrote them. The skill belongs to Netjes, so replace it with the installed version's:
 
@@ -8379,11 +8385,11 @@ After a navigation, a refresh or a form post that ended without a page, the page
 - `'refresh'`: `router.refresh()`, including the one a server action asks for.
 - `'submit'`: a form post. Once the server answered a post with a redirect, the post went through. A failure of the page the redirect leads to is `'navigate'`, with that page's `location`.
 
-`status` is the status of the server's answer, or `null` when none came. `location` is the path and query it went to, without the base path.
+`status` is the status of the server's answer, or `null` when the router could not read the page. A missing or interrupted response can give the same result. `location` is the path and query it went to, without the base path.
 
 When it fails:
 
-- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page.
+- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page. During a loading preview, a broken or unreadable response also counts as a failure. Without a preview the browser loads that address as a document.
 - A form post also fails on any other answer that is no page: an error, or one that is neither an HTML document nor an attachment.
 - While the browser is offline, a navigation or a refresh that gets no answer loads the URL as a document instead.
 
@@ -12579,8 +12585,8 @@ A bare `<a href>` misses the base path.
 - `usePathname()`, `useSearchParams(schema?)` and `useParams(schema?)` parse values with a schema. Catch-all params are arrays. A search value the schema rejects is dropped, so its default applies. A rejected route param goes to the error page, so constrain route params in C#.
 - `useSelectedLayoutSegment()` and `useSelectedLayoutSegments()` return the active child segment in a layout, for tabs.
 - `useNavigation()` returns `idle`, `loading` or `submitting`, for progress indicators.
-  - A navigation, `refresh()` or form post can get no page: no answer while online, or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
-  - `status` is null for no answer. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
+  - A navigation, `refresh()` or form post can get no page: no answer while online, an unreadable response during a preview or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
+  - `status` is null when the router could not read the page, even if part of the response arrived. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
   - Show the error in the app's shell. For a refresh, offer Try again with `router.refresh()`.
   - `refresh()` never rejects: read its failure here, not in a `catch`.
   - An offline browser still loads the URL as a document.
@@ -12725,7 +12731,7 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 
 A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
 
-The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. The address normally changes with the fallback. A push waits for the page if an early change could remove a Forward entry. Back or a failed navigation restores the previous page. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. The address normally changes with the fallback. A push waits for the page if an early change could remove a Forward entry. Back or a failure brings the previous page back unless the router detected a cookie change while it was covered. Then the browser reloads its address. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
 
 Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md#sending-layouts-first) is a separate choice per page.
 
@@ -13590,10 +13596,11 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 - Upgrade React and React DOM together to 19.2 or newer in the 19.x series. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same HTML elements. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives.
 - Check layouts that read the type or props of `children` to identify a page. With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, React wraps the page and each nested layout even before a click. The wrapper can be the direct child or sit inside the layout’s own template, error boundary or Suspense. A layout can silently stop recognizing the page and reset a form. Pass the information it needs through React context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 - A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
-- When cookies change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
+- Signing in or out through a Netjes action or form notifies this tab and, through `BroadcastChannel`, other tabs. If your own endpoint or another program changes the cookie, reload affected documents because the router cannot see that change.
+- When the router detects a cookie change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
 - Pages marked `.AvailableOffline()` always answer whole. Other pages in an app with offline support send the visitor’s scope before streaming layouts or answer whole when the scope is unknown.
 - Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address normally changes with the fallback. For a push, it waits for the page if an early change could remove a Forward entry. Back cancels the preview. If the address already changed, Reload opens that address and a failed visit can leave it in Forward history. The preview scrolls to the top for a normal link and takes focus if the focused control disappears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
-- If a page response breaks off or cannot be read during a preview, the previous page returns and `useNavigation().error.status` is `null`. Without a preview the browser loads the address as a document.
+- If a page response breaks off or cannot be read during a preview, the previous page returns unless discarded after a cookie change, and `useNavigation().error.status` is `null`. Without a preview the browser loads the address as a document.
 - With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
 
 ### Added
@@ -13606,7 +13613,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 ### Fixed
 
 - When Back or Forward needs a server request, a redirect now updates the address of that history entry. If the destination downloads a file instead, the browser returns to the entry for the page still on screen.
-- After a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
+- After the router detects a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
 
 ## [0.0.7] - 2026-12-12
 

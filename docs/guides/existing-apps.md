@@ -39,7 +39,11 @@ app.Run();
 
 ## One cookie scheme
 
-Keep the existing login form and validate its local return URL. Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
+Keep the existing login form and validate its local return URL.
+
+Signing in or out through a Netjes action or form clears remembered pages in this tab and tells other tabs through `BroadcastChannel`. Changes by your own login and logout endpoints or another program go unnoticed by open documents. Load a new document in each affected tab, for example with `window.location.reload()`, so [Back and Forward](routing.md#back-and-forward) cannot reuse the previous visitor’s pages from the router’s memory.
+
+Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
 
 ```csharp
 options.Events.OnRedirectToLogin = context =>

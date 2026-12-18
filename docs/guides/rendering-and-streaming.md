@@ -9,7 +9,7 @@ A request for a page goes through ASP.NET Core first. The page's endpoint runs t
 - **Document request**, a browser loading the URL: the payload goes to a Node process, the sidecar. The sidecar renders the whole HTML document with React and streams it back. The payload is embedded in the document, and the browser hydrates it. Once the client router runs, `<html>` carries `data-netjes-hydrated`, which end-to-end tests wait for. See [testing](testing.md#wait-for-hydration).
 - **Client navigation**, from `<Link>`, `router.push` or a `<Form>` post: the browser asks the same URL for the payload as JSON. No Node process is involved. The browser loads the page module and renders it itself.
 
-Only document requests need the sidecar. Redirects, not-found and forbidden results, authorization and the response status are all decided in .NET before anything is rendered.
+Only document requests need the sidecar. .NET checks authorization before sending layouts. When a page answers in parts, the first layout commits HTTP 200. The final payload can still carry a redirect or an error status.
 
 ## The sidecar pool
 
@@ -88,7 +88,7 @@ A process that stopped answering counts as restarting from the moment it is take
 
 A [loading component](routing.md#while-a-page-loads) works with an ordinary page response. To show a new layout while its page loader is still running, [opt in on that page](data-loading.md#sending-layouts-first). The router advertises support with `X-Netjes-Parts: 1` when it anticipates a fallback, including on an intent prefetch.
 
-The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. Below a shared `template.tsx` that remounts on navigation, the loading state stays until the page arrives so the template cannot reset an early layout’s state. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream ends before a final answer, the router restores the previous page. If cookies changed while a loading component covered that page, the router drops early layouts and [loads the original address as a document](routing.md#while-a-page-loads).
+The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. Below a shared `template.tsx` that remounts on navigation, the loading state stays until the page arrives so the template cannot reset an early layout’s state. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream breaks before a preview appears, the browser loads the destination as a document. Once a preview appears, a broken stream brings the previous page back instead. If the router learned of a cookie change while that page was covered, it discards the page and early layouts and [loads the original address as a document](routing.md#while-a-page-loads).
 
 ## Streamed documents
 
@@ -264,9 +264,9 @@ Both are in the [React API reference](../reference/react-api.md).
 
 ## Error pages
 
-When something fails while Netjes serves a page, Netjes renders the nearest boundary file instead, with the response's status:
+Netjes renders the nearest boundary for the page status. After the first layout has gone out, the HTTP status stays 200 even if the page fails.
 
-- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
+- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The page status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
 - **`Page.NotFound()`, `Page.Forbidden()`, `Page.Unauthorized()`, and empty 401, 403 and 404 responses** (from authorization, say): the nearest `not-found.tsx`, `forbidden.tsx` or `unauthorized.tsx`, else the error page. A user who fails a layout loader's `RequireAuthorization(...)` gets that section's own boundary, or the nearest one above it, inside the layouts above the section. The section's loader never runs.
 - **The error page fails to render too:** `app/global-error.tsx`, without any layout. If that is missing or fails as well, a plain HTML page with the status.
 

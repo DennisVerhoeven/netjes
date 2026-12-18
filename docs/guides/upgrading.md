@@ -26,7 +26,7 @@ Check layouts that inspect their children and effects that must restart when a h
 
 Keep the Data Protection key ring, application name, cookie scheme and authentication configuration stable. Keep old content-hashed assets available for as long as old tabs may ask for them. The [existing app check](../../scripts/check-existing-app.sh) swaps one process on the same origin. For overlapping instances see [Deployment](deployment.md).
 
-- The same cookie signs the visitor in through both changes. The next navigation sees the new client build version and loads a whole document when that version differs. Unsaved fields can be lost on a document load.
+- The same cookie signs the visitor in through both changes. When a page request returns a different build version, the browser loads a new document. Unsaved fields can be lost on a document load.
 - A form already open can still post to the same action with its old antiforgery token. Depot keeps its field names, action and validation compatible. Both plain and scripted posts save a valid note or return field errors. A changed action contract can break this.
 - A script unique to the previous publish folder gets a 404 once that folder is gone. An unchanged script still served under its hash remains available.
 

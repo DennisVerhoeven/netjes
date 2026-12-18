@@ -41,7 +41,7 @@ The command never replaces a file that exists. It prints the directory, then eac
 The command checks those paths and that script only. Where `AGENTS.md` names the files in a suite, such as `AppFactory.cs`, or the Playwright config's two servers, it describes what `netjes new` writes. A suite in another place or under another script is not listed: add a line for it to `AGENTS.md`. The check runs when the command writes the file. After you add a suite, compare with `npx netjes agents --force`, as under [After upgrading Netjes](#after-upgrading-netjes). The skill is the same in every app and states those checks for any app.
 
 ## After upgrading Netjes
-nSee [Upgrading](upgrading.md) for the package commands and checks.
+See [Upgrading](upgrading.md) for the package commands and checks.
 
 The skill and `AGENTS.md` describe the version that wrote them. The skill belongs to Netjes, so replace it with the installed version's:
 

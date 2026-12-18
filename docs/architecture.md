@@ -6,7 +6,7 @@ Netjes is a React page framework hosted by ASP.NET Core, in three parts:
 
 - **.NET** owns the request. It matches the URL against routes derived from the files in `app/`, runs the page's C# loader or action, and decides the response.
 - **The sidecar** is one or more Node processes next to the app. Each turns a page payload into a complete HTML document, because rendering React needs a JavaScript engine.
-- **The client router** runs in the browser. It hydrates that document, then handles each later navigation by asking .NET for the next page's payload as JSON.
+- **The client router** runs in the browser. It hydrates that document, then requests page payloads from .NET. Back and Forward can show a remembered page without a request.
 
 ## Containers
 
@@ -299,7 +299,7 @@ A router that gets the message:
 - Clears its query cache through the same `onCookiesChanged` listeners.
 - Refreshes the page on screen, keeping the prefetches it started over. It skips the refresh when a navigation it started over, or a form post, is on its way. The post's answer is shown as it came, as in the tab that made the call.
 
-A router never posts on a message, and a channel does not receive its own message, so the tabs never answer each other. One change costs every other tab one request. A router closes its channel when it hands its tab to a document a form post answered, and when it unmounts. Without `BroadcastChannel` nothing is posted, and the other tabs keep their memory and query cache. Their layout keys still load layouts again on the next click.
+A router never posts on a message, and a channel does not receive its own message, so the tabs never answer each other. A router closes its channel when it hands its tab to a document a form post answered, and when it unmounts. Without `BroadcastChannel` nothing is posted, and the other tabs keep their memory and query cache. Their layout keys still load layouts again on the next click.
 
 ### Holding a navigation
 
@@ -632,7 +632,7 @@ The output cache keys a payload by which of the page's layout loaders the client
 
 These rules hold however a page is output-cached. See [Output caching](#output-caching). A loader that returns `NotFound`/`Forbidden`/`Unauthorized`, or throws, renders the nearest boundary file above the failing segment.
 
-The client [guesses only a loading state](decisions/0087-the-browser-guesses-a-loading-state.md) from module names. It asks the server for every navigation and gets the page module path in the payload. See [ADR 0002](decisions/0002-server-owns-routing.md).
+The client [guesses only a loading state](decisions/0087-the-browser-guesses-a-loading-state.md) from module names. The server supplies the page module path in the payload. A prefetched or remembered page needs no new request. See [ADR 0002](decisions/0002-server-owns-routing.md).
 
 ## The payload
 
