@@ -328,3 +328,69 @@ public class AnswerInPartsTestsHeaders
         Assert.Contains(app.Logs, log => log.Message.Contains("/report") && log.Message.Contains("X-Report"));
     }
 }
+
+public class AnswerInPartsTestsWrites
+{
+    private sealed class LateResult(Action<HttpContext> write) : IResult
+    {
+        public Task ExecuteAsync(HttpContext http)
+        {
+            write(http);
+            return Page.Props(new { Private = "withhold" }).ExecuteAsync(http);
+        }
+    }
+
+    [Theory]
+    [InlineData("retained")]
+    [InlineData("cookies")]
+    [InlineData("starting")]
+    [InlineData("status")]
+    [InlineData("shared")]
+    [InlineData("result")]
+    [InlineData("remove")]
+    public async Task SwallowedWriteAnywhereInTheEndpointRequestsWhole(string kind)
+    {
+        IHeaderDictionary? headers = null;
+        IResponseCookies? cookies = null;
+        void Write(HttpContext http)
+        {
+            try
+            {
+                if (kind == "retained") headers!["X-Visited"] = "yes";
+                else if (kind == "remove") headers!.Remove("X-Missing");
+                else if (kind == "cookies") cookies!.Append("visited", "yes");
+                else if (kind == "starting") http.Response.OnStarting(() => Task.CompletedTask);
+                else if (kind == "status") http.Response.StatusCode = 201;
+                else http.Response.Headers["X-Visited"] = "yes";
+            }
+            catch (InvalidOperationException) { }
+        }
+        await using var app = await TestApp.StartAsync(["app/layout.tsx","app/page.tsx"], kestrel:true,
+            configure: o => o.SharedProps = http =>
+            {
+                if (kind == "shared") Write(http);
+                return ValueTask.FromResult<object?>(null);
+            }, map: a =>
+            {
+                a.MapLayoutLoader("/", (HttpContext http) =>
+                {
+                    headers = http.Response.Headers;
+                    cookies = http.Response.Cookies;
+                    return Page.Props();
+                });
+                a.MapPageLoader("/", (HttpContext http) =>
+                {
+                    if (kind == "result") return (IResult)new LateResult(Write);
+                    if (kind != "shared") Write(http);
+                    return Page.Props(new { Private = "withhold" });
+                }).AnswerInParts();
+            });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Add(NetjesHeaders.Data, "1");
+        request.Headers.Add(NetjesHeaders.Parts, "1");
+        using var response = await app.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("\"whole\"", body);
+        Assert.DoesNotContain("withhold", body);
+    }
+}

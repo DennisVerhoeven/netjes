@@ -125,16 +125,8 @@ internal sealed partial class PageRenderer(
                     {
                         http.Items[FailedSegmentKey] = i;
                         http.RequestAborted.ThrowIfCancellationRequested();
-                        if (send && route != null && SendingParts(http))
-                        {
-                            var answer = await WatchWritesAsync(http, route, async () => await loader.InvokeAsync(http));
-                            if (answer is not PageResult props) return new LoadedSegments(loaded, null, -1);
-                            result = props;
-                        }
-                        else
-                        {
-                            result = await loader.InvokeAsync(http);
-                        }
+                        result = await loader.InvokeAsync(http);
+                        if (send && await RetryWholeAsync(http)) return new LoadedSegments(loaded, null, -1);
                         http.Items.Remove(FailedSegmentKey);
                         results[segment.Id] = result;
                     }
@@ -563,6 +555,7 @@ internal sealed partial class PageRenderer(
     {
         if (SendingParts(http))
         {
+            if (await RetryWholeAsync(http)) return;
             await WriteLineAsync(http, JsonSerializer.Serialize(new RedirectPayload(location, assets.Version), jsonOptions.Value.SerializerOptions));
             return;
         }
@@ -743,6 +736,7 @@ internal sealed partial class PageRenderer(
 
         if (isData)
         {
+            if (parts != null && await RetryWholeAsync(http)) return;
             if (parts == null) http.Response.StatusCode = status;
             if (parts == null && collector.Values.Count == 0)
             {

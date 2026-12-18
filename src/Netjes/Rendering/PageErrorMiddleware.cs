@@ -27,9 +27,11 @@ internal sealed class PageErrorMiddleware(
         try
         {
             await InvokePassAsync(http, renderer, pass);
+            await renderer.RetryWholeAsync(http);
         }
         finally
         {
+            http.Features.Get<WriteGuard>()?.Dispose();
             http.Features.Set(previous);
         }
     }
@@ -86,6 +88,7 @@ internal sealed class PageErrorMiddleware(
         }
         catch (Exception ex) when ((!http.Response.HasStarted || PageRenderer.SendingParts(http)) && !http.RequestAborted.IsCancellationRequested)
         {
+            if (await renderer.RetryWholeAsync(http)) return;
             if (ex is BadHttpRequestException)
             {
                 logger.LogWarning(ex, "Bad request for page {Path}: {Message}", http.Request.Path, ex.Message);

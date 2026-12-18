@@ -11,7 +11,7 @@ namespace Netjes.Rendering;
 internal sealed partial class PageRenderer
 {
     private readonly ConcurrentDictionary<string, bool> _whole = new();
-    private sealed class WholeResponse;
+
     private sealed record Parts(AntiforgeryPayload? Token);
 
     internal static bool SendingParts(HttpContext http) => http.Items[typeof(Parts)] is Parts;
@@ -35,8 +35,9 @@ internal sealed partial class PageRenderer
             return await next(call);
         }
 
+        http.Features.Set(new WriteGuard(http, route.Pattern));
         var loaded = await LoadSegmentsAsync(http, route.Segments, route, send: true);
-        if (http.Items.ContainsKey(typeof(WholeResponse))) return Results.Empty;
+        if (await RetryWholeAsync(http)) return Results.Empty;
         if (loaded.Stop is { } stop)
         {
             await StopAsync(http, stop, loaded.StoppedAt);
@@ -44,7 +45,8 @@ internal sealed partial class PageRenderer
         }
 
         http.RequestAborted.ThrowIfCancellationRequested();
-        return await WatchWritesAsync(http, route, () => next(call));
+        var result = await next(call);
+        return await RetryWholeAsync(http) ? Results.Empty : result;
     }
 
     private async Task SendLayoutAsync(HttpContext http, PageRoute route, List<SegmentPayload> segments)
@@ -76,57 +78,16 @@ internal sealed partial class PageRenderer
         await WriteLineAsync(http, line);
     }
 
-    private async ValueTask<object?> WatchWritesAsync(HttpContext http, PageRoute route, Func<ValueTask<object?>> run)
+    internal async Task<bool> RetryWholeAsync(HttpContext http)
     {
-        if (!SendingParts(http)) return await run();
-        var feature = http.Features.GetRequiredFeature<IHttpResponseFeature>();
-        var original = feature.Headers;
-        var cookies = http.Features.Get<IResponseCookiesFeature>();
-        var copy = new HeaderDictionary(original.ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase));
-        var session = http.Features.Get<ISessionFeature>()?.Session;
-        string? changed = null;
-        try
-        {
-            feature.Headers = copy;
-            http.Features.Set<IResponseCookiesFeature>(new ResponseCookiesFeature(http.Features));
-            if (session != null) http.Session = new WatchedSession(session, () => changed = "session");
-            var result = await run();
-            changed ??= copy.Keys.Concat(original.Keys).FirstOrDefault(name => original[name] != copy[name]);
-            if (changed == null) return result;
-        }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("response has already started", StringComparison.OrdinalIgnoreCase))
-        {
-            changed = "response headers";
-        }
-        finally
-        {
-            feature.Headers = original;
-            http.Features.Set(cookies);
-            if (session != null) http.Session = session;
-        }
-
-        http.Items[typeof(WholeResponse)] = true;
-        _whole.TryAdd(route.Pattern, true);
+        if (http.Features.Get<WriteGuard>() is not { Changed: { } changed } guard) return false;
+        if (guard.Retried) return true;
+        guard.Retried = true;
+        _whole.TryAdd(guard.Pattern, true);
         if (context.Mode == NetjesMode.Development)
-            logger.LogWarning("Page {Pattern} wrote {Header} after a layout. Sending it whole from now on", route.Pattern, changed);
+            logger.LogWarning("Page {Pattern} wrote {Header} after a layout. Sending it whole from now on", guard.Pattern, changed);
         await WriteLineAsync(http, "{\"kind\":\"whole\"}");
-        return Results.Empty;
+        return true;
     }
 
-    private sealed class WatchedSession(ISession inner, Action late) : ISession
-    {
-        public string Id => inner.Id;
-        public bool IsAvailable => inner.IsAvailable;
-        public IEnumerable<string> Keys => inner.Keys;
-        public void Clear() => inner.Clear();
-        public void Remove(string key) => inner.Remove(key);
-        public Task LoadAsync(CancellationToken cancellationToken) => inner.LoadAsync(cancellationToken);
-        public Task CommitAsync(CancellationToken cancellationToken) => inner.CommitAsync(cancellationToken);
-        public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out byte[]? value) => inner.TryGetValue(key, out value);
-        public void Set(string key, byte[] value)
-        {
-            try { inner.Set(key, value); }
-            catch (InvalidOperationException) { late(); throw; }
-        }
-    }
 }
