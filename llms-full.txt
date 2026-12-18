@@ -886,6 +886,7 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
 See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) to keep existing routes, sign-in and tests.
+See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) to move both packages to another version.
 
 ## Next
 
@@ -7830,6 +7831,8 @@ A cached page's entry is keyed on the host, the path and query string as sent, a
 - Name the query keys each cached page reads with `.CacheQueryKeys(...)`, so other query strings add no entries. See [caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#query-strings-a-page-does-not-read).
 - Bound the store's size: `SizeLimit` for the in-memory store, the server's memory limit for Redis.
 
+For visitors with a tab open during a deploy, see [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md#visitors-during-a-deploy).
+
 ## Health checks
 
 `AddNetjes()` on the health checks builder adds a check of the Node processes:
@@ -8059,6 +8062,44 @@ app.MapGet("/api/build-log", async (HttpContext http, CancellationToken cancella
 }).Produces(StatusCodes.Status200OK, contentType: "text/event-stream");
 ```
 
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md -->
+
+# Upgrading
+
+Upgrade the NuGet and npm packages together. Before 1.0 a release can change the API. Read the [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) for each version you cross and keep the previous publish folder, source and lockfile.
+
+## Change versions
+
+From the app folder, replace `VERSION` with the same released number in both commands.
+
+```bash
+dotnet add package Netjes --version VERSION
+npm install netjes@VERSION
+npx netjes generate
+npx netjes info
+npx netjes generate --check
+npm run typecheck
+dotnet publish -c Release
+```
+
+Check the versions printed by `info` and run the app's server and browser tests. A mismatch fails `info`. The generated file can stay current across an upgrade. For example, going back from 0.0.7 to 0.0.6 in Depot needs no change to the app's types. Run the check even if the diff is empty.
+
+For instant loading, use matching React and React DOM releases in the 19.x series from 19.2 onwards. The [installation steps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md#add-netjes-to-an-existing-app) already meet that requirement. Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
+
+## Visitors during a deploy
+
+Keep the Data Protection key ring, application name, cookie scheme and authentication configuration stable. Keep old content-hashed assets available for as long as old tabs may ask for them. The [existing app check](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/scripts/check-existing-app.sh) swaps one process on the same origin. For overlapping instances see [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md).
+
+- The same cookie signs the visitor in through both changes. The next navigation sees the new client build version and loads a whole document when that version differs. Unsaved fields can be lost on a document load.
+- A form already open can still post to the same action with its old antiforgery token. Depot keeps its field names, action and validation compatible. Both plain and scripted posts save a valid note or return field errors. A changed action contract can break this.
+- A script unique to the previous publish folder gets a 404 once that folder is gone. An unchanged script still served under its hash remains available.
+
+## Going back
+
+Check database and configuration compatibility before restoring the previous deployment. To rebuild with an earlier version, repeat the commands with that version and undo any source changes it cannot read. Restore the matching lockfile and run `npm ci` to reproduce the original dependencies. Run the checks again.
+
+On Linux, `scripts/check-existing-app.sh` goes from the newest release to a local pack and back. Use `--from 0.0.6 --to 0.0.7` for the two published versions. Depot checks that its project file, npm manifest and generated types return to their original contents. That result applies to this app and these version pairs.
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md -->
 
 # Coding agents
@@ -8104,6 +8145,7 @@ The command never replaces a file that exists. It prints the directory, then eac
 The command checks those paths and that script only. Where `AGENTS.md` names the files in a suite, such as `AppFactory.cs`, or the Playwright config's two servers, it describes what `netjes new` writes. A suite in another place or under another script is not listed: add a line for it to `AGENTS.md`. The check runs when the command writes the file. After you add a suite, compare with `npx netjes agents --force`, as under [After upgrading Netjes](#after-upgrading-netjes). The skill is the same in every app and states those checks for any app.
 
 ## After upgrading Netjes
+nSee [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) for the package commands and checks.
 
 The skill and `AGENTS.md` describe the version that wrote them. The skill belongs to Netjes, so replace it with the installed version's:
 
@@ -13539,6 +13581,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 - With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
 
 ### Added
+
+- [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) covers routes, sign-in and tests. [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) covers moving both packages and going back.
 
 - `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
 - A page loader can opt in to [sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.

@@ -65,6 +65,7 @@ export const SECTIONS = [
       { path: 'docs/guides/security.md' },
       { path: 'docs/guides/testing.md' },
       { path: 'docs/guides/deployment.md' },
+      { path: 'docs/guides/upgrading.md' },
       { path: 'docs/guides/coding-agents.md' },
       { glob: 'docs/guides' },
     ],

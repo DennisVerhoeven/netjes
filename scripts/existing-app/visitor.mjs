@@ -27,6 +27,8 @@ if (operation === 'login' || operation === 'capture') {
   const response = await fetch(account, { headers: { ...headers, ...data } });
   const { antiforgery, version } = await response.json();
   assert.ok(antiforgery.requestToken);
+  visitor.scripts = [...html.matchAll(/<script[^>]* src="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(visitor.scripts.length);
   visitor.cookie = [visitor.cookie, cookies(response)].filter(Boolean).join('; ');
   writeFileSync(file, JSON.stringify({ ...visitor, antiforgery, version }));
 } else if (operation === 'posts') {
@@ -47,5 +49,16 @@ if (operation === 'login' || operation === 'capture') {
         assert.ok((await (await fetch(account, { headers })).text()).includes(note));
       }
     }
+  }
+}
+
+if (operation === 'swap') {
+  const current = await (await fetch(account, { headers: { ...headers, ...data } })).json();
+  assert.ok(current.version);
+  assert.notEqual(current.version, visitor.version);
+  assert.ok(html.includes(current.version));
+  for (const script of visitor.scripts) {
+    const response = await fetch(new URL(script, base));
+    assert.equal(response.status, html.includes(script) ? 200 : 404, script);
   }
 }

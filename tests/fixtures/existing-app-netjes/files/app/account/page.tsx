@@ -7,6 +7,7 @@ export default definePage(pages['/account'], function Account({ name, host, dest
   return (
     <>
       <h1>{name}’s parcels</h1>
+      <Link prefetch="none" href="/account/details">Parcel details</Link>
       <Link reloadDocument href={`http://${host}/track.aspx?id=1`}>Track parcel to {destination}</Link>
       <Form action={action}>
         <label>Delivery note <input name="note" defaultValue={String(failed?.values?.['note'] ?? note)} /></label>

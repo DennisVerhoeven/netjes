@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Exercise an existing app outside the repository's SDK and test settings.
 set -euo pipefail
-stage=failures
-from=0.0.7
+stage=upgrade
+from=
 to=tree
 browser=true
 while (($#)); do
@@ -18,7 +18,7 @@ while (($#)); do
   esac
   shift 2
 done
-[[ $stage == before || $stage == add || $stage == page || $stage == failures ]] || exit 2
+[[ $stage == before || $stage == add || $stage == page || $stage == failures || $stage == upgrade ]] || exit 2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 helpers=$root/scripts/existing-app
@@ -76,7 +76,7 @@ version=$(node -p "require('$root/packages/netjes/package.json').version")
 feed=$work/feed
 dotnet pack "$root/src/Netjes" -c Release -o "$feed" -v quiet
 (cd "$root/packages/netjes" && npm pack --silent --pack-destination "$feed")
-cat >nuget.config <<XML
+cat >"$work/nuget.config" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
   <packageSources>
@@ -112,7 +112,7 @@ check_app "$version"
 Depot__DataFile=$data ASPNETCORE_URLS=$dev setsid bash ../dev.sh >"$work/server.log" 2>&1 &
 pid=$!
 ready "$dev"
-curl -fs "$dev/" | grep -q 'Hello from Netjes'
+curl -fs "$dev/" | grep 'Hello from Netjes' >/dev/null
 kill -- "-$pid"
 stop
 publish add
@@ -183,3 +183,92 @@ ready "$base"
 visitor rendered
 compare
 stop
+[[ $stage != failures ]] || exit 0
+
+# Install each build in a clean directory, carrying only application sources forward.
+from=${from:-$(npm view netjes version)}
+[[ $from =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+[[ $to == tree || $to =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+mv "$work/nuget.config" "$work/tree.config"
+release_sources() {
+  cat >"$work/nuget.config" <<'XML'
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+XML
+}
+state() {
+  export NUGET_PACKAGES=$work/cache-$1
+  mkdir "$work/source-$1"
+  cd "$work/source-$1"
+  release_sources
+}
+snapshot() {
+  mkdir "$work/snapshot-$1"
+  tar --exclude=node_modules --exclude=dist --exclude=bin --exclude=obj -cf - . |
+    tar -xf - -C "$work/snapshot-$1"
+}
+verify_state() {
+  check_app "$2"
+  publish "$1"
+  start "$1"
+  compare
+  visitor login
+  visitor posts
+  stop
+  snapshot "$1"
+}
+state first
+cp -r "$root/tests/fixtures/existing-app/." .
+data=$PWD/destination.txt
+node "$helpers/follow-guide.mjs" add "$from"
+cp "$overlay/testing/DepotHosting.cs" tests/Depot.Tests/
+add_page
+verify_state first "$from"
+
+move_to() {
+  local previous=$1 next=$2 target=$3 package=netjes@$3
+  state "$next"
+  cp -r "$work/snapshot-$previous/." .
+  if [[ $target == tree ]]; then
+    target=$version
+    package=$feed/netjes-$version.tgz
+    cp "$work/tree.config" "$work/nuget.config"
+  fi
+  dotnet add package Netjes --version "$target"
+  npm install "$package"
+  if [[ $next == second && $to == tree ]]; then
+    # The guide already asks for a compatible React pair.
+    grep -F 'Upgrade React and React DOM together to 19.2' "$root/CHANGELOG.md" >/dev/null
+    npm ls 'react@>=19.2 <20' 'react-dom@>=19.2 <20' --depth=0
+  fi
+  npx netjes generate
+  verify_state "$next" "$target"
+  diff -r -x Depot.csproj -x package.json -x package-lock.json -x netjes.ts "$work/snapshot-first" "$work/snapshot-$next"
+}
+move_to first second "$to"
+move_to second back "$from"
+for file in Depot.csproj package.json generated/netjes.ts; do
+  cmp "$work/snapshot-first/$file" "$file"
+done
+
+start first
+visitor login
+for target in second back; do
+  stop
+  start "$target"
+  visitor swap
+  visitor posts
+  visitor capture
+done
+stop
+if $browser; then
+  instant=false
+  if [[ $to == tree ]]; then instant=true; fi
+  Depot__DataFile=$data DEPOT_FIRST=$work/first DEPOT_SECOND=$work/second DEPOT_INSTANT=$instant \
+    DEPOT_TAB_URL=http://127.0.0.1:${CHECK_EXISTING_APP_TAB_PORT:-5393} \
+    npx playwright test open-tab.spec.ts --project=scripts
+fi

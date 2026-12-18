@@ -42,6 +42,7 @@ npm run typecheck                              # strict TypeScript in every work
 cd examples/Blog && npm run test:e2e           # Playwright, dev and production servers
 cd examples/TaskBoard && npm run test:e2e      # Playwright, with a throwaway Postgres; its guard spec in Firefox and WebKit too
 scripts/check-packages.sh                      # pack, scaffold, publish and serve an npm app with a mounted page package, run its tests, type check and Playwright suite, then check a pnpm workspace
+scripts/check-existing-app.sh                  # install in Depot, upgrade and return (Linux)
 npm run docs:check                             # llms.txt and llms-full.txt match the docs, and every link resolves
 cd bench/netjes && npm test                    # the benchmark harness (not a workspace, so not in the root npm test)
 cd bench/netjes && npm run typecheck           # the harness's JavaScript, strict, from its JSDoc types

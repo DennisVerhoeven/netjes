@@ -37,6 +37,7 @@ Four groups follow how an app is made: build, render, publish, run.
 - [Security](guides/security.md): the default headers, Content-Security-Policy in production and in Development with the warnings Netjes logs, zod without compiled parsers in the browser, antiforgery and origin checks, body limits, redirects and the other defaults.
 - [Testing](guides/testing.md): component and page tests with Vitest and `netjes/testing`, a page's whole document with `renderDocument`, C# tests of loaders and actions, Playwright, waiting for hydration and the checks for CI. It includes failing queries, fake timers and the test project a new app has.
 - [Deployment](guides/deployment.md): publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry, and proxies with streamed responses.
+- [Upgrading](guides/upgrading.md): change both packages, keep sign-in and go back.
 - [Coding agents](guides/coding-agents.md): `llms.txt`, the `AGENTS.md` and skill that new apps get, and `netjes agents` for existing ones.
 
 ## Reference

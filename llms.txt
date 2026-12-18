@@ -29,6 +29,7 @@ Netjes ships as the npm package `netjes` (the Vite plugin, the client router, th
 - [Security](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md): The default headers, Content-Security-Policy in production and in Development with the warnings Netjes logs, zod without compiled parsers in the browser, antiforgery and origin checks, body limits, redirects and the other defaults
 - [Testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md): Component and page tests with Vitest and `netjes/testing`, a page's whole document with `renderDocument`, C# tests of loaders and actions, Playwright, waiting for hydration and the checks for CI. It includes failing queries, fake timers and the test project a new app has
 - [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md): Publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry, and proxies with streamed responses
+- [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md): Change both packages, keep sign-in and go back
 - [Coding agents](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md): `llms.txt`, the `AGENTS.md` and skill that new apps get, and `netjes agents` for existing ones
 
 ## Reference

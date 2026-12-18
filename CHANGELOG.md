@@ -15,6 +15,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Added
 
+- [Existing apps](docs/guides/existing-apps.md) covers routes, sign-in and tests. [Upgrading](docs/guides/upgrading.md) covers moving both packages and going back.
+
 - `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
 - A page loader can opt in to [sending layouts first](docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.
 
