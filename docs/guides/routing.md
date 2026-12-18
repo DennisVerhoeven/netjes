@@ -627,7 +627,9 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. The busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return.
+When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return. When cookies change, the router immediately removes the old page and its drafts, even if loading the fresh page fails.
+
+With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration.
 
 A query change on the same path and a form post skip this feedback. Back and Forward can show it when the router needs the server. Set `options.InstantLoading = false` in `AddNetjes` to disable it app-wide.
 

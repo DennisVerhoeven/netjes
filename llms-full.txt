@@ -1715,7 +1715,9 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. The busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return.
+When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return. When cookies change, the router immediately removes the old page and its drafts, even if loading the fresh page fails.
+
+With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration.
 
 A query change on the same path and a form post skip this feedback. Back and Forward can show it when the router needs the server. Set `options.InstantLoading = false` in `AddNetjes` to disable it app-wide.
 
@@ -2554,9 +2556,9 @@ app.MapPageLoader("/articles", (ArticleStore store) => Page.Props(new { Items = 
     .AnswerInParts();
 ```
 
-On an eligible client request the layout loaders run one after another, outermost first, then the page loader. Each layout must check access to its own data before returning it. A layout that refuses access stops the chain before the page loader runs. Keep the page's checks too. Documents, cached pages and requests without the parts header keep the usual order.
+On an eligible client request the layout loaders run one after another, outermost first, then the page loader. Each layout must check access to its own data before returning it. A layout that refuses access stops the chain before the page loader runs. Keep the page's checks too. Documents, cached pages and requests without the parts header keep the usual order. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
 
-Before opting in, finish all header work before the first layout line. Check the page loader, inner layout loaders and middleware. A loader that checks `Response.HasStarted` can silently skip a cookie. A middleware callback registered with `OnStarting` can run before the loader supplies the value it needs. Neither case gives the server a write to detect. Leave such pages on whole responses.
+Before opting in, finish all header work before the first layout line. Check the page loader, inner layout loaders and middleware. A loader that checks `Response.HasStarted` can silently skip a cookie. A middleware callback registered with `OnStarting` can run before the loader supplies the value it needs. Neither case gives the server a write to detect. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave such pages on whole responses.
 
 When the server detects a late write, it asks the browser to fetch the page once more without parts. The loader can run twice, so keep reads safe to repeat. That server instance remembers the pattern and sends whole responses thereafter. Development logs identify the route and the write.
 
@@ -4135,7 +4137,7 @@ A process that stopped answering counts as restarting from the moment it is take
 
 A [loading component](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) works with an ordinary page response. To show a new layout while its page loader is still running, [opt in on that page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first). The router advertises support with `X-Netjes-Parts: 1` when it anticipates a fallback, including on an intent prefetch.
 
-The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. A layout with deferred props waits for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream ends before a final answer, the router restores the previous page.
+The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream ends before a final answer, the router restores the previous page.
 
 ## Streamed documents
 
@@ -12015,7 +12017,7 @@ See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/gui
 
 ## Navigation feedback
 
-React and React DOM 19.2 or later in the 19.x series are required. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
+React and React DOM 19.2 or later in the 19.x series are required. With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
 
 ## Entry points
 
@@ -12999,9 +13001,9 @@ self.addEventListener('message', (e) => offline.message(e));
 
 ## Sending layouts first
 
-Loading feedback works with whole responses. Chain `.AnswerInParts()` on a page's `MapPageLoader(...)` only when it can send layouts before the page. With `X-Netjes-Parts: 1` on an eligible GET, uncached layouts run sequentially from the outside in, then the page loader. Authorize each layout's data independently. A refusal stops the chain. Cached pages stay whole.
+Loading feedback works with whole responses. Chain `.AnswerInParts()` on a page's `MapPageLoader(...)` only when it can send layouts before the page. With `X-Netjes-Parts: 1` on an eligible GET, uncached layouts run sequentially from the outside in, then the page loader. Authorize each layout's data independently. A refusal stops the chain. Cached pages stay whole. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
 
-Finish all header work before the first layout line, including in middleware, inner layouts and the page. A cookie guarded by `!Response.HasStarted` can silently disappear. An `OnStarting` callback can run before the loader supplies its value. Leave those pages on whole responses. A detected late write causes a single whole retry and whole responses for that pattern on this server thereafter. A loader can run twice, so keep reads safe to repeat.
+Finish all header work before the first layout line, including in middleware, inner layouts and the page. A cookie guarded by `!Response.HasStarted` can silently disappear. An `OnStarting` callback can run before the loader supplies its value. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave those pages on whole responses. A detected late write causes a single whole retry and whole responses for that pattern on this server thereafter. A loader can run twice, so keep reads safe to repeat.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/testing.md -->
 
@@ -13425,7 +13427,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Changed
 
-- Upgrade React and React DOM together to 19.2 or newer in the 19.x series. Client navigation now uses React Activity to keep the previous page mounted while hidden. Its effects clean up and run again if it returns.
+- Upgrade React and React DOM together to 19.2 or newer in the 19.x series. Client navigation now uses React Activity to keep the previous page mounted while hidden. Its effects clean up and run again if it returns. With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration.
+- When cookies change, the router immediately removes the old page and its drafts, even if loading the fresh page fails.
 - Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
 
 ### Added
