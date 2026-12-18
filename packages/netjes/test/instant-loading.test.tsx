@@ -442,3 +442,25 @@ it.each(['push', 'replace'] as const)('settles a %s preview before displaying a 
   expect(push).toHaveBeenCalledOnce();
   expect(go).not.toHaveBeenCalled();
 });
+
+it('never intercepts over a page awaiting an account refresh or caches that base for Back', async () => {
+  const {router, changed, initial} = await setup();
+  const draft = screen.getByLabelText('draft');
+  fireEvent.change(draft, {target: {value:'Alice'}});
+  act(() => { changed(); });
+  expect(screen.getByLabelText('draft')).toBe(draft);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    ...initial, page:'app/new/page.tsx', url:'/new', route:'/new',
+    intercepts:[{segment:'app', slot:'modal', page:'app/@modal/(.)new/page.tsx', params:{}}],
+  }));
+  await act(() => router.push('/new'));
+  const entry = history.state;
+  const intercepted = screen.queryByText('Intercepted');
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...initial, page:'app/other/page.tsx', url:'/other', route:'/other'}));
+  await act(() => router.push('/other'));
+  history.replaceState(entry, '', '/new');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state:entry})); });
+  expect(screen.queryByLabelText('draft')).toBeNull();
+  expect(intercepted).toBeNull();
+  expect(screen.getByText('Done')).toBeTruthy();
+});

@@ -1185,7 +1185,7 @@ class Navigator {
 
       const base = under ? await under.catch(() => null) : null;
       const shown =
-        !this.coveredPageIsStale && options.reuseSegments && request.method === 'GET'
+        !this.currentIsStale && options.reuseSegments && request.method === 'GET'
           ? await this.intercepted(result)
           : base && isLoaded(base)
             ? await this.intercepted(result, base)

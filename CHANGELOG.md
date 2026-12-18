@@ -15,6 +15,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 - `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
 - A page loader can opt in to [sending layouts first](docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.
 
+### Fixed
+
+- After a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
+
 ## [0.0.7] - 2026-12-12
 
 ### Added
