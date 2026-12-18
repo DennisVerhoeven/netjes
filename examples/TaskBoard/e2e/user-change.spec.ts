@@ -59,7 +59,13 @@ test.describe('a user change in one tab', () => {
     await signIn(page, second);
     await expect(page).toHaveURL(/\/projects$/);
     // Back past the sign-in page and the landing page, to the first user's board.
-    for (const url of [/\/login$/, /\/$/, new RegExp(`/projects/${slug}$`)]) {
+    const projects = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/projects' && response.request().headers()['x-netjes-data'] !== undefined);
+    await page.goBack();
+    await projects;
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page.getByText(second)).toBeVisible();
+    for (const url of [/\/$/, new RegExp(`/projects/${slug}$`)]) {
       await page.goBack();
       await expect(page).toHaveURL(url);
     }
