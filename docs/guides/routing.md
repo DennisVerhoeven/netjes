@@ -631,6 +631,8 @@ When the fallback appears, the address changes and Back can return to the previo
 
 React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation can therefore clean up effects earlier than before. Make subscriptions safe to restart and avoid treating effect cleanup as proof that the user left. Query observers reconnect under the query client’s usual refetch rules. The browser hides the covered content from screen readers, keyboard navigation and page search.
 
+A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips a loading state or early layout that would hide a focused text field, select or editable area unless the reader submitted its own form. On React 19.2 the router also protects fields in shared layouts because it cannot tell which elements the preview would hide.
+
 A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks just before showing the preview and again before showing an early layout. A guard in a shared layout also prevents the preview. If you edit after clicking a link, you can still answer a confirmation for a later click. The first request can still finish.
 
 An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.

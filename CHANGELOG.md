@@ -7,9 +7,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 ### Changed
 
 - Upgrade React and React DOM together to 19.2 or newer in the 19.x series. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives.
+- A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips a loading state or early layout that would hide a focused text field, select or editable area unless the reader submitted its own form.
 - When cookies change during a loading preview, the router drops early layouts and reloads any page the preview covered before showing it again. A page still on screen keeps its state and action result while it refreshes.
 - Apps with a `loading.tsx` get [loading feedback](docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
-- Client navigation and prefetch GETs with a matching loading component send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
+- With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
 
 ### Added
 
