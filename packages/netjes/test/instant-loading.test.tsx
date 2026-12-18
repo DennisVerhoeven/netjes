@@ -1233,3 +1233,20 @@ it.each(['back_forward','reload','longer','full','replaced','navigate'])('checks
   expect(location.pathname).toBe(kind === 'navigate' ? '/new' : '/old');
   await act(async () => response.resolve(new Response('',{status:503})));
 });
+
+it.each([1, 2])('accounts for a native fragment and %i added history entries', async added => {
+  const navigation = {canGoForward:false, currentEntry:{index:0}};
+  vi.stubGlobal('navigation', navigation);
+  const length = vi.spyOn(history,'length','get').mockReturnValue(2);
+  const {router,response} = await setup(true,false,undefined,undefined,undefined,'navigate');
+  navigation.currentEntry.index++;
+  length.mockReturnValue(2 + added);
+  history.replaceState(null,'','/old#edit');
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state:null})); });
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(location.pathname).toBe(added === 1 ? '/new' : '/old');
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  await act(async () => response.resolve(new Response('',{status:503})));
+});

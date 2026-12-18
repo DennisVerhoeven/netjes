@@ -725,7 +725,7 @@ class Navigation {
       this.index = readIndex(window.history.state) ?? Math.max(window.history.length - 1, 0);
       this.shownIndex = this.index;
       const type = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
-      if ((type === 'navigate' || window.history.length === 1) && !readKey(window.history.state)) this.markEnd();
+      if ((type === 'navigate' || (!type && window.history.length === 1)) && !readKey(window.history.state)) this.markEnd();
     }
   }
 
@@ -749,18 +749,28 @@ class Navigation {
 
   // The Navigation API only sees same-origin entries. Remember the whole tab's
   // length at a known end. At the history limit another push can leave it unchanged.
-  private end?: { index: number | undefined; length: number };
+  private end?: { index: number | undefined; length: number; local: number | undefined };
   private deferredPush = false;
 
+  private get browserNavigation() {
+    return (window as Window & { navigation?: { canGoForward: boolean; currentEntry?: { index: number } } }).navigation;
+  }
+
   private markEnd() {
-    this.end = { index: this.index, length: window.history.length };
+    this.end = { index: this.index, length: window.history.length, local: this.browserNavigation?.currentEntry?.index };
   }
 
   private canPushEarly() {
-    const navigation = (window as Window & { navigation?: { canGoForward: boolean } }).navigation;
-    return !navigation?.canGoForward && this.end !== undefined && this.index === this.end.index &&
-      this.end.length < 50 && window.history.length === this.end.length &&
-      readKey(window.history.state) === this.currentKey && window.location.href === this.current.url.href;
+    const end = this.end;
+    const navigation = this.browserNavigation;
+    const length = window.history.length;
+    if (!end || navigation?.canGoForward || length >= 50 ||
+        readKey(window.history.state) !== this.currentKey || window.location.href !== this.current.url.href) return false;
+    if (end.local === undefined) return length === end.length && this.index === end.index;
+    // A native fragment can add entries without going through write(). Every
+    // extra entry must be accounted for on this origin, up to the current one.
+    return length >= end.length && end.local >= 0 &&
+      navigation?.currentEntry?.index === end.local + (length - end.length);
   }
 
   private nextIndex(): number | undefined {
