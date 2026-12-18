@@ -636,6 +636,8 @@ class Navigator {
     const timer = setTimeout(async () => {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
+      // A modal dialog escapes ancestor inertness and can keep focus trapped outside the preview.
+      if (document.querySelector('dialog[open]')) return;
       if (options.history !== 'none') {
         if (this.provisional === 'replace' && options.history === 'push') this.undoPreview();
         if (!this.provisional) {

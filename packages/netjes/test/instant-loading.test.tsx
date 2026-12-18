@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { createModuleLoader } from '../src/modules.ts';
 import { RouterProvider, useInternalRouter, useNavigationGuard, useNavigation, type InternalRouter } from '../src/router.tsx';
 
@@ -10,7 +10,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(instantLoading = true, throws = false) {
+async function setup(instantLoading = true, throws = false, editor?: React.ComponentType) {
   vi.useFakeTimers();
   history.replaceState({custom:'kept'}, '', '/old');
   let router!: InternalRouter;
@@ -28,13 +28,13 @@ async function setup(instantLoading = true, throws = false) {
     '/app/layout.tsx': async () => ({ default: ({children,modal}: {children: ReactNode; modal?: ReactNode}) => {
       router = useInternalRouter();
       const navigation = useNavigation();
-      useNavigationGuard({when:navigation.state === 'loading', onAttempt: attempt => {
+      useNavigationGuard({when:!editor && navigation.state === 'loading', onAttempt: attempt => {
         if (attempt.to === '/held') { held(); attempt.stay(); }
         else attempt.proceed();
       }});
       return <main>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
     }}),
-    '/app/old/page.tsx': async () => ({ default: () => <input aria-label="draft"/> }),
+    '/app/old/page.tsx': async () => ({ default: editor ?? (() => <input aria-label="draft"/>) }),
     '/app/new/loading.tsx': loading,
     '/app/loading.tsx': async () => ({default: () => <p>Shared fallback</p>}),
     '/app/new/deep/loading.tsx': async () => ({default: () => <p>Deep fallback</p>}),
@@ -71,7 +71,7 @@ it('keeps the draft and layout through a failed slow navigation', async () => {
   await tick(1);
   expect(screen.getByText('Loading')).toBeTruthy();
   expect(screen.getByLabelText('layout')).toBe(layout);
-  expect(draft.style.display).toBe('none');
+  expect(draft.closest<HTMLElement>('[hidden][inert]')?.style.display).toBe('none');
   expect(location.pathname).toBe('/new');
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(go).toHaveBeenCalledWith(-1);
@@ -493,4 +493,59 @@ it('fetches a same-page history entry again during an uncovered account refresh'
   history.replaceState(previous, '', '/old');
   act(() => { window.dispatchEvent(new PopStateEvent('popstate', {state:previous})); });
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the page guard and unload protection after editing during a slow navigation', async () => {
+  const block = vi.fn();
+  function Editor() {
+    const [dirty, setDirty] = useState(false);
+    useNavigationGuard({when:dirty, onAttempt: attempt => { block(); attempt.stay(); }});
+    return <input aria-label="edit" onChange={() => setDirty(true)}/>;
+  }
+  const {router, answer} = await setup(true, false, Editor);
+  act(() => { void router.push('/new'); });
+  fireEvent.change(screen.getByLabelText('edit'), {target:{value:'unsaved'}});
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  const unload = new Event('beforeunload', {cancelable:true});
+  window.dispatchEvent(unload);
+  await act(async () => { void router.push('/other'); });
+  expect.soft(block).toHaveBeenCalledOnce();
+  expect(unload.defaultPrevented).toBe(true);
+  await act(async () => answer());
+  expect(window.dispatchEvent(new Event('beforeunload', {cancelable:true}))).toBe(true);
+});
+
+it('keeps effects, selection and local scroll intact while the covered editor is inaccessible', async () => {
+  const events: string[] = [];
+  function Editor() {
+    useEffect(() => { events.push('subscribe'); return () => { events.push('save'); }; }, []);
+    useLayoutEffect(() => { events.push('measure'); return () => { events.push('disconnect'); }; }, []);
+    return <textarea aria-label="edit" defaultValue="abcdef"/>;
+  }
+  const {router, response} = await setup(true, false, Editor);
+  const input = screen.getByLabelText('edit') as HTMLTextAreaElement;
+  input.focus();
+  input.setSelectionRange(1,4);
+  input.scrollTop = 42;
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(events).toEqual(['measure','subscribe']);
+  expect(input.closest('[hidden][inert]')).toBeTruthy();
+  expect(screen.queryByRole('textbox',{name:'edit'})).toBeNull();
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(events).toEqual(['measure','subscribe']);
+  expect(document.activeElement).toBe(input);
+  expect([input.selectionStart,input.selectionEnd,input.scrollTop]).toEqual([1,4,42]);
+});
+
+it('leaves an open dialog on screen until the destination commits', async () => {
+  const {router, answer} = await setup(true, false, () => <dialog open>Confirm</dialog>);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
 });

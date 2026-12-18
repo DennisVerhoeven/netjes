@@ -1,4 +1,4 @@
-import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
@@ -32,14 +32,14 @@ function Branch({ children, hidden, early }: { children: ReactNode; hidden?: boo
     url: early.url,
     payload: { ...parent.payload, ...early.context, page: early.page, url: early.key, params: early.params, segments: early.segments },
   } : parent;
-  return <Activity mode={hidden ? 'hidden' : 'visible'}>
+  return <div hidden={hidden} inert={hidden} style={{ display: hidden ? 'none' : 'contents' }}>
     <ViewContext value={view}>
       <ErrorBoundary resetKey={early} fallback={error => {
         if (early) return null;
         throw error;
       }}>{children}</ErrorBoundary>
     </ViewContext>
-  </Activity>;
+  </div>;
 }
 
 type RouteTreeProps = {
