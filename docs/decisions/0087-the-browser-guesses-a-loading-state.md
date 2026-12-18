@@ -12,6 +12,8 @@ Use the file names, base path, locale and mounts to guess a loading state only. 
 
 One navigation owns two entries, the page on screen and the destination. It tracks their addresses, positions in history and values. The provider sets the title, moves focus and scrolls the page using the state the navigation saved before the preview. The page and shared layouts write to the outgoing entry even when the browser already shows the destination address. Early layouts write to the destination and lose those edits if the account changes. One operation ends the navigation by keeping the destination, returning to the outgoing entry or handing control to the browser. If the browser is still stepping back, the next visit can fetch its page but waits for the step to land before writing history.
 
+A push discards every entry ahead of the current one. Only push at preview time when the Navigation API or the router’s own history positions establish that there is nothing ahead. Otherwise wait for the page and undo Back during the preview by returning to the covered entry. An unreadable response during a preview restores that entry with no HTTP error status. Without a preview the browser loads the document.
+
 Always request the original URL. Only the server chooses the page, runs authorization and supplies data. A mistaken guess can show the wrong fallback or none at all. It cannot select a loader, provide props or override a redirect. Loading components must be safe to show to anyone.
 
 ## Consequences

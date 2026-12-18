@@ -1166,6 +1166,14 @@ Exclude nested projects and browser tests in the web project's property group.
 
 For a custom factory follow [the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project). Depot's tests use plain `WebApplicationFactory<Program>`. The check adds [a hosting startup](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/testing/DepotHosting.cs) to the test assembly and sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests` only for that process. Development mode reads page files from disk. A test renderer returns the payload without starting Node and the tests leave generated types alone. The published app checks the real rendering separately.
 
+Outside this repository, run Depot’s xUnit v3 test project from the app folder. The hosting startup applies only to the test process. Depot reads its destination file at startup, including during development.
+
+```bash
+Depot__DataFile="$PWD/destination.txt" ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests dotnet run --project tests/Depot.Tests -c Release
+```
+
+Set `Depot__DataFile="$PWD/destination.txt"` when starting the development server too.
+
 ## When something is missing
 
 - After changing a C# record, `npx netjes info` can warn that `generated/netjes.ts` is older. Run `npx netjes generate --check` to see the differing line and exit code 1. Publish can succeed with stale types. Run `npx netjes generate`, check again and commit the file.
@@ -1801,7 +1809,7 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
+When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
 
 With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 
@@ -1853,17 +1861,18 @@ export function ProgressBar() {
 
 ### When a navigation fails
 
-A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This happens in two cases:
+A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This can happen in these cases:
 
 - The server cannot be reached while the browser is online.
 - The server answers with a server error that is no Netjes page, such as a proxy's 502 while the app restarts.
+- A preview is visible and the page response breaks off or cannot be read. Without a preview the browser loads the address as a document.
 
 The router keeps the page on screen, with its state and what was typed, and `useNavigation()` reports the failure:
 
 ```ts
 type NavigationError = {
   kind: 'navigate' | 'refresh' | 'submit';
-  status: number | null; // null: no answer came
+  status: number | null; // null if no usable answer arrived
   location: string; // the path and query it went to, without the base path
 };
 ```
@@ -1873,7 +1882,7 @@ type NavigationError = {
   - `'refresh'`: `router.refresh()`, including the one a server action asks for.
   - `'submit'`: a form post.
 
-  `status` is the status of the server's answer, or `null` when none came. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
+  `status` is the status of the server's answer, or `null` when no answer came or the router could not read the page during a preview. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
 - **How long.** The error stays until the next navigation, refresh or form post starts, including the one that tries again. A Back or Forward that shows a page from memory clears it, and so does a link to a fragment of the page.
 - **`refresh()` does not reject.** Its promise resolves when the refresh has ended, failed or not. After `await router.refresh()`, read the outcome from `useNavigation()` in the next render, not from a `catch`.
 - **Back and Forward.** The browser has already moved to the entry the reader chose when the router learns that the page did not come. The router steps back to the entry of the page on screen, restoring its URL in the address bar. A step to or from an entry that an app or a library added itself (`history.pushState`) loads the URL as a document. The router does not know that entry's place.
@@ -8073,11 +8082,13 @@ Upgrade the NuGet and npm packages together. Before 1.0 a release can change the
 
 ## Change versions
 
+Starting with Netjes 0.0.8, every app needs matching React and React DOM releases in the 19.x series from 19.2 onwards, even with instant loading disabled. Upgrade them together with Netjes.
+
 From the app folder, replace `VERSION` with the same released number in both commands.
 
 ```bash
 dotnet add package Netjes --version VERSION
-npm install netjes@VERSION
+npm install netjes@VERSION 'react@^19.2.0' 'react-dom@^19.2.0'
 npx netjes generate
 npx netjes info
 npx netjes generate --check
@@ -8087,7 +8098,7 @@ dotnet publish -c Release
 
 Check the versions printed by `info` and run the app's server and browser tests. A mismatch fails `info`. The generated file can stay current across an upgrade. For example, going back from 0.0.7 to 0.0.6 in Depot needs no change to the app's types. Run the check even if the diff is empty.
 
-For instant loading, use matching React and React DOM releases in the 19.x series from 19.2 onwards. The [installation steps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md#add-netjes-to-an-existing-app) already meet that requirement. Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
+Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
 
 ## Visitors during a deploy
 
@@ -12714,7 +12725,7 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 
 A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
 
-The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. When the fallback appears the address changes. Back or a failed navigation restores the previous page. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. The address normally changes with the fallback. A push waits for the page if an early change could remove a Forward entry. Back or a failed navigation restores the previous page. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
 
 Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md#sending-layouts-first) is a separate choice per page.
 
@@ -13581,7 +13592,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 - A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
 - When cookies change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
 - Pages marked `.AvailableOffline()` always answer whole. Other pages in an app with offline support send the visitor’s scope before streaming layouts or answer whole when the scope is unknown.
-- Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
+- Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address normally changes with the fallback. For a push, it waits for the page if an early change could remove a Forward entry. Back cancels the preview. If the address already changed, Reload opens that address and a failed visit can leave it in Forward history. The preview scrolls to the top for a normal link and takes focus if the focused control disappears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
+- If a page response breaks off or cannot be read during a preview, the previous page returns and `useNavigation().error.status` is `null`. Without a preview the browser loads the address as a document.
 - With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
 
 ### Added

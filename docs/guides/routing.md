@@ -625,7 +625,7 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
+When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. During the preview, Back cancels the visit and Forward opens the page ahead. Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
 
 With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
 
@@ -677,17 +677,18 @@ export function ProgressBar() {
 
 ### When a navigation fails
 
-A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This happens in two cases:
+A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This can happen in these cases:
 
 - The server cannot be reached while the browser is online.
 - The server answers with a server error that is no Netjes page, such as a proxy's 502 while the app restarts.
+- A preview is visible and the page response breaks off or cannot be read. Without a preview the browser loads the address as a document.
 
 The router keeps the page on screen, with its state and what was typed, and `useNavigation()` reports the failure:
 
 ```ts
 type NavigationError = {
   kind: 'navigate' | 'refresh' | 'submit';
-  status: number | null; // null: no answer came
+  status: number | null; // null if no usable answer arrived
   location: string; // the path and query it went to, without the base path
 };
 ```
@@ -697,7 +698,7 @@ type NavigationError = {
   - `'refresh'`: `router.refresh()`, including the one a server action asks for.
   - `'submit'`: a form post.
 
-  `status` is the status of the server's answer, or `null` when none came. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
+  `status` is the status of the server's answer, or `null` when no answer came or the router could not read the page during a preview. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
 - **How long.** The error stays until the next navigation, refresh or form post starts, including the one that tries again. A Back or Forward that shows a page from memory clears it, and so does a link to a fragment of the page.
 - **`refresh()` does not reject.** Its promise resolves when the refresh has ended, failed or not. After `await router.refresh()`, read the outcome from `useNavigation()` in the next render, not from a `catch`.
 - **Back and Forward.** The browser has already moved to the entry the reader chose when the router learns that the page did not come. The router steps back to the entry of the page on screen, restoring its URL in the address bar. A step to or from an entry that an app or a library added itself (`history.pushState`) loads the URL as a document. The router does not know that entry's place.

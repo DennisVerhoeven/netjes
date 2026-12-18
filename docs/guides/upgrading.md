@@ -4,11 +4,13 @@ Upgrade the NuGet and npm packages together. Before 1.0 a release can change the
 
 ## Change versions
 
+Starting with Netjes 0.0.8, every app needs matching React and React DOM releases in the 19.x series from 19.2 onwards, even with instant loading disabled. Upgrade them together with Netjes.
+
 From the app folder, replace `VERSION` with the same released number in both commands.
 
 ```bash
 dotnet add package Netjes --version VERSION
-npm install netjes@VERSION
+npm install netjes@VERSION 'react@^19.2.0' 'react-dom@^19.2.0'
 npx netjes generate
 npx netjes info
 npx netjes generate --check
@@ -18,7 +20,7 @@ dotnet publish -c Release
 
 Check the versions printed by `info` and run the app's server and browser tests. A mismatch fails `info`. The generated file can stay current across an upgrade. For example, going back from 0.0.7 to 0.0.6 in Depot needs no change to the app's types. Run the check even if the diff is empty.
 
-For instant loading, use matching React and React DOM releases in the 19.x series from 19.2 onwards. The [installation steps](../getting-started.md#add-netjes-to-an-existing-app) already meet that requirement. Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](routing.md#while-a-page-loads).
+Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](routing.md#while-a-page-loads).
 
 ## Visitors during a deploy
 

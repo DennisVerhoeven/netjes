@@ -69,6 +69,14 @@ Exclude nested projects and browser tests in the web project's property group.
 
 For a custom factory follow [the test project](testing.md#the-test-project). Depot's tests use plain `WebApplicationFactory<Program>`. The check adds [a hosting startup](../../tests/fixtures/existing-app-netjes/testing/DepotHosting.cs) to the test assembly and sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests` only for that process. Development mode reads page files from disk. A test renderer returns the payload without starting Node and the tests leave generated types alone. The published app checks the real rendering separately.
 
+Outside this repository, run Depot’s xUnit v3 test project from the app folder. The hosting startup applies only to the test process. Depot reads its destination file at startup, including during development.
+
+```bash
+Depot__DataFile="$PWD/destination.txt" ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests dotnet run --project tests/Depot.Tests -c Release
+```
+
+Set `Depot__DataFile="$PWD/destination.txt"` when starting the development server too.
+
 ## When something is missing
 
 - After changing a C# record, `npx netjes info` can warn that `generated/netjes.ts` is older. Run `npx netjes generate --check` to see the differing line and exit code 1. Publish can succeed with stale types. Run `npx netjes generate`, check again and commit the file.
