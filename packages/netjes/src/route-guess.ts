@@ -29,13 +29,15 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
   if (url.origin !== location.origin || (base && url.pathname !== base && !url.pathname.startsWith(base + '/'))) return;
   try {
     const path = url.pathname.slice(base.length).split('/').filter(Boolean).map(decodeURIComponent);
-    if (path[0] && (path[0] === context.locale || Object.hasOwn(context.localeAlternates ?? {}, path[0]))) path.shift();
     const key = JSON.stringify([context.appDir, context.mounts, context.packages]);
     let index = cache.get(files);
     if (index?.key !== key) {
       index = { key, routes: compile(files, context) };
       cache.set(files, index);
     }
+    const prefix = path[0];
+    if (prefix && (prefix === context.locale || Object.hasOwn(context.localeAlternates ?? {}, prefix))
+        && !index.routes.some(route => route.parts[0] === '[lang]')) path.shift();
     let winner;
     for (const route of index.routes) {
       if (winner && winner.rank !== route.rank) break;

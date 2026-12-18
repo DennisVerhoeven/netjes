@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Netjes.Tests.Endpoints;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Netjes.Tests.Routing;
 
@@ -77,6 +78,25 @@ public class SegmentFixtureTests
 
         throw new InvalidOperationException("Repository root not found.");
     }
+
+    [Fact]
+    public async Task BrowserCandidatesMatchTheEndpointWinner()
+    {
+        var path = Path.Combine(RepoRoot(), "packages", "netjes", "test", "fixtures", "segments", "cases.json");
+        var guesses = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!["guesses"]!.AsArray();
+        foreach (var item in guesses)
+        {
+            var guess = item!.Deserialize<Guess>(Web)!;
+            await using var app = await TestApp.StartAsync(guess.Files,
+                services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
+                configureApp: a => a.UseNetjesLocalization());
+            var payload = await app.GetDataJsonAsync(guess.Url);
+            Assert.Equal(guess.Page, (string?)payload["page"]);
+            if (guess.Locale != null) Assert.Equal(guess.Locale, (string?)payload["locale"]);
+        }
+    }
+
+    private sealed record Guess(string Url, string[] Files, string? Page, string? Locale);
 
     private sealed record SegmentCases(IReadOnlyList<SegmentCase> Cases);
 
