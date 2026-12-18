@@ -39,7 +39,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -649,7 +649,7 @@ class Navigator {
             entryState(createKey(), this.index, NO_VALUES, this.provisional === 'replace' ? window.history.state : null), '', url.href);
         } else window.history.replaceState(window.history.state, '', url.href);
       }
-      const base = { ...preview, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE };
+      const base = { ...preview, url, values: options.entryValues ?? options.historyState ?? NO_VALUES, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE };
       this.deps.preview(base);
       progress.show = line => {
         if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
@@ -657,7 +657,7 @@ class Navigator {
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
           if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
-          this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, url, page: line.page } });
+          this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, page: line.page } });
         }, () => {});
       };
       if (progress.latest) progress.show(progress.latest);
@@ -1882,7 +1882,7 @@ export function RouterProvider({
     : recoveryError
       ? <ErrorFallback error={new Error('Could not load the page')} errorPage={errorPage} loader={loader} payload={recoveryError} />
       : <div data-netjes-loading="" aria-busy="true" tabIndex={-1}>
-          <ErrorBoundary resetKey={preview} fallback={() => null}>{preview && <preview.Loading />}</ErrorBoundary>
+          <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{preview && <preview.Loading />}</PreviewContext></ErrorBoundary>
         </div>;
 
   return (
@@ -2121,7 +2121,11 @@ export function useHistoryState<Schema extends StandardSchemaV1>(
   schema: Schema,
 ): [StandardSchemaV1.InferOutput<Schema>, SetHistoryState<StandardSchemaV1.InferOutput<Schema>>];
 export function useHistoryState(name: string, initial: unknown, schema?: StandardSchemaV1): [unknown, SetHistoryState<unknown>] {
-  const { lineage, values, set } = useHistory();
+  const history = useHistory();
+  const pending = useContext(ViewContext)?.pendingValues;
+  const values = pending ?? history.values;
+  const lineage = pending ? -1 : history.lineage;
+  const { set } = history;
   // The first render's, as useState keeps its initial value: an array written inline is not a new value each render.
   const [fallback] = useState(() => initial);
   const resolve = useCallback(

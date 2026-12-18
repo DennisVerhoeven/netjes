@@ -6,10 +6,12 @@ import type { PageKind, PagePayload, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
-export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
+export const ViewContext = createContext<{ payload: PagePayload; url: URL; pendingValues?: Readonly<Record<string, unknown>> } | null>(null);
 
 export type Preview = {
-  early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; url: URL; page: string };
+  url: URL;
+  values: Readonly<Record<string, unknown>>;
+  early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
   depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
@@ -20,25 +22,35 @@ function layer(child: ReactElement, preview: Preview | null | undefined, depth: 
   const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
   return <>
     <Branch key={id} hidden={active}>{child}</Branch>
-    {early ? <Branch key={early.segments[0]!.id} early={early}>{next}</Branch> :
-      next && <ErrorBoundary resetKey={preview} fallback={() => null}>{next}</ErrorBoundary>}
+    {early ? <Branch key={early.segments[0]!.id} preview={preview}>{next}</Branch> :
+      next && <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{next}</PreviewContext></ErrorBoundary>}
   </>;
 }
 
-// Keep the same component and context provider when a speculative layout becomes permanent.
-function Branch({ children, hidden, early }: { children: ReactNode; hidden?: boolean; early?: Preview['early'] }) {
+// The address is known before any layout arrives. Only the server can supply route data.
+export function PreviewContext({ children, preview }: { children: ReactNode; preview: Preview | null | undefined }) {
   const parent = use(ViewContext);
-  const view = early && parent ? {
-    url: early.url,
-    payload: { ...parent.payload, ...early.context, page: early.page, url: early.key, params: early.params, segments: early.segments },
-  } : parent;
+  if (!preview || !parent) return <ViewContext value={parent}>{children}</ViewContext>;
+  const { url, early, values } = preview;
+  const { shared, version, basePath } = parent.payload;
+  const payload: PagePayload = {
+    kind: 'page', route: null, page: early?.page ?? null, url: url.pathname + url.search,
+    version, basePath: basePath ?? '', shared, props: {}, status: 200,
+    params: early?.params ?? {}, segments: early?.segments ?? [], ...early?.context,
+  };
+  return <ViewContext value={{ url, payload, pendingValues: values }}>{children}</ViewContext>;
+}
+
+// Keep the same component and context provider when a speculative layout becomes permanent.
+function Branch({ children, hidden, preview }: { children: ReactNode; hidden?: boolean; preview?: Preview }) {
+  const early = preview?.early;
   return <div hidden={hidden} inert={hidden} style={{ display: hidden ? 'none' : 'contents' }}>
-    <ViewContext value={view}>
+    <PreviewContext preview={preview}>
       <ErrorBoundary resetKey={early} fallback={error => {
         if (early) return null;
         throw error;
       }}>{children}</ErrorBoundary>
-    </ViewContext>
+    </PreviewContext>
   </div>;
 }
 

@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useLocale } from '../src/locale.ts';
+import { useLocale, useAlternateLocales } from '../src/locale.ts';
 import { parseLayout } from '../src/payload.ts';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, usePagePayload, useSharedProps, useParams, usePathname, type Router } from '../src/router.tsx';
+import { RouterProvider, useRouter, usePagePayload, useHistoryState, useSearchParams, useSharedProps, useParams, usePathname, type Router } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -226,25 +226,36 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   vi.useFakeTimers();
   history.replaceState(null,'',base + '/en/');
   let router!: Router;
+  function Destination() {
+    const [note] = useHistoryState('note', 'empty');
+    const payload = usePagePayload();
+    return <output>{JSON.stringify({
+      path:usePathname(), query:useSearchParams().get('q'), note, alternates:useAlternateLocales(),
+      params:useParams(), metadata:payload.metadata, previous:payload.props.previous, route:payload.route,
+    })}</output>;
+  }
   function Layout({params,children}: {params:{id:string};children:ReactNode}) {
-    return <section><strong>{usePathname()} {String(useParams().id)} {params.id} {useLocale()} {usePagePayload().mounts?.docs}</strong>{children}</section>;
+    return <section><strong>{usePathname()} {String(useParams().id)} {params.id} {useLocale()} {usePagePayload().mounts?.docs}</strong><Destination/>{children}</section>;
   }
   const loader = createModuleLoader({
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
     [`/${folder}/[id]/page.tsx`]: async () => ({default: () => <p>Done</p>}),
-    [`/${folder}/[id]/loading.tsx`]: async () => ({default: () => <p>Waiting</p>}),
+    [`/${folder}/[id]/loading.tsx`]: async () => ({default: () => <><p>Waiting</p>{!useParams().id && <Destination/>}</>}),
     [`/${folder}/[id]/layout.tsx`]: async () => ({default: Layout}),
   });
-  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:'en',localeAlternates:{nl:'/nl/'},mounts:{docs:'/en/docs',...prefix ? {pkg:prefix} : {}},url:base + '/en/',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
+  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:'en',localeAlternates:{nl:'/nl/'},mounts:{docs:'/en/docs',...prefix ? {pkg:prefix} : {}},url:base + '/en/',route:'/',segments:[],props:{previous:true},metadata:{title:'Home'},params:{old:'x'},status:200,version:'1',shared:{}};
   const page = {...initial,locale:'nl',mounts:{...initial.mounts,docs:'/nl/docs'},page:folder + '/[id]/page.tsx',url:base + path,params:{id:'7'},segments:[{id:'app' + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})));
   render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
-  act(() => { void router.push(path); });
+  act(() => { void router.push(path + '?q=detail', {historyState:{note:'target'}}); });
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(screen.getByText('Waiting')).toBeTruthy();
+  const expected = {path, query:'detail', note:'target', alternates:[], route:null};
+  expect.soft(JSON.parse(screen.getByRole('status').textContent!)).toEqual({...expected,params:{}});
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n')));
+  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({...expected,params:{id:'7'}});
   expect(screen.getByText(path + ' 7 7 nl /nl/docs')).toBeTruthy();
 });
 
