@@ -67,7 +67,7 @@ public class SegmentFixtureTests
         return JsonSerializer.Deserialize<SegmentCases>(File.ReadAllText(path), Web)!.Cases;
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

@@ -62,7 +62,9 @@ internal sealed record DocumentPayload(
     // Folders below the app directory for mounts with groups or parameters. An empty map confirms literal mounts.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? MountFolders = null,
     // NetjesLocalizationOptions.RouteParameter when different from the default, lang.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocaleParameter = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocaleParameter = null,
+    // Only when the first (default) culture can be omitted from the URL.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? UnprefixedLocales = null);
 
 /// <summary>The links the head gets for the app's metadata files: the icons in order, and the web app manifest.</summary>
 internal sealed record DocumentHeadPayload(

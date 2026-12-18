@@ -4,6 +4,8 @@ import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, routedFiles, se
 type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts'>> & {
   appDir?: string;
   localeParameter?: string;
+  /** Accepted language prefixes when the first (default) language can omit its prefix. */
+  unprefixedLocales?: string[];
   mountFolders?: Record<string, string>;
   packages?: readonly { name: string; pages?: string }[];
 };
@@ -46,18 +48,10 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
     const { routes, mounts } = index.compiled;
     const prefix = path[0];
     const language = `[${context.localeParameter ?? 'lang'}]`;
-    if (prefix && (prefix === context.locale || Object.hasOwn(context.localeAlternates ?? {}, prefix))
+    const locales = context.unprefixedLocales;
+    const unprefixed = locales?.length && !locales.some(locale => locale.toLowerCase() === prefix?.toLowerCase());
+    if (!locales && prefix && (prefix === context.locale || Object.hasOwn(context.localeAlternates ?? {}, prefix))
         && !routes.some(route => route.parts[0] === language)) path.shift();
-    // A group is part of the layout identity but not of the mount URL. A
-    // default locale can also be absent from the URL, even on a locale switch.
-    const unprefixed = context.locale && mounts.length && prefix !== context.locale &&
-      !Object.hasOwn(context.localeAlternates ?? {}, prefix ?? '') && (
-        Object.entries(context.localeAlternates ?? {}).some(([locale, url]) => url.split('/')[1] !== locale) ||
-        mounts.some(({ name, folder }) => {
-          const parts = folder.split('/').filter(f => !isGroup(f));
-          return parts[0] === language && context.mounts?.[name]?.split('/').filter(Boolean).length === parts.length - 1;
-        })
-      );
     let winner;
     for (const route of routes) {
       if (winner && winner.rank !== route.rank) break;

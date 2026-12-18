@@ -644,6 +644,7 @@ internal sealed partial class PageRenderer(
             NoStore.Force(http, "no-store");
         }
 
+        var localization = documentAssets is null ? null : LocaleRouteValues.Options(http.RequestServices);
         var payload = new PagePayload(
             Route: route,
             Page: page,
@@ -688,8 +689,8 @@ internal sealed partial class PageRenderer(
                     context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
                     context.Options.InstantLoading ? null : false,
                     context.Options.InstantLoading ? MountFolders() : null,
-                    LocaleRouteValues.Options(http.RequestServices)?.RouteParameter is { } parameter && parameter != "lang"
-                        ? parameter : null));
+                    localization?.RouteParameter is { } parameter && parameter != "lang" ? parameter : null,
+                    localization is { PrefixDefaultLocale: false } ? localization.SupportedCultures : null));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         var parts = http.Items[typeof(Parts)] as Parts;

@@ -93,6 +93,7 @@ const payload = stored ? parsed : withClockOffset(parsed, parsed.renderedAt);
 const loader = createModuleLoader(app.pages, {
   ...('appDir' in app ? { appDir: app.appDir } : {}),
   ...('packages' in app ? { packages: app.packages } : {}),
+  ...(payload.document.unprefixedLocales ? { unprefixedLocales: payload.document.unprefixedLocales } : {}),
   ...(payload.document.localeParameter ? { localeParameter: payload.document.localeParameter } : {}),
   ...(payload.document.mountFolders ? { mountFolders: payload.document.mountFolders } : {}),
   nameFailedImports: true,

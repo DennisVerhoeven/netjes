@@ -647,7 +647,7 @@ Every payload carries `route`, `page`, `segments`, `props`, `params`, `shared`, 
 
 A document request also carries a `document` section with:
 
-- `localeParameter` when the configured locale route parameter differs from `lang`.
+- `localeParameter` when the configured locale route parameter differs from `lang`. With `PrefixDefaultLocale = false`, `unprefixedLocales` lists the supported language prefixes, default first, so the browser can recognize an omitted prefix.
 - `mountFolders` for instant loading with page packages. It maps npm names to folders below the app directory when a prefix contains groups or parameters. An empty map means all mount URLs give their folders directly. Without the map, the browser skips the guess for a document with mounts.
 - the assets;
 - the error page;

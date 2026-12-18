@@ -184,6 +184,8 @@ export type DocumentInfo = {
   instantLoading?: boolean;
   /** The route parameter for localized pages, omitted for the default name lang. */
   localeParameter?: string;
+  /** Accepted language prefixes when the first (default) language can omit its prefix. */
+  unprefixedLocales?: string[];
   /** Mount folders relative to appDir for groups and parameters. An empty map confirms all mounts are literal. */
   mountFolders?: Record<string, string>;
   /**
@@ -546,6 +548,7 @@ export function parseInitialPayload(value: unknown): InitialPayload {
     };
   }
   if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
+  if (document.unprefixedLocales != null) info.unprefixedLocales = strings(document.unprefixedLocales, 'document.unprefixedLocales');
   if (document.localeParameter != null) info.localeParameter = string(document.localeParameter, 'document.localeParameter');
   if (document.mountFolders != null) {
     info.mountFolders = Object.fromEntries(

@@ -80,6 +80,8 @@ export class ModuleLoadError extends Error {
 export type ModuleLoaderOptions = {
   appDir?: string;
   localeParameter?: string;
+  /** Accepted language prefixes when the first (default) language can omit its prefix. */
+  unprefixedLocales?: string[];
   mountFolders?: Record<string, string>;
   packages?: readonly { name: string; pages: string }[];
   /**
