@@ -50,11 +50,11 @@ function stack(paths: string[], at: number) {
   const land = () => move(pending.shift()!);
   vi.spyOn(history,'replaceState').mockImplementation((state,_,url) => {
     write(state,'',url);
-    items[at] = {state,path:location.pathname};
+    items[at] = {state,path:location.pathname+location.hash};
   });
   vi.spyOn(history,'pushState').mockImplementation((state,_,url) => {
     write(state,'',url);
-    items.splice(++at,items.length,{state,path:location.pathname});
+    items.splice(++at,items.length,{state,path:location.pathname+location.hash});
   });
   return {items, move, pending, land, get index(){ return at; }};
 }
@@ -73,7 +73,7 @@ function edit(id:string) {
 }
 
 const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
-type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried';
+type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice';
 type Moment = 'before' | 'pending' | 'landed';
 async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
   vi.useFakeTimers();
@@ -178,6 +178,8 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     }
     const next = () => {
       switch (follow) {
+        case 'hash then push': void router.push('/old#details'); void router.push('/other'); break;
+        case 'twice': void router.push('/new'); void router.replace('/other'); break;
         case 'push': void router.push('/other'); break;
         case 'replace': void router.replace('/other'); break;
         case 'hash': void router.push('/old#details'); break;
@@ -192,6 +194,11 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     };
     if (moment === 'before') await act(async () => next());
     await act(async () => {
+      if (follow === 'failed back') {
+        fetcher.mockResolvedValueOnce(new Response('',{status:503}));
+        entries.move(-1);
+        return;
+      }
       switch(end) {
         case 'Back': entries.move(-1); break;
         case 'superseded': await router.push('/other'); break;
@@ -235,10 +242,12 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
       expect(announced()).toBe(expected === '/old' ? '' : expected);
       if (follow === 'write') expect(input('shared').value).toBe('second');
       if (follow === 'hash') expect(location.hash).toBe('#details');
-      if (['push','post','effect','hash'].includes(follow)) {
+      if (follow === 'twice') expect(entries.index).toBe(original);
+      if (['push','post','effect','hash','hash then push'].includes(follow)) {
         await step(-1);
         expect(location.pathname).toBe('/old');
         expect(input('page').textContent).toBe('/old');
+        expect(location.hash).toBe(follow === 'hash then push' ? '#details' : '');
       }
       return;
     }
@@ -364,3 +373,12 @@ it('rejects a late setter from the discarded page after sign-out and Back', () =
   exercise('push','early','page',false,true,'late edit'));
 it('drops values carried by a link after an account switch and retry', () =>
   exercise('push','early','whole',false,true,'carried'));
+
+it.each([true,false])('restores a provisional replace after Back fails, changed account %s', changed =>
+  exercise('replace','early','failure',true,changed,'failed back'));
+it('lands a fragment and then a push in order after a failed visit', () =>
+  exercise('push','early','broken',false,false,'hash then push','pending'));
+it('supersedes a push with replace before a failed visit lands', () =>
+  exercise('push','early','broken',true,false,'twice','pending'));
+it('lets a push take over from a failed account restart before landing', () =>
+  exercise('push','early','broken',false,true,'push','pending'));

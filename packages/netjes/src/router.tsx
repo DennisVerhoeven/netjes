@@ -696,10 +696,10 @@ class Navigation {
    * The router is stepping back to the entry at `index`, after a guard held Back or Forward (once there, it `ask`s) or
    * a page did not come.
    */
-  private puttingBack: { index: number; ask(): void; resume(): void; refreshed?: boolean } | null = null;
+  private puttingBack: { index: number; ask: (() => void) | undefined; resume(): void; refreshed?: boolean } | null = null;
   landing: Promise<void> | null = null;
 
-  private step(index: number, delta: number, ask = () => {}) {
+  private step(index: number, delta: number, ask?: () => void) {
     this.betweenEntries = true;
     let resume!: () => void;
     const landed = new Promise<void>(resolve => { resume = resolve; });
@@ -792,11 +792,13 @@ class Navigation {
       // still loads: the browser is back on that entry, which the page on screen must not write into. The places tell,
       // also when that page has come meanwhile, or a refresh gave the page on screen a new key.
       this.betweenEntries = index !== this.shownIndex;
-      if (puttingBack.refreshed) {
+      // A traversal can leave a provisional replace behind. If the traversal fails, its
+      // return slot still names the abandoned destination.
+      if (puttingBack.refreshed || (!puttingBack.ask && visited !== this.currentKey)) {
         this.write(this.current.url, 'replace', this.currentKey, this.values);
         this.pending.delete(this.currentKey);
       }
-      puttingBack.ask();
+      puttingBack.ask?.();
       return;
     }
     const url = new URL(window.location.href);
