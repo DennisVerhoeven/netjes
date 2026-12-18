@@ -79,6 +79,7 @@ export class ModuleLoadError extends Error {
 
 export type ModuleLoaderOptions = {
   appDir?: string;
+  mountFolders?: Record<string, string>;
   packages?: readonly { name: string; pages: string }[];
   /**
    * Reject a failed import with a {@link ModuleLoadError} that names the app's file. The client entry turns it on. The

@@ -1,3 +1,4 @@
+import { mounted } from '../src/mounted.tsx';
 import { keepOffline } from '../src/offline.ts';
 import { Form } from '../src/form.tsx';
 import { createPortal } from 'react-dom';
@@ -1249,4 +1250,58 @@ it.each([1, 2])('accounts for a native fragment and %i added history entries', a
   expect(location.pathname).toBe(added === 1 ? '/new' : '/old');
   vi.spyOn(history,'go').mockImplementation(() => {});
   await act(async () => response.resolve(new Response('',{status:503})));
+});
+
+it('keeps the group shell from the app to a package, between packages and back', async () => {
+  vi.useFakeTimers();
+  history.replaceState(null, '', '/admin');
+  let router!: InternalRouter;
+  const group = 'app/admin/(console)';
+  function Shell({children}: {children: ReactNode}) {
+    router = useInternalRouter();
+    const [count, set] = useState(0);
+    return <aside><button onClick={() => set(count + 1)}>{count}</button>{children}</aside>;
+  }
+  const shop = mounted('shop');
+  const reports = mounted('reports');
+  const loader = createModuleLoader({
+    [`/${group}/layout.tsx`]: async () => ({default:Shell}),
+    [`/${group}/page.tsx`]: async () => ({default:() => <p>Admin</p>}),
+    '/shop/app/loading.tsx': async () => ({default:() => <p>{shop.useHref('/orders')}</p>}),
+    '/reports/app/loading.tsx': async () => ({default:() => <p>{reports.useHref('/orders')}</p>}),
+    '/shop/app/page.tsx': async () => ({default:() => <p>Shop</p>}),
+    '/reports/app/page.tsx': async () => ({default:() => <p>Reports</p>}),
+  }, {mountFolders:{shop:'admin/(console)/shop',reports:'admin/(console)/reports'}});
+  const initial = {kind:'page' as const, page:group+'/page.tsx', url:'/admin', route:'/admin',
+    segments:[{id:group,layout:group+'/layout.tsx',depth:1}], mounts:{shop:'/admin/shop',reports:'/admin/reports'},
+    status:200,version:'1',props:{},shared:{},params:{}};
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  const shell = screen.getByRole('complementary');
+  fireEvent.click(screen.getByRole('button'));
+  shell.scrollTop = 90;
+  function check() {
+    expect(screen.getByRole('complementary')).toBe(shell);
+    expect(screen.getByRole('button').textContent).toBe('1');
+    expect(shell.scrollTop).toBe(90);
+  }
+  const previous = [];
+  for (const name of ['shop','reports']) {
+    previous.push({state:history.state,url:location.href});
+    const url = '/admin/'+name;
+    let finish!: (response:Response) => void;
+    vi.stubGlobal('fetch',vi.fn(() => new Promise<Response>(resolve => { finish = resolve; })));
+    act(() => { void router.push(url); });
+    await tick(100);
+    check();
+    expect(screen.getByText(url+'/orders')).toBeTruthy();
+    await act(async () => finish(Response.json({...initial,url,route:url,page:name+'/app/page.tsx',
+      segments:[...initial.segments,{id:group+'/'+name,loading:name+'/app/loading.tsx'}]})));
+    check();
+  }
+  for (const {state,url} of previous.reverse()) {
+    history.replaceState(state,'',url);
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+    check();
+    expect(screen.getByText(location.pathname === '/admin' ? 'Admin' : 'Shop')).toBeTruthy();
+  }
 });

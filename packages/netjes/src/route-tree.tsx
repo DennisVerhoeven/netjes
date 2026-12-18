@@ -12,6 +12,7 @@ export const ViewContext = createContext<{ payload: PagePayload; url: URL } | nu
 export const DestinationContext = createContext<Preview | null>(null);
 
 export type Preview = {
+  mounts?: PagePayload['mounts'];
   write: WriteValue;
   url: URL;
   values: Readonly<Record<string, unknown>>;
@@ -45,7 +46,8 @@ function previewView(preview: Preview, parent: PagePayload) {
   const payload: PagePayload = {
     kind: 'page', route: null, page: early?.page ?? null, url: url.pathname + url.search,
     version, basePath: basePath ?? '', shared, props: {}, status: 200,
-    params: early?.params ?? {}, segments: early?.segments ?? [], ...early?.context,
+    params: early?.params ?? {}, segments: early?.segments ?? [],
+    ...(preview.mounts ? { mounts: preview.mounts } : {}), ...early?.context,
   };
   return { url, payload };
 }

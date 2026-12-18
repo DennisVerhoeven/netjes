@@ -4,8 +4,9 @@ import { guessSegments } from '../src/route-guess.ts';
 
 for (const c of cases) it(c.name, () => {
   const files = [...c.files, ...(c.packages ?? []).flatMap(p => p.files.map(f => p.name + '/app/' + f))];
-  const result = guessSegments(new URL(c.url, location.href), files, { ...c, mounts: c.mounts });
+  const result = guessSegments(new URL(c.url, location.href), files, { ...c, mounts: c.mounts as Record<string, string> | undefined, mountFolders: c.mountFolders as Record<string, string> | undefined });
   expect(result?.page).toBe(c.status === 200 ? c.page : undefined);
+  if (c.packages) expect(result?.segments.map(s => s.id)).toEqual(c.segments.map(s => s.id));
   if (result) expect(result.segments.map(s => s.loading).filter(Boolean)).toEqual(c.segments.flatMap(s => 'loading' in s ? [s.loading] : []));
 });
 
@@ -37,4 +38,35 @@ it('indexes a build once and keeps literal names ahead of dynamic folders', () =
 
 it.each(['@stats','(.)photo','_private'])('never routes %s directly', folder => {
   expect(guessSegments(new URL('/'+folder, location.href), ['app/'+folder+'/page.tsx'], {})).toBeUndefined();
+});
+
+it('declines package guesses from older documents without folder information', () => {
+  const files = ['pkg/app/page.tsx'];
+  const url = new URL('/help', location.href);
+  expect(guessSegments(url, files, {mounts:{pkg:'/help'}})).toBeUndefined();
+  expect(guessSegments(url, files, {mounts:{pkg:'/help'},mountFolders:{}})?.page).toBe(files[0]);
+});
+
+it('keeps the group for a mounted page under a base path and an unprefixed default locale', () => {
+  const files = ['app/[lang]/(site)/layout.tsx','pkg/app/page.tsx','pkg/app/@side/page.tsx','pkg/app/@side/(.)photo/page.tsx'];
+  const context = {basePath:'/base',locale:'en',mounts:{pkg:'/help'},mountFolders:{pkg:'[lang]/(site)/help'}};
+  const url = new URL('/base/help',location.href);
+  expect(guessSegments(url,files,context)?.segments[0]?.id).toBe('app/[lang]/(site)');
+  expect(guessSegments(new URL('/base/help/photo',location.href),files,context)).toBeUndefined();
+  expect(guessSegments(new URL('/base/help/@side',location.href),files,context)).toBeUndefined();
+  expect(guessSegments(url,files,{...context,mountFolders:{pkg:'(other)/help'}})?.segments[0]?.id).not.toBe('app/[lang]/(site)');
+});
+
+it('resolves a new tenant even when the previous page had no mount URL', () => {
+  const files = ['pkg/app/page.tsx'];
+  const context = {mounts:{pkg:null},mountFolders:{pkg:'[tenant]/(site)/help'}};
+  expect(guessSegments(new URL('/new/help', location.href),files,context)?.mounts).toEqual({pkg:'/new/help'});
+});
+
+it('switches from a prefixed locale to the default inside a group', () => {
+  const files = ['app/(site)/[lang]/layout.tsx','pkg/app/page.tsx'];
+  const context = {locale:'nl',localeAlternates:{nl:'/nl/about',en:'/about'},mounts:{pkg:'/nl/help'},mountFolders:{pkg:'(site)/[lang]/help'}};
+  const guess = guessSegments(new URL('/help',location.href), files, context);
+  expect(guess?.segments[0]?.id).toBe('app/(site)/[lang]');
+  expect(guess?.mounts).toEqual({pkg:'/help'});
 });
