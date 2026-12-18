@@ -630,16 +630,18 @@ class Navigator {
     return loader.load(file).then(Loading => ({ depth, Loading: Loading as Preview['Loading'] }), () => undefined);
   }
 
-  private readonly pendingForms = new Set<{ page: Loaded }>();
+  // A fragment can replace Loaded and Back can change the history lineage without replacing the page.
+  // A later visit to the same URL, however, must not inherit the previous visit's actions.
+  visit = { pendingForms: 0 };
 
   trackFormActions(client: ActionClient): ActionClient {
     return {
       ...client,
       invoke: (name, url, input) => {
         if (!(input instanceof FormData)) return client.invoke(name, url, input);
-        const submission = { page: this.current };
-        this.pendingForms.add(submission);
-        return client.invoke(name, url, input).finally(() => this.pendingForms.delete(submission));
+        const visit = this.visit;
+        visit.pendingForms++;
+        return client.invoke(name, url, input).finally(() => { visit.pendingForms--; });
       },
     };
   }
@@ -647,8 +649,7 @@ class Navigator {
   private canPreview() {
     if (this.deps.guards.holding || document.querySelector('dialog[open], input[type="file"]:focus')) return false;
     if (globalThis.CSS?.supports?.('selector(:popover-open)') && document.querySelector(':popover-open')) return false;
-    for (const form of this.pendingForms) if (form.page === this.current) return false;
-    return true;
+    return this.visit.pendingForms === 0;
   }
 
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
@@ -975,7 +976,10 @@ class Navigator {
    */
   private forgetPagesBeforeCookieChange(from?: ActiveNavigation) {
     this.currentIsStale = true;
-    this.coveredPageIsStale ||= this.deps.invalidateCoveredPage();
+    if (!this.coveredPageIsStale && this.deps.invalidateCoveredPage()) {
+      this.coveredPageIsStale = true;
+      this.visit = { pendingForms: 0 };
+    }
     this.entries.clear();
     const loading = [...this.prefetched].filter(([, prefetch]) => prefetch.loading);
     this.prefetched.clear();
@@ -1497,6 +1501,9 @@ class Navigator {
   private setCurrent(key: string, loaded: Loaded, values: HistoryValues, carries: boolean) {
     this.currentKey = key;
     this.shownIndex = this.index;
+    if (pageKeyOf(loaded) !== pageKeyOf(this.current) || loaded.payload.page !== this.current.payload.page) {
+      this.visit = { pendingForms: 0 };
+    }
     this.current = loaded;
     this.href = loaded.url.href;
     this.values = values;
@@ -1718,6 +1725,7 @@ export function RouterProvider({
       setActionClient(navigator.trackFormActions({
         tokenField: () => navigator.page.payload.antiforgery?.formFieldName ?? '__RequestVerificationToken',
         async invoke(name, url, input) {
+          const visit = navigator.visit;
           const page = navigator.page;
           const returnUrl = page.url.pathname + page.url.search;
           const token = page.payload.antiforgery ?? (await navigator.fetchedToken());
@@ -1745,7 +1753,9 @@ export function RouterProvider({
           for (const listener of actionListeners) listener(response);
           // The user may have moved on while the action ran: then neither pull them back (redirect) nor reload the
           // page they left (refresh, which would also cancel their navigation).
-          const movedOn = navigator.page !== page || navigator.navigating;
+          const movedOn = navigator.visit !== visit || navigator.navigating;
+          // Here identity tells us whether the redirect committed an entry, even a fragment.
+          const beforeRedirect = navigator.page;
           if (!movedOn && response.redirect) await navigator.navigate(response.redirect, 'push', { redirected: true });
           else if (!movedOn && response.revalidate) await navigator.refresh();
           // After signing in or out (an action that set or deleted a cookie), refresh the page on screen. That is the action's page
@@ -1753,7 +1763,7 @@ export function RouterProvider({
           // or one the user moved on to that loaded with the old cookies while the action ran. A navigation still on
           // its way has started over already. A redirect that left the page as it was went to another site (to sign
           // in there, say), which the browser loads instead, or ended in a download: neither refreshes it.
-          const handedOver = !movedOn && Boolean(response.redirect) && navigator.page === page;
+          const handedOver = !movedOn && Boolean(response.redirect) && navigator.page === beforeRedirect;
           if (navigator.fromBeforeCookieChange && !navigator.navigating && !handedOver) {
             await navigator.refresh({ keepPrefetched: cookiesChanged });
           }

@@ -23,6 +23,7 @@ async function setup(instantLoading = true, throws = false, editor?: React.Compo
   let channel!: BroadcastChannel;
   vi.stubGlobal('BroadcastChannel', class {
     constructor() { channel = this as unknown as BroadcastChannel; }
+    postMessage() {}
     close() {}
   });
   const held = vi.fn();
@@ -856,4 +857,80 @@ it.each(['dialog', 'edit'])('leaves no gap for %s between the protection check a
   if (field.value) expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(false);
   expect(screen.getByText('Loading')).toBeTruthy();
   await act(async () => answer());
+});
+
+async function pendingForm() {
+  const save = serverAction<FormData, string>('draft.save');
+  function Editor() {
+    const [, submit, pending] = useAction(save);
+    return <form aria-label="edit" action={submit}>{pending && <p>Saving</p>}</form>;
+  }
+  const app = await setup(true, false, Editor);
+  let finish!: (value: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => { fireEvent.submit(screen.getByRole('form')); });
+  expect(screen.getByText('Saving')).toBeTruthy();
+  const settle = (result = {}, headers = {}) => act(async () => finish(Response.json({
+    kind:'action', ok:true, status:200, result:'saved', revalidate:false, ...result,
+  }, {headers})));
+  return {...app, settle};
+}
+
+it.each(['fragment','Back over a fragment'])('protects the pending form after %s', async mode => {
+  const {router, settle, answer} = await pendingForm();
+  const original = history.state;
+  await act(() => router.push('/old#section'));
+  if (mode !== 'fragment') {
+    history.replaceState(original,'','/old');
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:original})); });
+  }
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect.soft(screen.queryByText('Loading')).toBeNull();
+  expect.soft(screen.queryByRole('form')).toBeTruthy();
+  await settle();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it.each(['redirect','revalidate','external'])('handles %s from an action after a fragment link', async mode => {
+  const {router, settle, hard, initial} = await pendingForm();
+  await act(() => router.push('/old#section'));
+  const other = {...initial,page:'app/other/page.tsx', url:'/other',route:'/other'};
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(mode === 'redirect' ? other : initial));
+  if (mode === 'external') {
+    await settle({redirect:'https://example.org/login'}, {'X-Netjes-Cookies':'changed'});
+    expect(hard).toHaveBeenCalledWith('https://example.org/login');
+    expect(fetch).toHaveBeenCalledOnce();
+  } else {
+    await settle(mode === 'redirect' ? {redirect:'/other'} : {revalidate:true});
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(location.pathname).toBe(mode === 'redirect' ? '/other' : '/old');
+  }
+});
+
+it('does not carry a pending form or its redirect into a later visit to the same URL', async () => {
+  const {router, initial, response} = await setup();
+  const original = history.state;
+  let finish!: (value:Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const save = serverAction<FormData, string>('draft.save');
+  const pending = save(new FormData());
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...initial, page:'app/other/page.tsx', url:'/other', route:'/other'}));
+  await act(() => router.push('/other'));
+  expect(screen.getByText('Other')).toBeTruthy();
+  history.replaceState(original,'','/old');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:original})); });
+  expect(screen.getByLabelText('draft')).toBeTruthy();
+  act(() => { void router.replace('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  await act(async () => response.resolve(new Response('',{status:503})));
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('',{status:503}));
+  await act(async () => {
+    finish(Response.json({kind:'action',ok:true,status:200,redirect:'/other',revalidate:false}));
+    await pending;
+  });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(location.pathname).toBe('/old');
 });
