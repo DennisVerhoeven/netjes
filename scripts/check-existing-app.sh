@@ -113,7 +113,7 @@ check_app() {
 compare() {
   node "$helpers/answers.mjs" "$base" "$work/before.json"
 }
-node "$helpers/follow-guide.mjs" add "$version" "$feed"
+node "$helpers/follow-guide.mjs" add --version "$version" --feed "$feed"
 cp "$overlay/testing/DepotHosting.cs" tests/Depot.Tests/
 check_app "$version"
 Depot__DataFile=$data ASPNETCORE_URLS=$dev setsid bash ../dev.sh >"$work/server.log" 2>&1 &
@@ -231,7 +231,7 @@ verify_state() {
 state first
 cp -r "$root/tests/fixtures/existing-app/." .
 data=$PWD/destination.txt
-node "$helpers/follow-guide.mjs" add "$from"
+node "$helpers/follow-guide.mjs" add --version "$from"
 cp "$overlay/testing/DepotHosting.cs" tests/Depot.Tests/
 add_page
 verify_state first "$from"

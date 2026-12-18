@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 import { dirname } from 'node:path';
 
 const fixture = new URL('../../tests/fixtures/existing-app-netjes/', import.meta.url);
@@ -30,7 +31,8 @@ export function steps(guide) {
     const prefix = ['dotnet add package Netjes', '', '', '', '', '', 'npx netjes generate', 'npm run dev'][i];
     if (prefix) {
       const command = part.split('`')[1];
-      assert.ok(command.startsWith(prefix));
+      if (i === 0) assert.match(command, /^dotnet add package Netjes --version \d+\.\d+\.\d+$/);
+      else assert.equal(command, prefix);
       files.push(['command', command]);
     }
     return files;
@@ -49,9 +51,19 @@ export function insert(source, group) {
   return source;
 }
 
+/** @param {string[]} args */
+export function overrides(args) {
+  const { values: { version, feed } } = parseArgs({
+    args, options: { version: { type: 'string' }, feed: { type: 'string' } },
+  });
+  assert.ok(version && /^\d+\.\d+\.\d+$/.test(version), 'expected --version x.y.z');
+  return { version, feed };
+}
+
 if (import.meta.main) {
-  const [operation, version, feed] = process.argv.slice(2);
+  const [operation, ...args] = process.argv.slice(2);
   if (operation === 'add') {
+    const { version, feed } = overrides(args);
     const guide = readFileSync(new URL('../../docs/getting-started.md', import.meta.url), 'utf8');
     for (const [file, body] of steps(guide)) {
       if (file === 'Program.cs') {
@@ -65,8 +77,8 @@ if (import.meta.main) {
           continue;
         }
         execSync('set -e\n' + body.replace(/--version [\d.]+/, '--version ' + version)
-          .replace(/netjes@[\d.]+/, feed ? `'${feed}/netjes-${version}.tgz'` : 'netjes@' + version),
-        { stdio: 'inherit' });
+          .replace(/netjes@[\d.]+/, feed ? '"$NETJES_ARCHIVE"' : 'netjes@' + version),
+        { stdio: 'inherit', env: { ...process.env, NETJES_ARCHIVE: `${feed}/netjes-${version}.tgz` } });
       } else {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, body);

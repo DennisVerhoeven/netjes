@@ -30,3 +30,10 @@ test('all eight steps are accounted for and the pipeline keeps every original li
   }
   assert.match(insert(original, 'add'), /app\.UseNetjes\(\);/);
 });
+
+test('the guide runner accepts only version and feed overrides', async () => {
+  const { overrides } = await import('../existing-app/follow-guide.mjs');
+  assert.deepEqual(overrides(['--feed', '/feed', '--version', '0.0.6']), { version: '0.0.6', feed: '/feed' });
+  assert.throws(() => overrides(['--version', '0.0.6', '--skip', '7']));
+  assert.throws(() => overrides(['--version', 'invalid']));
+});
