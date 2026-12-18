@@ -40,6 +40,8 @@ public class AnswerInPartsTests
         Assert.Contains("Outer", first);
         Assert.DoesNotContain("Inner", first);
         Assert.Contains("Inner", await reader.ReadLineAsync(Ct));
+        Assert.True(response.Headers.Contains("Set-Cookie"));
+        Assert.Contains("X-Netjes-Data", response.Headers.Vary);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Contains("X-Netjes-Parts", response.Headers.Vary);
         Assert.Empty(proxy.Buffered);
@@ -75,6 +77,8 @@ public class AnswerInPartsTests
             using var whole = await app.Client.SendAsync(Request(parts), Ct);
             Assert.Equal("application/json", whole.Content.Headers.ContentType?.MediaType);
             Assert.True(whole.Headers.Contains(kind == "header" ? "X-Test" : "Set-Cookie"));
+            if (kind == "cookie") Assert.Contains(whole.Headers.GetValues("Set-Cookie"), value => value.StartsWith("visited=", StringComparison.Ordinal));
+            if (kind == "session") Assert.Contains(whole.Headers.GetValues("Set-Cookie"), value => value.StartsWith(".AspNetCore.Session=", StringComparison.Ordinal));
         }
     }
 
@@ -168,5 +172,119 @@ public class AnswerInPartsTests
         using var response = await app.Client.SendAsync(Request(requestParts), Ct);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(["page", "layout"], order);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellationBetweenLoadersStopsTheChain(bool nested)
+    {
+        var calls = new List<string>();
+        var files = new List<string> { "app/layout.tsx", "app/inner/page.tsx" };
+        if (nested) files.Add("app/inner/layout.tsx");
+        await using var app = await TestApp.StartAsync(files, map: a =>
+        {
+            a.MapLayoutLoader("/", (HttpContext http) =>
+            {
+                calls.Add("outer");
+                http.RequestAborted = new CancellationToken(canceled: true);
+                // No flush between the loaders to observe cancellation on their behalf.
+                return Page.Props(new { Later = Page.Defer(Task.FromResult(1)) });
+            });
+            if (nested) a.MapLayoutLoader("/inner", () => { calls.Add("inner"); return Page.Props(); });
+            a.MapPageLoader("/inner", () => { calls.Add("page"); return Page.Props(); }).AnswerInParts();
+        });
+        using var request = Request();
+        request.RequestUri = new Uri("/inner", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Equal(["outer"], calls);
+    }
+
+    [Fact]
+    public async Task RefusingInnerLayoutEndsTheStreamBeforePageData()
+    {
+        var called = false;
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/inner/layout.tsx", "app/inner/page.tsx"], map: a =>
+        {
+            a.MapLayoutLoader("/", () => Page.Props(new { Title = "Public" }));
+            a.MapLayoutLoader("/inner", () => Page.NotFound());
+            a.MapPageLoader("/inner", () =>
+            {
+                called = true;
+                return Page.Props(new { Secret = "restricted" });
+            }).AnswerInParts();
+        });
+        using var request = Request();
+        request.RequestUri = new Uri("/inner", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.False(called);
+        Assert.DoesNotContain("restricted", body);
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains("Public", lines[0]);
+        Assert.Equal(404, (int?)JsonNode.Parse(lines[1])!["status"]);
+        Assert.Equal(200, (int)response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TwoLayoutsThenPageThenDeferredValues()
+    {
+        var order = new List<string>();
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/inner/layout.tsx", "app/inner/page.tsx"], map: a =>
+        {
+            a.MapLayoutLoader("/", () => { order.Add("outer"); return Page.Props(); });
+            a.MapLayoutLoader("/inner", () => { order.Add("inner"); return Page.Props(); });
+            a.MapPageLoader("/inner", () =>
+            {
+                order.Add("page");
+                return Page.Props(new { Later = Page.Defer(Task.FromResult(17)) });
+            }).AnswerInParts();
+        });
+        using var request = Request();
+        request.RequestUri = new Uri("/inner", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Equal(["outer", "inner", "page"], order);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.Single(lines[0]["segments"]!.AsArray());
+        Assert.Equal(2, lines[1]["segments"]!.AsArray().Count);
+        Assert.Equal("page", (string?)lines[2]["kind"]);
+        Assert.Equal(17, (int?)lines[3]["value"]);
+    }
+
+    [Fact]
+    public async Task InnerCookieRequestsWholeBeforePageLoaderRuns()
+    {
+        var calls = 0;
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/inner/layout.tsx", "app/inner/page.tsx"], map: a =>
+        {
+            a.MapLayoutLoader("/", () => Page.Props());
+            a.MapLayoutLoader("/inner", (HttpContext http) =>
+            {
+                http.Response.Cookies.Append("inner", "yes");
+                return Page.Props();
+            });
+            a.MapPageLoader("/inner", () => { calls++; return Page.Props(); }).AnswerInParts();
+        });
+        using var request = Request();
+        request.RequestUri = new Uri("/inner", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Contains("\"whole\"", await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task WithoutALayoutLoaderThePageCanStillWriteHeaders()
+    {
+        await using var app = await TestApp.StartAsync(Files, map: a =>
+            a.MapPageLoader("/", (HttpContext http) =>
+            {
+                http.Response.Headers["X-Page"] = "whole";
+                return Page.Props();
+            }).AnswerInParts());
+        using var response = await app.Client.SendAsync(Request(), Ct);
+        Assert.Equal("whole", Assert.Single(response.Headers.GetValues("X-Page")));
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
     }
 }

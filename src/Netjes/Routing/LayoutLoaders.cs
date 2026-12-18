@@ -90,14 +90,14 @@ internal sealed class LayoutLoader(RouteSegment segment, Delegate handler, IServ
         // The minimal API pipeline skips a handler once the response has an error status, which it may have here
         // (a page rendered for a failed form post or a 401); the loader runs as if it were the request's own.
         var status = http.Response.StatusCode;
-        http.Response.StatusCode = StatusCodes.Status200OK;
+        if (!http.Response.HasStarted) http.Response.StatusCode = StatusCodes.Status200OK;
         try
         {
             await _invoke.Value(http);
         }
         finally
         {
-            http.Response.StatusCode = status;
+            if (!http.Response.HasStarted) http.Response.StatusCode = status;
         }
 
         return http.Items[ResultKey] switch
