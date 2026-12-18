@@ -64,9 +64,9 @@ internal sealed class OfflinePages(EndpointDataSource endpoints, IHostEnvironmen
     public static bool IsOptedIn(HttpContext http) => http.GetEndpoint()?.Metadata.GetMetadata<OfflinePageMetadata>() is not null;
 
     // Only whole pages can be stored. Other responses must identify the visitor at the first flush.
-    public bool CanStream(HttpContext http) =>
-        !IsOptedIn(http) && (!AnyOptedIn || (http.Items.ContainsKey(ScopedKey)
-            && AuthenticationReady(http) && ScopeOf(http.User) != Unknown));
+    public bool CanStartParts(HttpContext http) =>
+        !AnyOptedIn || (http.Items.ContainsKey(ScopedKey)
+            && AuthenticationReady(http) && ScopeOf(http.User) != Unknown);
 
     private bool AuthenticationReady(HttpContext http) =>
         !_authenticates || http.Features.Get<IAuthenticationFeature>() is not null;
