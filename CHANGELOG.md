@@ -7,7 +7,7 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 ### Changed
 
 - Upgrade React and React DOM together to 19.2 or newer in the 19.x series. Client navigation now uses React Activity to keep the previous page mounted while hidden. Its effects clean up and run again if it returns. With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration.
-- When cookies change, the router immediately removes the old page and its drafts, even if loading the fresh page fails.
+- When cookies change during a loading preview, the router drops early layouts and reloads any page the preview covered before showing it again. A page still on screen keeps its state and action result while it refreshes.
 - Apps with a `loading.tsx` get [loading feedback](docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
 
 ### Added
