@@ -720,7 +720,7 @@ class Navigation {
   }
 
   setValue(lineage: number, name: string, compute: (values: HistoryValues) => unknown) {
-    if (lineage !== this.lineage) return;
+    if (lineage !== this.lineage || this.puttingBack) return;
     const values = { ...this.values, [name]: compute(this.values) };
     if (this.betweenEntries) this.pending.set(this.currentKey, structuredClone(values));
     else window.history.replaceState(entryState(this.currentKey, this.index, values, window.history.state), '');
