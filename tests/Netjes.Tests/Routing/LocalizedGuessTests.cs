@@ -158,7 +158,11 @@ public class LocalizedGuessTests
             if (random.Next(3) > 0) mounts["shop"] = (random.Next(4) == 0 ? "" : "/(team)/[lang]") + (random.Next(3) == 0 ? "/[tenant]" : "") + "/shop";
             if (random.Next(3) == 0) mounts["info"] = (random.Next(2) == 0 ? mounts.GetValueOrDefault("shop") : "/[LANG]/(world)") + "/info";
             var ownPages = seed % 2 == 0 ? mounts.Values.SelectMany(prefix => new[] { prefix, prefix + "/view" }).ToHashSet() : [];
-            files.UnionWith(ownPages.Select(folder => $"app{folder}/page.tsx"));
+            string OwnFolder(string folder) => "app" + folder.Replace("[LANG]", folderName); // The app has one language folder, the package may spell it otherwise.
+            files.UnionWith(ownPages.Select(folder => OwnFolder(folder) + "/page.tsx"));
+            // Windows and macOS have one folder for two names that differ in case only, and then the list isn't what is on the disk.
+            var onDisk = files.SelectMany(f => f.Split('/').Select((_, i) => string.Join('/', f.Split('/').Take(i)))).ToHashSet();
+            Assert.Equal(onDisk.Count, onDisk.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             TestApp app;
             try
             {
@@ -200,7 +204,7 @@ public class LocalizedGuessTests
                 if (!response.IsSuccessStatusCode) continue;
                 var data = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
                 if (data["page"] is null) continue; // A redirect to the address without the default language.
-                if (ownPages.Contains(((string)data["page"]!)[3..^"/page.tsx".Length])) Interlocked.Increment(ref replaced);
+                if (ownPages.Any(folder => OwnFolder(folder) + "/page.tsx" == (string?)data["page"])) Interlocked.Increment(ref replaced);
                 targets.Add(new { url, page = (string?)data["page"], mounts = data["mounts"], ids = data["segments"]!.AsArray().Select(s => (string?)s!["id"]) });
                 if (source is not null) continue;
                 using var document = await app.GetDocumentAsync(url);
