@@ -23,7 +23,7 @@ internal sealed partial class PageRenderer
         var metadata = http.GetEndpoint()?.Metadata;
         if (!context.Options.InstantLoading || !HttpMethods.IsGet(http.Request.Method) || !IsDataRequest(http)
             || http.Request.Headers[NetjesHeaders.Parts] != "1" || metadata?.GetMetadata<PageRouteMetadata>()?.IsLoader != true
-            || metadata.GetMetadata<CachedPageMetadata>() != null || metadata.GetMetadata<IOutputCachePolicy>() != null
+            || metadata.GetMetadata<IOutputCachePolicy>() != null
             || metadata.GetMetadata<OutputCacheAttribute>() != null || http.Features.Get<IOutputCacheFeature>()?.Context.AllowCacheStorage == true
             || !offline.CanStream(http) || RouteOf(http) is not { } route || _whole.ContainsKey(route.Pattern))
         {
