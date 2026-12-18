@@ -25,9 +25,16 @@ helpers=$root/scripts/existing-app
 work=$(mktemp -d)
 base=http://127.0.0.1:${CHECK_EXISTING_APP_PORT:-5390}
 pid=
+dev_group=false
 stop() {
   [[ -n $pid ]] || return 0
-  kill "$pid" 2>/dev/null || true
+  if $dev_group; then
+    # Stop watch and its descendants together so watch cannot restart Depot.
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    dev_group=false
+  else
+    kill "$pid" 2>/dev/null || true
+  fi
   wait "$pid" || true
   pid=
 }
@@ -111,9 +118,9 @@ cp "$overlay/testing/DepotHosting.cs" tests/Depot.Tests/
 check_app "$version"
 Depot__DataFile=$data ASPNETCORE_URLS=$dev setsid bash ../dev.sh >"$work/server.log" 2>&1 &
 pid=$!
+dev_group=true
 ready "$dev"
-curl -fs "$dev/" | grep 'Hello from Netjes' >/dev/null
-kill -- "-$pid"
+curl -fsS "$dev/" | grep "Hello from Netjes" >/dev/null || { tail -20 "$work/server.log"; exit 1; }
 stop
 publish add
 start add
