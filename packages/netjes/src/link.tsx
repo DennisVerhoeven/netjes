@@ -1,6 +1,6 @@
 import { createContext, use, useState, type ComponentPropsWithRef, type MouseEvent } from 'react';
 import type { Href } from './href.ts';
-import { useBasePath, useInternalRouter, usePathname, useSearchParams, withBasePath } from './router.tsx';
+import { useBasePath, useInternalRouter, usePathname, useSearchParams, useViewHref, useViewUrl, withBasePath } from './router.tsx';
 
 const Pending = createContext(false);
 
@@ -104,8 +104,10 @@ export function Link({
   const router = useInternalRouter();
   const [pending, setPending] = useState<Promise<void> | null>(null);
   const pathname = usePathname();
+  const page = useViewUrl();
   const search = useSearchParams();
   const basePath = useBasePath();
+  const target = useViewHref(withBasePath(href, basePath));
   const warm = () => {
     if (prefetch === 'intent' && !reloadDocument) router.prefetch(href);
   };
@@ -113,7 +115,7 @@ export function Link({
   return (
     <Pending value={pending !== null}>
       <a
-        href={withBasePath(href, basePath)}
+        href={target}
         aria-current={isCurrentPage(href, pathname, search, basePath, exactQuery) ? 'page' : undefined}
         {...rest}
         onClick={(event) => {
@@ -122,7 +124,7 @@ export function Link({
           const focusedAtStart = document.activeElement;
           onClick?.(event);
           if (event.defaultPrevented || reloadDocument || !isPlainLeftClick(event)) return;
-          if (new URL(href, window.location.href).origin !== window.location.origin) return;
+          if (new URL(href, page).origin !== window.location.origin) return;
           event.preventDefault();
           const options = { scroll, focusedAtStart, source: 'link' as const, ...(historyState ? { historyState } : {}) };
           const navigation = replace ? router.replace(href, options) : router.push(href, options);

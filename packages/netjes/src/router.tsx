@@ -596,6 +596,22 @@ type ActiveNavigation = {
 
 type Prefetch = { progress?: Progress | undefined; at: number; result: Promise<LoadResult>; controller: AbortController; loading: boolean };
 
+// Imports cannot be stopped, but a superseded navigation must release its link immediately.
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+  });
+}
+
+// Non-component APIs such as keepOffline have no view context.
+let running: Navigator | undefined;
+export function committedAddress() {
+  return running?.page.url.href ?? window.location.href;
+}
+
 /** Client-side navigation: fetches page payloads from the server, keeps history in sync, restores scroll. */
 class Navigator {
   private provisional: 'push' | 'replace' | null = null;
@@ -776,6 +792,7 @@ class Navigator {
   }
 
   start(): () => void {
+    running = this;
     window.history.scrollRestoration = 'manual';
     this.href = window.location.href;
     if (readKey(window.history.state) !== this.currentKey || readIndex(window.history.state) !== this.index) {
@@ -805,6 +822,7 @@ class Navigator {
     }
     this.channel = channel;
     return () => {
+      if (running === this) running = undefined;
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('scroll', onScroll);
       cancelAnimationFrame(frame);
@@ -836,7 +854,7 @@ class Navigator {
     // A copy, as the browser keeps one: what the caller changes later does not reach the entry, and a value the
     // browser cannot keep throws here, before the navigation starts.
     const carried = historyState === undefined ? undefined : (structuredClone(historyState) as HistoryValues);
-    const url = new URL(withBasePath(href, this.deps.basePath), window.location.href);
+    const url = new URL(withBasePath(href, this.deps.basePath), this.current.url);
     if (!isWebUrl(url)) {
       console.error(`netjes: refusing to navigate to ${url.protocol} URL`);
       return;
@@ -883,7 +901,7 @@ class Navigator {
   heldTarget(href: string): string | null {
     let url: URL;
     try {
-      url = new URL(withBasePath(href, this.deps.basePath), window.location.href);
+      url = new URL(withBasePath(href, this.deps.basePath), this.current.url);
     } catch {
       // navigate() fails on it as it would without a guard.
       return null;
@@ -1022,7 +1040,7 @@ class Navigator {
   }
 
   prefetch(href: string): void {
-    const url = new URL(withBasePath(href, this.deps.basePath), window.location.href);
+    const url = new URL(withBasePath(href, this.deps.basePath), this.current.url);
     if (url.origin !== window.location.origin) return;
     url.hash = '';
     const now = Date.now();
@@ -1190,14 +1208,14 @@ class Navigator {
       const prefetched = options.usePrefetch ? this.takePrefetched(url, controller.signal, timer?.progress) : undefined;
       const under = options.interceptOver ? this.load(options.interceptOver, { method: 'GET' }, controller.signal) : undefined;
       under?.catch(() => {});
-      const result = await (prefetched ??
+      const result = await untilAborted(prefetched ??
         this.load(url, request, controller.signal, {
           progress: timer?.progress,
           reuseSegments: options.reuseSegments,
           onCookiesChanged: () => this.cookiesChanged(navigation),
           redirected: options.redirected,
           onRedirect,
-        }));
+        }), controller.signal);
       // Superseded by another navigation, or started over because cookies changed: then it ends with the new attempt.
       if (controller.signal.aborted) return navigation.restarted;
       if (navigation.stale && this.coveredPageIsStale) return this.refresh();
@@ -1234,12 +1252,12 @@ class Navigator {
         return;
       }
 
-      const base = under ? await under.catch(() => null) : null;
+      const base = under ? await untilAborted(under.catch(() => null), controller.signal) : null;
       const shown =
         !this.currentIsStale && options.reuseSegments && request.method === 'GET'
-          ? await this.intercepted(result)
+          ? await untilAborted(this.intercepted(result), controller.signal)
           : base && isLoaded(base)
-            ? await this.intercepted(result, base)
+            ? await untilAborted(this.intercepted(result, base), controller.signal)
             : result;
       if (controller.signal.aborted) return navigation.restarted;
       if (navigation.stale && this.coveredPageIsStale) return this.refresh();
@@ -1488,15 +1506,8 @@ class Navigator {
     }
     // Consuming removes the prefetch from the map. Cancellation now belongs to this navigation,
     // even when a pending module import or a fetch implementation ignores abort.
-    const consumed = new Promise<LoadResult>((resolve, reject) => {
-      const cancel = () => {
-        reject(signal.reason);
-        hit.controller.abort();
-      };
-      signal.addEventListener('abort', cancel, { once: true });
-      hit.result.then(resolve, reject);
-    });
-    return consumed.then(
+    signal.addEventListener('abort', () => hit.controller.abort(), { once: true });
+    return hit.result.then(
       (result) =>
         // A page that failed on the server is asked for again: it may answer now.
         'failed' in result
@@ -2039,10 +2050,35 @@ function useView(): ViewValue {
   return view;
 }
 
+// The address bar can already point at the destination while a shared layout still shows the old page.
+export function useViewUrl() {
+  return useView().url;
+}
+
+// Native submissions and links opened in another tab resolve against the address bar, too.
+export function useViewHref(href: string | undefined) {
+  const page = useViewUrl();
+  const navigation = useNavigation();
+  if (navigation.state === 'idle' || href?.startsWith('/')) return href;
+  const target = new URL(href ?? '', page);
+  return target.href;
+}
+
 export function useInternalRouter(): InternalRouter {
   const router = useContext(RouterContext);
-  if (!router) throw new Error('netjes: this hook must be used inside a Netjes page');
-  return router;
+  const view = useContext(ViewContext);
+  const destination = view?.pendingValues ? view.url : undefined;
+  return useMemo<InternalRouter>(() => {
+    if (!router) throw new Error('netjes: this hook must be used inside a Netjes page');
+    if (!destination) return router;
+    const resolve = (href: Href) => href.startsWith('/') ? href : new URL(href, destination).href as Href;
+    return {
+      ...router,
+      push: (href, options) => router.push(resolve(href), options),
+      replace: (href, options) => router.replace(resolve(href), options),
+      prefetch: href => router.prefetch(resolve(href)),
+    };
+  }, [router, destination]);
 }
 
 /** The client router: `push`, `replace`, `prefetch`, `refresh`, `back` and `forward`. Throws outside a Netjes page. */

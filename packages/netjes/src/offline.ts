@@ -2,7 +2,7 @@
 
 import { type Href, isHrefShape } from './href.ts';
 import { DATA_ELEMENT_ID } from './payload.ts';
-import { withBasePath } from './router.tsx';
+import { committedAddress, withBasePath } from './router.tsx';
 
 declare const __NETJES_DEV__: boolean;
 
@@ -65,11 +65,12 @@ export async function keepOffline(href: Href | readonly Href[]): Promise<void> {
   const workers = serviceWorkers();
   if (!workers) return;
   const base = basePath();
+  const address = committedAddress();
   const registration = await registrationFor(workers, base);
   if (!registration) return;
   const urls = (typeof href === 'string' ? [href] : href).map((url) => {
     if (!url.startsWith('?') && !url.startsWith('#')) return withBasePath(url, base);
-    const current = new URL(url, window.location.href);
+    const current = new URL(url, address);
     return current.pathname + current.search + current.hash;
   });
   await send(registration.active, { type: 'netjes:keep', urls }, KEEP_TIMEOUT_MS);

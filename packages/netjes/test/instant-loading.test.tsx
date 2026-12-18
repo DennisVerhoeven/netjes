@@ -1,5 +1,6 @@
+import { keepOffline } from '../src/offline.ts';
 import { Form } from '../src/form.tsx';
-import { Link } from '../src/link.tsx';
+import { Link, useLinkStatus } from '../src/link.tsx';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Script } from '../src/script.tsx';
 import { serverAction, useAction } from '../src/actions.tsx';
@@ -18,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(instantLoading = true, throws = false, editor?: React.ComponentType) {
+async function setup(instantLoading = true, throws = false, editor?: React.ComponentType, Shared?: React.ComponentType, loadingPage?: Promise<{default: () => ReactNode}>) {
   vi.useFakeTimers();
   history.replaceState({custom:'kept'}, '', '/old');
   let router!: InternalRouter;
@@ -42,7 +43,7 @@ async function setup(instantLoading = true, throws = false, editor?: React.Compo
         if (attempt.to === '/held') { held(); attempt.stay(); }
         else attempt.proceed();
       }});
-      return <main><button onClick={() => arm(true)}>Protect</button>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
+      return <main>{Shared && <Shared/>}<button onClick={() => arm(true)}>Protect</button>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
     }}),
     '/app/old/page.tsx': async () => ({ default: editor ?? (() => <input aria-label="draft"/>) }),
     '/app/new/loading.tsx': loading,
@@ -52,7 +53,7 @@ async function setup(instantLoading = true, throws = false, editor?: React.Compo
     '/app/other/page.tsx': async () => ({default: () => <p>Other</p>}),
     '/app/@modal/(.)new/page.tsx': async () => ({default: () => <aside>Intercepted</aside>}),
     '/app/@modal/default.tsx': async () => ({default: () => <aside>Parallel</aside>}),
-    '/app/new/page.tsx': async () => ({ default: () => <p>Done</p> }),
+    '/app/new/page.tsx': async () => loadingPage ?? ({ default: () => <p>Done</p> }),
   });
   const initial = { antiforgery:{formFieldName:'test',headerName:'X-Test',requestToken:'test'}, kind:'page' as const, page:'app/old/page.tsx', url:'/old', route:'/old', segments:[{id:'app', layout:'app/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{} };
   let resolve!: (value: Response) => void;
@@ -1019,6 +1020,33 @@ it.each([true,false])('previews only the focused field’s own submission (same 
   expect(!!screen.queryByText('Loading')).toBe(same);
 });
 
+it.each(['post','get'] as const)('targets the shared form at the committed page for %s', async method => {
+  const {router} = await setup(true,false,undefined,() => <Form method={method} aria-label="shared"/>);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  fireEvent.submit(screen.getByLabelText('shared'));
+  expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe(location.origin + '/old');
+});
+
+it.each(['push','prefetch','link'] as const)('resolves a relative %s from the shared layout', async how => {
+  const {router} = await setup(true,false,undefined,() => <Link href="?q=1">Search</Link>);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  act(() => { if (how === 'link') fireEvent.click(screen.getByText('Search')); else void router[how]('?q=1'); });
+  expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe(location.origin + '/old?q=1');
+});
+
+it('stops reporting pending when a fragment supersedes a held page import', async () => {
+  function Status() { return <span>{useLinkStatus().pending ? 'pending' : 'ready'}</span>; }
+  const {router,answer} = await setup(true,false,undefined,() => <Link href="/new"><Status/></Link>,new Promise(() => {}));
+  fireEvent.click(screen.getByText('ready'));
+  await act(async () => answer());
+  await tick(100);
+  expect(screen.getByText('pending')).toBeTruthy();
+  await act(() => router.push('/old#here'));
+  expect(screen.getByText('ready')).toBeTruthy();
+});
+
 it.each([true,false])('rolls back a preview for an attachment (redirect %s)', async redirect => {
   const {router,response,hard} = await setup();
   const old = history.state;
@@ -1034,4 +1062,46 @@ it.each([true,false])('rolls back a preview for an attachment (redirect %s)', as
   expect(hard).toHaveBeenCalledWith(location.origin + (redirect ? '/file' : '/new'));
   expect(location.pathname).toBe('/old');
   expect(history.state).toEqual(old);
+});
+
+it('keeps the native destination of a relative link in the shared layout', async () => {
+  const {router} = await setup(true,false,undefined,() => <Link href="#here">Here</Link>);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect((screen.getByText('Here') as HTMLAnchorElement).href).toBe(location.origin + '/old#here');
+});
+
+it('tells the guard the committed address for a query change', async () => {
+  const asked = vi.fn();
+  function Guard() {
+    const [active,set] = useState(false);
+    useNavigationGuard({when:active,onAttempt:a => { asked(a.to); a.stay(); }});
+    return <button onClick={() => set(true)}>Guard</button>;
+  }
+  const {router} = await setup(true,false,undefined,Guard);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  fireEvent.click(screen.getByText('Guard'));
+  await act(() => router.push('?a'));
+  expect(asked).toHaveBeenCalledWith('/old?a');
+});
+
+it('keeps the committed page offline during a preview', async () => {
+  await visiblePreview();
+  const postMessage = vi.fn();
+  vi.stubGlobal('navigator',{serviceWorker:{getRegistration:async (scope:string) => ({scope,active:{postMessage}})}});
+  vi.stubGlobal('MessageChannel',class {
+    port1 = {close() {}, onmessage: (_:unknown) => {}};
+    port2 = {};
+  });
+  postMessage.mockImplementation(() => { throw new Error('stop'); });
+  await expect(keepOffline('?a')).rejects.toThrow('stop');
+  expect(postMessage.mock.calls[0]?.[0].urls).toEqual(['/old?a']);
+});
+
+it('targets a native POST at the shared form’s own page during a preview', async () => {
+  const {router} = await setup(true,false,undefined,() => <Form method="post" reloadDocument aria-label="native"/>);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect((screen.getByLabelText('native') as HTMLFormElement).action).toBe(location.origin + '/old');
 });
