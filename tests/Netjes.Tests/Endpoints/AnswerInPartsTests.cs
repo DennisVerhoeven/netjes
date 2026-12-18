@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Authentication;
 using System.Security.Claims;
@@ -80,6 +81,61 @@ public class AnswerInPartsTests
                 Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
             }
         }
+    }
+
+    private sealed class TestTrailers : IHttpResponseTrailersFeature
+    {
+        public IHeaderDictionary Trailers { get; set; } = new HeaderDictionary();
+    }
+
+    [Fact]
+    public async Task MiddlewareKeepsItsBodyTrailersCompressionAndCallbacks()
+    {
+        var trailers = new TestTrailers();
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = await TestApp.StartAsync(Files, kestrel: true,
+            services: s => s.AddResponseCompression(o => o.MimeTypes = ["application/x-ndjson"]),
+            configureApp: a =>
+            {
+                a.UseResponseCompression();
+                a.Use(async (http, next) =>
+                {
+                    http.Features.Set<IHttpResponseTrailersFeature>(trailers);
+                    http.Response.StatusCode = 202;
+                    http.Items["body"] = http.Features.GetRequiredFeature<IHttpResponseBodyFeature>();
+                    http.Response.Headers["X-Accel-Buffering"] = "middleware";
+                    http.Response.OnStarting(() =>
+                    {
+                        http.Response.Headers["X-Started"] = "yes";
+                        return Task.CompletedTask;
+                    });
+                    http.Response.OnCompleted(() =>
+                    {
+                        completed.SetResult();
+                        return Task.CompletedTask;
+                    });
+                    await next(http);
+                });
+            }, map: a =>
+            {
+                a.MapLayoutLoader("/", (HttpContext http) =>
+                {
+                    Assert.Same(http.Items["body"], http.Features.Get<IHttpResponseBodyFeature>());
+                    return Page.Props();
+                });
+                a.MapPageLoader("/", (HttpContext http) =>
+                {
+                    http.Response.AppendTrailer("X-Finished", "yes");
+                    return Page.Props();
+                }).AnswerInParts();
+            });
+        using var response = await app.Client.SendAsync(Request(), Ct);
+        Assert.Equal(202, (int)response.StatusCode);
+        Assert.Equal("yes", Assert.Single(response.Headers.GetValues("X-Started")));
+        Assert.Equal("middleware", Assert.Single(response.Headers.GetValues("X-Accel-Buffering")));
+        Assert.Contains("gzip", response.Content.Headers.ContentEncoding);
+        await completed.Task.WaitAsync(Ct);
+        Assert.Equal("yes", trailers.Trailers["X-Finished"]);
     }
 
     [Fact]
