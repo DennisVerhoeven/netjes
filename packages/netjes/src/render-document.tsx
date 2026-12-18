@@ -4,61 +4,8 @@
 // server's rules for the route and the segments (RouteTable and PageRenderer in src/Netjes). The two are checked
 // against the same cases, test/fixtures/segments/cases.json, so a change to either rule fails a suite until both agree.
 import { htmlSafeJson } from './deferred.ts';
-import type { DocumentHead, Params } from './payload.ts';
-import { documentPayload } from './segments.ts';
-export { documentPayload } from './segments.ts';
-
-/** What {@link renderDocument} renders a page with: what the server would send with it. */
-export type RenderDocumentOptions = {
-  /** The page's props, as its C# loader sends them. A Promise anywhere in them is a `Page.Defer` value. */
-  props?: Record<string, unknown>;
-  /** The route values, as `useParams()` returns them: a string per segment, an array per catch-all. Default none. */
-  params?: Params;
-  /** The page's URL, its path and query. Default `/`. */
-  url?: string;
-  /**
-   * The props of each layout's C# layout loader, by the layout's file, such as `app/blog/layout.tsx`. A Promise in
-   * them is a `Page.Defer` value. A layout that is not named here gets none.
-   */
-  layouts?: Record<string, Record<string, unknown>>;
-  /** What the server sends as the shared props (`UseSharedProps`). Default `null`. */
-  shared?: unknown;
-  /**
-   * The page's status. Default 200, or the status the server gives the file: 404 for a not-found file, 403 for a
-   * forbidden one, 401 for an unauthorized one and 500 for an error or global-error one.
-   */
-  status?: number;
-  /** A Content-Security-Policy nonce, which goes on every script and stylesheet, as for a policy with `{nonce}`. */
-  nonce?: string;
-  /** The `lang` of `<html>`. Default `en`, as `NetjesOptions.Lang`. */
-  lang?: string;
-  /** What `usePublicConfig()` reads, as the `Netjes:PublicConfig` section. */
-  publicConfig?: Record<string, unknown>;
-  /**
-   * The page packages the app mounts, by npm name, each at its prefix as `MapPagePackage` takes it:
-   * `{ '@acme/help-center': '/(marketing)/help' }`. Their files in the pages map go into the app's folders under the
-   * prefix, so an app page in a package's folder renders inside the package's layouts, and the payload's `mounts` gives
-   * each one's URL for the page's `params`. A package that `netjes({ packages })` does not list has its pages in `app`.
-   */
-  mounts?: Record<string, string>;
-  /**
-   * The page files, keyed `/app/...` as `import.meta.glob` keys them, and a page package's `/<npm name>/<its pages
-   * folder>/...`. Default: the app's and the listed packages', from the `netjes()` plugin.
-   */
-  modules?: Record<string, () => Promise<unknown>>;
-  /** Stops the render, which then rejects with the signal's reason: for a page that waits on a Promise that never settles. */
-  signal?: AbortSignal;
-  /**
-   * The links to the app's metadata files (`favicon.ico`, `icon*`, `apple-icon*`, the manifest) the server would send,
-   * which the document writes in its head. Default none.
-   */
-  head?: DocumentHead;
-  /** The server's `NetjesOptions.SiteUrl`, the base relative metadata URLs resolve against. Default none. */
-  siteUrl?: string;
-};
-
-/** The options {@link documentPayload} reads, with any Promise in the props already a placeholder. */
-type DocumentOptions = Omit<RenderDocumentOptions, 'modules' | 'signal'>;
+import { documentPayload, type DocumentOptions, type RenderDocumentOptions } from './segments.ts';
+export { documentPayload, type RenderDocumentOptions } from './segments.ts';
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
