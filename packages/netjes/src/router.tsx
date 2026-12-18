@@ -334,7 +334,7 @@ function attachmentName(disposition: string): string {
 
 /** What a request for a page sends besides its method and body. */
 type LayoutLine = ReturnType<typeof parseLayout>;
-type Progress = { latest?: LayoutLine; show?: (line: LayoutLine) => void };
+type Progress = { clear?: () => void; latest?: LayoutLine; show?: (line: LayoutLine) => void };
 
 type FetchOptions = {
   progress?: Progress | undefined;
@@ -394,6 +394,8 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
         const item: unknown = JSON.parse(first.value);
         if (progress && item && typeof item === 'object' && 'kind' in item) {
           if (item.kind === 'whole') {
+            progress.clear?.();
+            delete progress.latest;
             await lines.return();
             return fetchPayload(url, request, signal, { ...options, progress: undefined });
           }
@@ -411,6 +413,17 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
           }
         }
         payload = parseNavigationPayload(item);
+        const branch = progress?.latest;
+        if (branch && payload.kind === 'page' && !payload.pageKind &&
+            (payload.page !== branch.page || payload.version !== branch.version ||
+             branch.segments.some((s, i) => payload.kind !== 'page' || payload.segments[i]?.id !== s.id ||
+               payload.segments[i]?.layout !== s.layout))) {
+          throw new Error('netjes: page does not match streamed layouts');
+        }
+        if (progress && payload.kind === 'redirect') {
+          progress.clear?.();
+          delete progress.latest;
+        }
         break;
       }
     } catch (error) {
@@ -494,6 +507,7 @@ type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
   discardLayouts(): void;
+  invalidate(): void;
   loader: ModuleLoader;
   version: string;
   /** `UsePathBase`'s base path ('' at the root): added to the root-relative hrefs the app navigates to. */
@@ -595,7 +609,7 @@ class Navigator {
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
     const loading = this.fallback(url);
     if (!loading) return;
-    const progress: Progress = {};
+    const progress: Progress = { clear: () => { if (!signal.aborted) this.deps.discardLayouts(); } };
     const timer = setTimeout(async () => {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
@@ -766,7 +780,7 @@ class Navigator {
       return;
     }
 
-    if (url.hash && samePage(url, this.current.url)) {
+    if (!this.currentIsStale && url.hash && samePage(url, this.current.url)) {
       // Same document, different fragment: no fetch, just history and scroll. It supersedes any pending navigation.
       this.cancelActive();
       this.rememberScroll();
@@ -915,6 +929,8 @@ class Navigator {
    * comes from the server, and is kept for no history entry, not even one a fragment link on it adds.
    */
   private forgetPagesBeforeCookieChange(from?: ActiveNavigation) {
+    this.currentIsStale = true;
+    this.deps.invalidate();
     this.entries.clear();
     const loading = [...this.prefetched].filter(([, prefetch]) => prefetch.loading);
     this.prefetched.clear();
@@ -922,7 +938,6 @@ class Navigator {
       prefetch.controller.abort();
       this.startPrefetch(new URL(href));
     }
-    this.currentIsStale = true;
     const active = this.active;
     if (active === from) {
       if (from) from.changedCookies = true;
@@ -1009,7 +1024,7 @@ class Navigator {
     const saved = this.scrollPositions.get(key);
     const scroll: ScrollIntent = saved ? { kind: 'restore', ...saved } : url.hash ? { kind: 'hash', hash: url.hash } : TOP;
     const cached = this.entries.get(key);
-    const known = cached && samePage(cached.url, url) ? cached : samePage(url, this.current.url) ? this.current : null;
+    const known = cached && samePage(cached.url, url) ? cached : !this.currentIsStale && samePage(url, this.current.url) ? this.current : null;
     // A fragment the browser moved to itself keeps the page, and so its values, as a fragment link does; the entry
     // starts with none of its own. Back or Forward shows the values of the entry it went to.
     const values = fragment ? withCarried(this.values, readValues(event.state)) : readValues(event.state);
@@ -1149,7 +1164,7 @@ class Navigator {
 
       const base = under ? await under.catch(() => null) : null;
       const shown =
-        options.reuseSegments && request.method === 'GET'
+        !this.currentIsStale && options.reuseSegments && request.method === 'GET'
           ? await this.intercepted(result)
           : base && isLoaded(base)
             ? await this.intercepted(result, base)
@@ -1174,7 +1189,8 @@ class Navigator {
       }
 
       this.provisional = null;
-      this.currentIsStale = navigation.stale;
+      if (navigation.stale) return this.refresh();
+      this.currentIsStale = false;
       this.setCurrent(key, shown, values, carries);
       this.forgetToken();
       committed = true;
@@ -1333,6 +1349,7 @@ class Navigator {
 
   /** Keys of the current page's layout segments whose props the client holds. */
   private heldSegmentKeys(): string[] {
+    if (this.currentIsStale) return [];
     return this.current.payload.segments.flatMap((segment) => (segment.key && segment.props && !segment.reused ? [segment.key] : []));
   }
 
@@ -1373,6 +1390,7 @@ class Navigator {
     if (Date.now() - hit.at >= PREFETCH_TTL_MS) return undefined;
     if (progress && hit.progress) {
       if (hit.progress.latest) progress.latest = hit.progress.latest;
+      hit.progress.clear = () => { delete progress.latest; progress.clear?.(); };
       hit.progress.show = line => {
         progress.latest = line;
         progress.show?.(line);
@@ -1546,6 +1564,7 @@ export function RouterProvider({
     focusedAtStart: null,
     restored: false,
   }));
+  const [invalidated, setInvalidated] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [navigation, setNavigation] = useState<NavigationState>(IDLE);
   const [guards] = useState(() => new NavigationGuards());
@@ -1557,6 +1576,7 @@ export function RouterProvider({
         loader,
         instantLoading,
         preview: setPreview,
+        invalidate: () => setInvalidated(true),
         discardLayouts: () => setPreview(current => {
           if (!current?.early) return current;
           const { early, ...fallback } = current;
@@ -1573,6 +1593,7 @@ export function RouterProvider({
         setPending: setNavigation,
         commit: (loaded, scroll, focusedAtStart, { lineage, values, restored }) =>
           startTransition(() => {
+            setInvalidated(false);
             setPreview(null);
             setView((previous) => ({ loaded, id: previous.id + 1, scroll, focusedAtStart, restored }));
             setNavigation(IDLE);
@@ -1787,6 +1808,12 @@ export function RouterProvider({
     ),
     [Shell, view, errorPage, loader, router, preview],
   );
+
+  if (invalidated) {
+    return navigation.state === 'idle' && navigation.error
+      ? <div role="alert">Could not load the page. <button onClick={() => void router.refresh()}>Try again</button></div>
+      : <div aria-busy="true">Waiting</div>;
+  }
 
   return (
     <RouterContext value={router}>

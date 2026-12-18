@@ -21,6 +21,7 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct') {
     close() {}
   });
   const loader = createModuleLoader({
+    '/app/fresh/page.tsx': async () => ({default: ({name}:{name:string}) => <p>{name}</p>}),
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
     '/app/new/sub/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <article>{children}</article>}),
     '/app/new/sub/loading.tsx': async () => ({default: () => <p>Inner waiting</p>}),
@@ -150,4 +151,51 @@ it('rolls back a stream that errors after the first layout', async () => {
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByText('Home').style.display).toBe('');
   expect(history.go).toHaveBeenCalledWith(-1);
+});
+
+for (const identity of ['signed out','another account']) {
+  it.each(['Back','Forward','failure'])('never restores stale content on %s after ' + identity, async end => {
+    const {notify,fetcher,page,state,send} = await setup();
+    const destination = history.state;
+    let resolve!: (response:Response) => void;
+    const pending = new Promise<Response>(done => { resolve = done; });
+    fetcher.mockImplementation(() => pending.then(response => response.clone()));
+    act(() => notify());
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    if (end === 'failure') {
+      fetcher.mockResolvedValueOnce(new Response('',{status:503}));
+      await act(async () => notify());
+    } else {
+      history.replaceState(state,'','/');
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      if (end === 'Forward') {
+        history.replaceState(destination,'','/new');
+        act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:destination})); });
+        expect(fetcher).toHaveBeenCalledTimes(4);
+      }
+    }
+    await send(page);
+    expect(screen.queryByText('Home')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('Done')).toBeNull();
+    if (end !== 'failure') {
+      await act(async () => resolve(Response.json({...page, page:'app/fresh/page.tsx', url:location.pathname, props:{name:identity}, segments:[]})));
+      expect(screen.getByText(identity)).toBeTruthy();
+      expect(screen.queryByText('Home')).toBeNull();
+    }
+  });
+}
+
+it('rejects a regular terminal page from another branch', async () => {
+  const {send,page} = await setup();
+  await send({...page,page:'app/page.tsx',segments:[],url:'/'});
+  expect(history.go).toHaveBeenCalledWith(-1);
+});
+
+it.each(['redirect','whole'])('removes early data before waiting for a %s', async kind => {
+  const {fetcher,send} = await setup();
+  fetcher.mockReturnValue(new Promise<Response>(() => {}));
+  await send({kind,location:'/other',version:'1'});
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
