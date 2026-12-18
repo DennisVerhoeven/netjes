@@ -25,6 +25,7 @@ test('a whole response can set cookies and a failed visit restores the task draf
   await card.click();
   const draft = page.getByLabel('New task in Todo');
   await draft.fill('Half written');
+  await draft.blur();
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let fail = true;
@@ -119,14 +120,16 @@ test('an edit after the click keeps the confirmation reachable', async ({ page }
   await expect(title).toHaveValue('Edited');
 });
 
-test('a failed visit restores focus and selection in the draft', async ({ page }) => {
+test('a failed search restores focus and selection in the field', async ({ page }) => {
   const { path, card } = await project(page);
   await card.click();
-  const draft = page.getByLabel('New task in Todo');
+  // Submit the focused field's own form to another page so it can show a preview.
+  const draft = page.getByRole('searchbox', { name: 'Search' });
+  await page.getByRole('button', { name: 'Apply' }).evaluate((button, url) => button.setAttribute('formaction', url), path + '/settings');
   await draft.fill('Half written');
   await draft.evaluate((input: HTMLInputElement) => input.setSelectionRange(2, 7, 'backward'));
   const release = await holdVisit(page, path + '/settings');
-  await membersLink(page).dispatchEvent('click');
+  await draft.press('Enter');
   await expect(page.locator('[data-netjes-loading]')).toBeVisible();
   release();
   await expect(draft).toBeFocused();
