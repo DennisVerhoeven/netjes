@@ -8,7 +8,7 @@ The browser needs a page's file name to show its loading state before the server
 
 ## Decision
 
-Use the file names, base path, locale and mounts to guess a loading state only. When the match is ambiguous, leave the current page visible. Keep the shared layouts and show the first loading state below them, falling back to the deepest shared layout's own. Give a fast answer 100 milliseconds to arrive first.
+Use the file names, base path, locale and mounts to guess a loading state only. For mounted packages the document supplies the folders that a URL cannot reveal, including route groups and parameter names. An older document with mounts but no folder map skips the guess. When the match is ambiguous, leave the current page visible. Keep the shared layouts and show the first loading state below them, falling back to the deepest shared layout's own. Give a fast answer 100 milliseconds to arrive first.
 
 One navigation owns two entries, the page on screen and the destination. It tracks their addresses, positions in history and values. The provider sets the title, moves focus and scrolls the page using the state the navigation saved before the preview. The page and shared layouts write to the outgoing entry even when the browser already shows the destination address. Early layouts write to the destination and lose those edits if the account changes. One operation ends the navigation by keeping the destination, returning to the outgoing entry or handing control to the browser. If the browser is still stepping back, the next visit can fetch its page but waits for the step to land before writing history.
 
@@ -28,6 +28,6 @@ A page with unsaved changes protected by `useNavigationGuard` stays on screen un
 
 Skip the preview for open dialogs and native popovers, a focused file input or a pending form action on the page. Restore focus to the last focused field unless the user has focused something else.
 
-A preview gets the requested URL and incoming history values. Only server-supplied layout data can supply parameters, mounts and locale. Keep alternate URLs empty until the page arrives. The live region stays silent while waiting. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
+A preview gets the requested URL, incoming history values and mount URLs resolved for that destination. Early layouts use the server’s parameters, mount URLs and locale. Keep alternate URLs empty until the page arrives. The live region stays silent while waiting. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
 
 When cookies change, a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. The loading component keeps the current shared props while waiting. If the visit ends without a new page, the router restores the original entry and loads its address as a document. The browser handles redirects and errors. The new document has no pending preview to retry. History entries and prefetched pages from before a cookie change still require a fresh request.

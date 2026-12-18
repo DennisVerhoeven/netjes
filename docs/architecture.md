@@ -647,6 +647,7 @@ Every payload carries `route`, `page`, `segments`, `props`, `params`, `shared`, 
 
 A document request also carries a `document` section with:
 
+- `mountFolders` for instant loading with page packages. It maps npm names to folders below the app directory when a prefix contains groups or parameters. An empty map means all mount URLs give their folders directly. Without the map, the browser skips the guess for a document with mounts.
 - the assets;
 - the error page;
 - the image optimiser's path and widths;
