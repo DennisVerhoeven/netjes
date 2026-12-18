@@ -1018,3 +1018,20 @@ it.each([true,false])('previews only the focused field’s own submission (same 
   await tick(100);
   expect(!!screen.queryByText('Loading')).toBe(same);
 });
+
+it.each([true,false])('rolls back a preview for an attachment (redirect %s)', async redirect => {
+  const {router,response,hard} = await setup();
+  const old = history.state;
+  vi.spyOn(history,'go').mockImplementation(() => {
+    history.replaceState(old,'','/old');
+    window.dispatchEvent(new PopStateEvent('popstate',{state:old}));
+  });
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  const file = new Response('file',{headers:{'Content-Disposition':'attachment; filename="a.txt"'}});
+  if (redirect) vi.mocked(fetch).mockResolvedValueOnce(file);
+  await act(async () => response.resolve(redirect ? Response.json({kind:'redirect',location:'/file',version:'1'}) : file));
+  expect(hard).toHaveBeenCalledWith(location.origin + (redirect ? '/file' : '/new'));
+  expect(location.pathname).toBe('/old');
+  expect(history.state).toEqual(old);
+});

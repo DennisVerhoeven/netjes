@@ -136,7 +136,7 @@ type Loaded = { payload: PagePayload; modules: RouteModules; url: URL; pageKey?:
  */
 type LoadResult =
   | Loaded
-  | { hard: URL }
+  | { hard: URL; documentMayStay?: boolean }
   | { document: string; url: string }
   | { file: Blob; name: string }
   | { failed: number };
@@ -382,6 +382,11 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
   }
   // A form post that signed someone in or out; script cannot read Set-Cookie itself.
   if (request.method === 'POST' && response.headers.get(COOKIES_HEADER) === 'changed') onCookiesChanged?.();
+  const disposition = response.headers.get('content-disposition') ?? '';
+  if (request.method === 'GET' && /^\s*attachment/i.test(disposition)) {
+    void response.body?.cancel().catch(() => {});
+    return null;
+  }
   const type = response.headers.get('content-type') ?? '';
   if (type.includes('application/x-ndjson') && response.body) {
     // Page.Defer: the payload first, then a line per deferred value as the server completes it.
@@ -430,8 +435,8 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
       }
     } catch (error) {
       await lines.return();
-      if (progress) return { failed: 502 };
-      throw error;
+      if (signal.aborted || request.method !== 'GET') throw error;
+      return { failed: 502 };
     }
     void (async () => {
       try {
@@ -475,7 +480,6 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
   // A POST must not be sent again. Show what a native submission would have shown, where that is safe.
   if (!response.ok) return { failed: response.status };
   if (type.includes('text/html')) return { html: await response.text(), url: response.url || url.href };
-  const disposition = response.headers.get('content-disposition') ?? '';
   if (/^\s*attachment/i.test(disposition)) return { file: await response.blob(), name: attachmentName(disposition) };
   return { failed: response.status };
 }
@@ -1201,6 +1205,8 @@ class Navigator {
       // dropped them already, and started those in flight over.
       if (request.method === 'POST' && !navigation.changedCookies) this.prefetched.clear();
       if ('hard' in result) {
+        // A download can leave this document in place without firing any further event.
+        if (result.documentMayStay) this.undoPreview();
         this.hard(result.hard, options.letThrough);
         return;
       }
@@ -1368,13 +1374,13 @@ class Navigator {
         // The server reused a segment this page no longer has (it changed meanwhile): load it in full.
         payload = resolved ?? (await fetchPayload(target, current, signal, { redirected }));
       }
-      if (payload === null) return { hard: target };
+      if (payload === null) return { hard: target, documentMayStay: true };
       if ('html' in payload) return { document: payload.html, url: payload.url };
       if ('file' in payload || 'failed' in payload) return payload;
       if (payload.kind === 'redirect') {
         target = new URL(payload.location, target);
         if (!isWebUrl(target)) throw new Error(`netjes: refusing to follow a redirect to a ${target.protocol} URL`);
-        if (target.origin !== window.location.origin) return { hard: target };
+        if (target.origin !== window.location.origin) return { hard: target, documentMayStay: true };
         if (current.method !== 'GET') keys = [];
         current = { method: 'GET' };
         redirected = true;
@@ -1382,7 +1388,7 @@ class Navigator {
         continue;
       }
       // A URL no page answers, such as a file: the browser loads it, and its endpoint runs once.
-      if (payload.kind === 'document') return { hard: target };
+      if (payload.kind === 'document') return { hard: target, documentMayStay: true };
 
       const finalUrl = pageUrl(payload.url, target);
       if (finalUrl.origin !== window.location.origin) throw new Error(`netjes: the page payload names another origin (${finalUrl.origin})`);

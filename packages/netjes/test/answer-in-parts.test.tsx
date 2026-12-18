@@ -366,3 +366,11 @@ it('does not mount a prefetched layout or fetch a token for its action during a 
   expect(screen.queryByText('Waiting')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it('keeps the page when the whole retry stream ends before its payload', async () => {
+  const {send,fetcher} = await setup();
+  fetcher.mockResolvedValueOnce(new Response('',{headers:{'Content-Type':'application/x-ndjson'}}));
+  await send({kind:'whole'});
+  expect(history.go).toHaveBeenCalledWith(-1);
+  expect(screen.getByText('Home')).toBeTruthy();
+});
