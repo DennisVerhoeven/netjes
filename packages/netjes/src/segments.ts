@@ -119,7 +119,7 @@ export function routedFiles(files: readonly string[], appDir: string, mounts: re
  * Each mount's URL for these route values, as the server sends it: the literal segments as written and each value
  * encoded as one segment, or null when a value is missing, a list, empty, `.` or `..`.
  */
-function mountUrls(mounts: readonly Mount[], params: Params): Record<string, string | null> {
+export function mountUrls(mounts: readonly Mount[], params: Params): Record<string, string | null> {
   // As the server encodes a value (Uri.EscapeDataString), which encodeURIComponent leaves these five unencoded.
   const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return Object.fromEntries(
@@ -315,6 +315,9 @@ export function documentPayload(
     version: 'test',
     ...(mounts.length > 0 ? { mounts: mountUrls(mounts, options.params ?? {}) } : {}),
     document: {
+      ...(mounts.length ? { mountFolders: Object.fromEntries(
+        mounts.filter(m => m.folder.split('/').some(f => isGroup(f) || f.startsWith('['))).map(m => [m.name, m.folder]),
+      ) } : {}),
       lang: options.lang ?? 'en',
       assets: { stylesheets: [], modulePreloads: [], scripts: [] },
       errorPage: null,

@@ -159,6 +159,12 @@ describe('parseInitialPayload', () => {
     errorPage: { page: 'app/error.tsx', segments: [] },
   };
 
+  it('reads mount folders only from a document map of strings', () => {
+    const mountFolders = {help:'(site)/help'};
+    expect(parseInitialPayload({...page,document:{...document,mountFolders}}).document.mountFolders).toEqual(mountFolders);
+    expect(() => parseInitialPayload({...page,document:{...document,mountFolders:{help:3}}})).toThrow(PayloadError);
+  });
+
   it('requires the document section', () => {
     expect(() => parseInitialPayload(page)).toThrow(PayloadError);
     expect(parseInitialPayload({ ...page, document }).document.assets.scripts).toEqual(['/entry.js']);

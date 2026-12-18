@@ -686,7 +686,8 @@ internal sealed partial class PageRenderer(
                     clientRender,
                     metadataFiles.HeadFor(http),
                     context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
-                    context.Options.InstantLoading ? null : false));
+                    context.Options.InstantLoading ? null : false,
+                    context.Options.InstantLoading ? MountFolders() : null));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         var parts = http.Items[typeof(Parts)] as Parts;
@@ -1367,6 +1368,23 @@ internal sealed partial class PageRenderer(
         }
 
         return result.Count > 0 ? new Dictionary<string, IReadOnlyDictionary<string, object?>>(result, StringComparer.Ordinal) : null;
+    }
+
+    private JsonObject? MountFolders()
+    {
+        if (sources.Mounts is not { Count: > 0 } mounts) return null;
+
+        var folders = new JsonObject();
+        foreach (var mounted in mounts)
+        {
+            var prefix = mounted.Mount.Prefix;
+            if (prefix.Parameters.Count > 0 || prefix.Pattern != "/" + prefix.Folder)
+            {
+                folders[mounted.Name] = prefix.Folder;
+            }
+        }
+
+        return folders;
     }
 
     /// <summary>

@@ -58,7 +58,9 @@ internal sealed record DocumentPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentHeadPayload? Head = null,
     // NetjesOptions.SiteUrl: the base relative metadata URLs resolve against, unless a page's metadataBase says otherwise.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SiteUrl = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? InstantLoading = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? InstantLoading = null,
+    // Folders below the app directory for mounts with groups or parameters. An empty map confirms literal mounts.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? MountFolders = null);
 
 /// <summary>The links the head gets for the app's metadata files: the icons in order, and the web app manifest.</summary>
 internal sealed record DocumentHeadPayload(

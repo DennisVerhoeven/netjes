@@ -53,6 +53,7 @@ public class SegmentFixtureTests
         AssertSameJson("params", expected.Params, payload["params"]);
         AssertSameJson("segments", expected.Segments, payload["segments"]);
         AssertSameJson("mounts", expected.Mounts, payload["mounts"]);
+        AssertSameJson("document.mountFolders", expected.MountFolders, payload["document"]?["mountFolders"]);
     }
 
     private static void AssertSameJson(string what, JsonNode? expected, JsonNode? actual) =>
@@ -112,7 +113,8 @@ public class SegmentFixtureTests
         int Status,
         JsonArray Segments,
         IReadOnlyList<PackageCase>? Packages,
-        JsonObject? Mounts);
+        JsonObject? Mounts,
+        JsonObject? MountFolders);
 
     /// <summary>A page package, installed with <paramref name="Files"/> in its <c>app</c> folder and mounted at <paramref name="Prefix"/>.</summary>
     private sealed record PackageCase(string Name, string Prefix, IReadOnlyList<string> Files);

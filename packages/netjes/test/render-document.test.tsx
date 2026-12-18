@@ -495,6 +495,7 @@ describe('the route and segments renderDocument sends, for every case in fixture
     /** Page packages, with their files in their pages folder, app, mounted at their prefix. */
     packages?: { name: string; prefix: string; files: string[] }[];
     mounts?: Record<string, string | null>;
+    mountFolders?: Record<string, string>;
   };
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/segments/cases.json', import.meta.url), 'utf8')) as { cases: SegmentCase[] };
 
@@ -513,6 +514,7 @@ describe('the route and segments renderDocument sends, for every case in fixture
     );
 
     const { page, route, pageKind, status, params, segments, mounts } = payload;
+    expect(payload.document.mountFolders).toEqual(expected.mountFolders);
     expect({ page, route, pageKind, status, params, segments, mounts }).toEqual({
       page: expected.page,
       route: expected.route,

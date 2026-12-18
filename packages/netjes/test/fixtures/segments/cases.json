@@ -1,5 +1,5 @@
 {
-  "about": "The route and segments the server sends with the document of each case's page: tests/Netjes.Tests/Routing/SegmentFixtureTests.cs requests each url from an app with these files, and test/render-document.test.tsx builds the same payload in TypeScript, as renderDocument in netjes/testing does. A change to either rule fails one of the two until this file says what both send. A new kind of segment file needs a case here. A case's packages are page packages, installed with their files in their pages folder (app) and mounted at their prefix, and its mounts are what the payload maps each one to; a case without packages has no mounts.",
+  "about": "The route and segments the server sends with the document of each case's page: tests/Netjes.Tests/Routing/SegmentFixtureTests.cs requests each url from an app with these files, and test/render-document.test.tsx builds the same payload in TypeScript, as renderDocument in netjes/testing does. A change to either rule fails one of the two until this file says what both send. A new kind of segment file needs a case here. A case's packages are page packages, installed with their files in their pages folder (app) and mounted at their prefix, and its mounts are their URLs. Document mountFolders gives folders relative to the app directory only for groups and parameters; a case without packages has no mounts.",
   "guesses": [
     { "url": "/about", "files": ["app/about/page.tsx", "app/[lang]/about/page.tsx"], "locale": "en", "page": "app/about/page.tsx" },
     { "url": "/nl/about", "files": ["app/about/page.tsx", "app/[lang]/about/page.tsx"], "locale": "nl", "page": "app/[lang]/about/page.tsx" },
@@ -111,7 +111,9 @@
       "route": null,
       "pageKind": "notFound",
       "status": 404,
-      "segments": [{ "id": "app", "layout": "app/layout.tsx", "depth": 0 }]
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 }
+      ]
     },
     {
       "name": "an app directory with a folder above it",
@@ -142,6 +144,7 @@
       "params": { "slug": "hello" },
       "route": "/help/articles/[slug]",
       "status": 200,
+      "mountFolders": {},
       "mounts": { "@acme/help-center": "/help" },
       "segments": [
         { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
@@ -160,6 +163,7 @@
       "params": {},
       "route": "/help/shortcuts",
       "status": 200,
+      "mountFolders": { "@acme/help-center": "(marketing)/help" },
       "mounts": { "@acme/help-center": "/help" },
       "segments": [
         { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
@@ -179,10 +183,90 @@
       "params": { "tenant": "acme", "slug": "hello" },
       "route": "/[tenant]/help/articles/[slug]",
       "status": 200,
+      "mountFolders": { "@acme/help-center": "[tenant]/help" },
       "mounts": { "@acme/help-center": "/acme/help" },
       "segments": [
         { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
         { "id": "app/[tenant]/help", "layout": "@acme/help-center/app/layout.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a package at admin/(console)/shop",
+      "files": ["app/layout.tsx", "app/admin/(console)/layout.tsx", "app/page.tsx"],
+      "packages": [
+        { "name": "shop", "prefix": "/admin/(console)/shop", "files": ["layout.tsx", "page.tsx", "loading.tsx"] }
+      ],
+      "url": "/admin/shop",
+      "page": "shop/app/page.tsx",
+      "params": {},
+      "route": "/admin/shop",
+      "status": 200,
+      "mounts": { "shop": "/admin/shop" },
+      "mountFolders": { "shop": "admin/(console)/shop" },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/admin/(console)", "layout": "app/admin/(console)/layout.tsx", "depth": 1 },
+        { "id": "app/admin/(console)/shop", "layout": "shop/app/layout.tsx", "loading": "shop/app/loading.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a package at [tenant]/(console)/shop",
+      "files": ["app/layout.tsx", "app/[tenant]/(console)/layout.tsx", "app/page.tsx"],
+      "packages": [
+        { "name": "shop", "prefix": "/[tenant]/(console)/shop", "files": ["layout.tsx", "page.tsx", "loading.tsx"] }
+      ],
+      "url": "/acme/shop",
+      "page": "shop/app/page.tsx",
+      "params": { "tenant": "acme" },
+      "route": "/[tenant]/shop",
+      "status": 200,
+      "mounts": { "shop": "/acme/shop" },
+      "mountFolders": { "shop": "[tenant]/(console)/shop" },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/[tenant]/(console)", "layout": "app/[tenant]/(console)/layout.tsx", "depth": 1 },
+        { "id": "app/[tenant]/(console)/shop", "layout": "shop/app/layout.tsx", "loading": "shop/app/loading.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a package at admin/(console)/shop alongside reports",
+      "files": ["app/layout.tsx", "app/admin/(console)/layout.tsx", "app/page.tsx"],
+      "packages": [
+        { "name": "shop", "prefix": "/admin/(console)/shop", "files": ["layout.tsx", "page.tsx", "loading.tsx"] },
+        { "name": "reports", "prefix": "/admin/(console)/reports", "files": ["layout.tsx", "page.tsx"] }
+      ],
+      "url": "/admin/shop",
+      "page": "shop/app/page.tsx",
+      "params": {},
+      "route": "/admin/shop",
+      "status": 200,
+      "mounts": { "shop": "/admin/shop", "reports": "/admin/reports" },
+      "mountFolders": { "shop": "admin/(console)/shop", "reports": "admin/(console)/reports" },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/admin/(console)", "layout": "app/admin/(console)/layout.tsx", "depth": 1 },
+        { "id": "app/admin/(console)/shop", "layout": "shop/app/layout.tsx", "loading": "shop/app/loading.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a package at admin/(console)/shop/orders alongside shop",
+      "files": ["app/layout.tsx", "app/admin/(console)/layout.tsx", "app/page.tsx"],
+      "packages": [
+        { "name": "orders", "prefix": "/admin/(console)/shop/orders", "files": ["layout.tsx", "page.tsx", "loading.tsx"] },
+        { "name": "shop", "prefix": "/admin/(console)/shop", "files": ["layout.tsx", "page.tsx"] }
+      ],
+      "url": "/admin/shop/orders",
+      "page": "orders/app/page.tsx",
+      "params": {},
+      "route": "/admin/shop/orders",
+      "status": 200,
+      "mounts": { "orders": "/admin/shop/orders", "shop": "/admin/shop" },
+      "mountFolders": { "orders": "admin/(console)/shop/orders", "shop": "admin/(console)/shop" },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/admin/(console)", "layout": "app/admin/(console)/layout.tsx", "depth": 1 },
+        { "id": "app/admin/(console)/shop", "layout": "shop/app/layout.tsx", "depth": 2 },
+        { "id": "app/admin/(console)/shop/orders", "layout": "orders/app/layout.tsx", "loading": "orders/app/loading.tsx", "depth": 3 }
       ]
     }
   ]
