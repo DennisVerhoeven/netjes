@@ -2040,7 +2040,7 @@ export function RouterProvider({
         <ViewContext value={viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={history}>
-              <RebaseContext value={navigation.state !== 'idle' || !!entries.landing}>{content}</RebaseContext>
+              <RebaseContext value={entries.betweenEntries}>{content}</RebaseContext>
             </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
