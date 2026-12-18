@@ -14,8 +14,16 @@ async function setup() {
   vi.useFakeTimers();
   history.replaceState(null, '', '/');
   let router!: Router;
+  let notify!: () => void;
+  vi.stubGlobal('BroadcastChannel', class {
+    onmessage?: (message: MessageEvent) => void;
+    constructor() { notify = () => this.onmessage?.(new MessageEvent('message', {data:'cookies-changed'})); }
+    close() {}
+  });
   const loader = createModuleLoader({
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
+    '/app/new/sub/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <article>{children}</article>}),
+    '/app/new/sub/loading.tsx': async () => ({default: () => <p>Inner waiting</p>}),
     '/app/new/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <section><input/>{children}</section>}),
     '/app/new/loading.tsx': async () => ({default: () => <p>Waiting</p>}),
     '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
@@ -35,7 +43,7 @@ async function setup() {
   expect(screen.getByText('Waiting')).toBeTruthy();
   const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
   await send({...page,kind:'layout'});
-  return {page,send,stream,fetcher,state};
+  return {page,send,stream,fetcher,state,notify};
 }
 
 it('keeps the early layout mounted when the page arrives', async () => {
@@ -79,4 +87,39 @@ it.each(['redirect','missing'])('lets the server finish with %s', async kind => 
     await send({...page,status:404,pageKind:'notFound'});
   }
   expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it('drops early layouts on cookie change before the fresh answer arrives', async () => {
+  const {notify,fetcher,page,send} = await setup();
+  expect(screen.getByRole('textbox')).toBeTruthy();
+  let resolve!: (response:Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
+  act(() => notify());
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  await send(page);
+  expect(screen.queryByText('Done')).toBeNull();
+  await act(async () => resolve(Response.json(page)));
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it('nests each layout with its own loading component before showing the page', async () => {
+  const {send,page} = await setup();
+  const first = screen.getByRole('textbox');
+  const segments = [...page.segments, {id:'app/new/sub',layout:'app/new/sub/layout.tsx',loading:'app/new/sub/loading.tsx'}];
+  await send({...page,segments,kind:'layout'});
+  expect(screen.getByText('Inner waiting').closest('article')).toBeTruthy();
+  expect(screen.queryByText('Done')).toBeNull();
+  expect(screen.getByRole('textbox')).toBe(first);
+  await send({...page,segments});
+  expect(screen.getByText('Done').closest('article')).toBeTruthy();
+  expect(screen.getByRole('textbox')).toBe(first);
+});
+
+it('rejects a branch change between layout lines', async () => {
+  const {send,page} = await setup();
+  await send({...page,kind:'layout',segments:[{id:'wrong'}, ...page.segments]});
+  expect(history.go).toHaveBeenCalledWith(-1);
+  expect(screen.getByText('Home').style.display).toBe('');
 });

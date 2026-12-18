@@ -493,6 +493,7 @@ async function* readLines(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
+  discardLayouts(): void;
   loader: ModuleLoader;
   version: string;
   /** `UsePathBase`'s base path ('' at the root): added to the root-relative hrefs the app navigates to. */
@@ -926,6 +927,7 @@ class Navigator {
     if (active === from) {
       if (from) from.changedCookies = true;
     } else if (active?.again) {
+      this.deps.discardLayouts();
       active.again();
     } else if (active) {
       active.stale = true;
@@ -1555,6 +1557,11 @@ export function RouterProvider({
         loader,
         instantLoading,
         preview: setPreview,
+        discardLayouts: () => setPreview(current => {
+          if (!current?.early) return current;
+          const { early, ...fallback } = current;
+          return fallback;
+        }),
         version: initial.version,
         basePath: initial.basePath ?? '',
         hardNavigate: (href, letThrough) => {
