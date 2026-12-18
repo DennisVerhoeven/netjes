@@ -394,3 +394,66 @@ public class AnswerInPartsTestsWrites
         Assert.DoesNotContain("withhold", body);
     }
 }
+
+public class AnswerInPartsTestsMetadata
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static HttpRequestMessage Request(string path)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Add(NetjesHeaders.Data, "1");
+        request.Headers.Add(NetjesHeaders.Parts, "1");
+        return request;
+    }
+
+    [Fact]
+    public async Task MissingImageDescriptionKeepsTheStreamUncached()
+    {
+        await using var app = await TestApp.StartAsync([], environment:"Production", sidecar:"generated-images-sidecar.mjs",
+            prepareRoot: root =>
+            {
+                TestPagePackage.WriteBuild(root, ["app/layout.tsx","app/posts/[slug]/page.tsx"], []);
+                var server = Path.Combine(root,"dist","server");
+                Directory.CreateDirectory(server);
+                File.WriteAllText(Path.Combine(server,"metadata-images.json"),
+                    """{"version":"test-build","files":["posts/[slug]/opengraph-image.tsx"]}""");
+                File.WriteAllText(Path.Combine(root,"fail-image-info"), "");
+            }, map: a =>
+            {
+                a.MapLayoutLoader("/", () => Page.Props());
+                a.MapPageLoader("/posts/[slug]", () => Page.Props(new { Message = "complete" })).AnswerInParts();
+            });
+        using var response = await app.Client.SendAsync(Request("/posts/welcome"),Ct);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Contains("complete", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(500)]
+    public async Task MetricCountsTerminalStatus(int status)
+    {
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        var route = "/metric" + status;
+        var measured = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        listener.InstrumentPublished = (instrument, meter) =>
+        {
+            if (instrument.Name == "netjes.render.duration") meter.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
+        {
+            var values = tags.ToArray().ToDictionary(t => t.Key, t => t.Value);
+            if (values.Values.Contains(route)) measured.Enqueue((int)values["http.response.status_code"]!);
+        });
+        listener.Start();
+        await using var app = await TestApp.StartAsync(["app/layout.tsx","app" + route + "/page.tsx"], map:a =>
+        {
+            a.MapLayoutLoader("/", () => Page.Props());
+            a.MapPageLoader(route, () => status == 404 ? Page.NotFound() : throw new ApplicationException("failure")).AnswerInParts();
+        });
+        using var response = await app.Client.SendAsync(Request(route), Ct);
+        Assert.Equal(200, (int)response.StatusCode);
+        Assert.Contains(status, measured);
+    }
+}

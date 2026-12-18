@@ -634,7 +634,7 @@ internal sealed partial class PageRenderer(
             ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
                 metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()), cachedOnly: clientRender)
             : (null, true);
-        if (!descriptionsComplete)
+        if (!descriptionsComplete && !SendingParts(http))
         {
             if (http.Features.Get<IOutputCacheFeature>() is { } cache)
             {
@@ -737,6 +737,7 @@ internal sealed partial class PageRenderer(
         if (isData)
         {
             if (parts != null && await RetryWholeAsync(http)) return;
+            if (parts != null) telemetry.TerminalStatus = status;
             if (parts == null) http.Response.StatusCode = status;
             if (parts == null && collector.Values.Count == 0)
             {
