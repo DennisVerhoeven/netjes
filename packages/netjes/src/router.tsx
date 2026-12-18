@@ -55,7 +55,7 @@ export type NavigationError = {
    * (also the one a server action asks for), or a form post.
    */
   kind: 'navigate' | 'refresh' | 'submit';
-  /** The status of an answer that was no page, or `null` when no answer came (the connection failed). */
+  /** The response status, or `null` if the router could not read the page. */
   status: number | null;
   /** Where it went: the path and query, without the base path. */
   location: string;

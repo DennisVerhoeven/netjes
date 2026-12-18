@@ -12,12 +12,12 @@ function renderWith(navigation: NavigationState) {
 }
 
 describe('NavigationFailed', () => {
-  it('says a refresh got no answer, and tries it again', async () => {
+  it('says a refresh could not read the page, and tries it again', async () => {
     const app = renderWith({ state: 'idle', error: { kind: 'refresh', status: null, location: '/projects/web' } });
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('This page could not be brought up to date.');
-    expect(alert.textContent).toContain('No answer came.');
+    expect(alert.textContent).toContain('Could not read the page.');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(app.navigations).toEqual([{ type: 'refresh' }]);

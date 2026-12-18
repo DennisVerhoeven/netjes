@@ -10,7 +10,7 @@ export function NavigationFailed() {
   const router = useRouter();
   const error = navigation.state === 'idle' ? navigation.error : undefined;
   if (!error || error.kind === 'submit') return null;
-  const cause = error.status === null ? 'No answer came. Check your connection.' : `The server answered ${error.status}.`;
+  const cause = error.status === null ? 'Could not read the page.' : `The server answered ${error.status}.`;
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-ink-800 bg-ink-850 px-8 py-3 text-sm">
       <p className="text-danger">{error.kind === 'refresh' ? 'This page could not be brought up to date.' : 'That page could not be opened.'}</p>
