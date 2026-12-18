@@ -1,4 +1,4 @@
-import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
@@ -44,14 +44,14 @@ export function PreviewContext({ children, preview }: { children: ReactNode; pre
 // Keep the same component and context provider when a speculative layout becomes permanent.
 function Branch({ children, hidden, preview }: { children: ReactNode; hidden?: boolean; preview?: Preview }) {
   const early = preview?.early;
-  return <div hidden={hidden} inert={hidden} style={{ display: hidden ? 'none' : 'contents' }}>
+  return <Activity mode={hidden ? 'hidden' : 'visible'}>
     <PreviewContext preview={preview}>
       <ErrorBoundary resetKey={early} fallback={error => {
         if (early) return null;
         throw error;
       }}>{children}</ErrorBoundary>
     </PreviewContext>
-  </div>;
+  </Activity>;
 }
 
 type RouteTreeProps = {

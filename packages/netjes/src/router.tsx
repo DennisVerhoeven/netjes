@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useInsertionEffect,
   useMemo,
   useRef,
   useState,
@@ -507,6 +508,7 @@ type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
   discardLayouts(url?: URL, values?: HistoryValues): void;
+  isCovered(): boolean;
   invalidateCoveredPage(): boolean;
   loader: ModuleLoader;
   version: string;
@@ -1094,7 +1096,7 @@ class Navigator {
           if (now === undefined || now === index) return;
           this.letThrough = index;
           window.history.go(index - now);
-        }),
+        }, this.stayCovered),
     };
     this.betweenEntries = true;
     window.history.go(-steps);
@@ -1422,6 +1424,14 @@ class Navigator {
     else console.error(`netjes: refusing to navigate to ${url.protocol} URL`);
   }
 
+  readonly stayCovered = () => {
+    if (!this.deps.isCovered()) return;
+    this.cancelActive();
+    this.deps.preview(null);
+    if (!this.provisional && this.betweenEntries) this.stepBack();
+    else this.undoPreview();
+  };
+
   private cancelActive() {
     if (!this.active) return;
     this.active.controller.abort();
@@ -1637,6 +1647,7 @@ export function RouterProvider({
         loader,
         instantLoading,
         preview: setPreview,
+        isCovered: () => covered.current,
         invalidateCoveredPage: () => {
           if (!covered.current) return false;
           setInvalidated(true);
@@ -1819,7 +1830,7 @@ export function RouterProvider({
       } catch (error) {
         return Promise.reject(error);
       }
-      return guards.attempt(to, history, () => navigator.navigate(href, history, { ...options, focusedAtStart, historyState, letThrough: true }));
+      return guards.attempt(to, history, () => navigator.navigate(href, history, { ...options, focusedAtStart, historyState, letThrough: true }), navigator.stayCovered);
     };
     return {
       push: (href, options) => guarded(href, 'push', options),
@@ -2184,10 +2195,8 @@ export function useHistoryRestore(callback: () => void): void {
 export function useNavigationGuard(options: NavigationGuardOptions): void {
   const guards = useContext(GuardsContext);
   if (!guards) throw new Error('netjes: this hook must be used inside a Netjes page');
-  const latest = useRef(options);
-  useEffect(() => {
-    latest.current = options;
-  });
-  const { when } = options;
-  useEffect(() => (when ? guards.register(() => latest.current) : undefined), [guards, when]);
+  const binding = useMemo(() => guards.binding(), [guards]);
+  // Insertion cleanup runs on deletion, not when Activity disconnects layout and passive effects.
+  useInsertionEffect(() => binding.release, [binding]);
+  useLayoutEffect(() => binding.connect(options), [binding, options]);
 }

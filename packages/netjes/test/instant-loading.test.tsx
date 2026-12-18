@@ -1,3 +1,4 @@
+import { renderToString } from 'react-dom/server';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState, useEffect, useLayoutEffect, type ReactNode } from 'react';
@@ -71,7 +72,7 @@ it('keeps the draft and layout through a failed slow navigation', async () => {
   await tick(1);
   expect(screen.getByText('Loading')).toBeTruthy();
   expect(screen.getByLabelText('layout')).toBe(layout);
-  expect(draft.closest<HTMLElement>('[hidden][inert]')?.style.display).toBe('none');
+  expect(draft.style.display).toBe('none');
   expect(location.pathname).toBe('/new');
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(go).toHaveBeenCalledWith(-1);
@@ -495,28 +496,55 @@ it('fetches a same-page history entry again during an uncovered account refresh'
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it('keeps the page guard and unload protection after editing during a slow navigation', async () => {
+it.each(['stay','commit','discard'])('keeps the covered guard and unload protection until %s', async end => {
   const block = vi.fn();
   function Editor() {
-    const [dirty, setDirty] = useState(false);
-    useNavigationGuard({when:dirty, onAttempt: attempt => { block(); attempt.stay(); }});
-    return <input aria-label="edit" onChange={() => setDirty(true)}/>;
+    const [text, setText] = useState('');
+    useNavigationGuard({when:!!text, onAttempt: attempt => {
+      block(text, attempt.type, attempt.to);
+      attempt.stay();
+    }});
+    return <input aria-label="edit" value={text} onChange={event => setText(event.target.value)}/>;
   }
-  const {router, answer} = await setup(true, false, Editor);
+  const {router, answer, changed} = await setup(true, false, Editor);
+  const original = history.state;
+  const go = vi.spyOn(history,'go').mockImplementation(() => {
+    history.replaceState(original,'','/old');
+    window.dispatchEvent(new PopStateEvent('popstate',{state:original}));
+  });
+  const allowed = () => window.dispatchEvent(new Event('beforeunload', {cancelable:true}));
   act(() => { void router.push('/new'); });
-  fireEvent.change(screen.getByLabelText('edit'), {target:{value:'unsaved'}});
+  const input = screen.getByLabelText('edit');
+  input.focus();
+  fireEvent.change(input, {target:{value:'unsaved'}});
   await tick(100);
   expect(screen.getByText('Loading')).toBeTruthy();
-  const unload = new Event('beforeunload', {cancelable:true});
-  window.dispatchEvent(unload);
-  await act(async () => { void router.push('/other'); });
-  expect.soft(block).toHaveBeenCalledOnce();
-  expect(unload.defaultPrevented).toBe(true);
-  await act(async () => answer());
-  expect(window.dispatchEvent(new Event('beforeunload', {cancelable:true}))).toBe(true);
+  expect(allowed()).toBe(false);
+  if (end === 'stay') {
+    await act(async () => { void router.push('/other'); });
+    expect(block).toHaveBeenCalledExactlyOnceWith('unsaved', 'push', '/other');
+    expect(go).toHaveBeenCalledWith(-1);
+    expect(location.pathname).toBe('/old');
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect((input as HTMLInputElement).value).toBe('unsaved');
+    await act(async () => answer());
+    expect(screen.queryByText('Done')).toBeNull();
+    expect(allowed()).toBe(false);
+    await act(() => router.push('/other'));
+    expect(block).toHaveBeenCalledTimes(2);
+    fireEvent.change(input, {target:{value:''}});
+  } else if (end === 'commit') {
+    await act(async () => answer());
+    expect(screen.getByText('Done')).toBeTruthy();
+  } else {
+    act(() => { changed(); });
+    expect(screen.queryByLabelText('edit')).toBeNull();
+  }
+  expect(allowed()).toBe(true);
 });
 
-it('keeps effects, selection and local scroll intact while the covered editor is inaccessible', async () => {
+it('disconnects effects but retains selection and local scroll while the editor is covered', async () => {
   const events: string[] = [];
   function Editor() {
     useEffect(() => { events.push('subscribe'); return () => { events.push('save'); }; }, []);
@@ -531,11 +559,11 @@ it('keeps effects, selection and local scroll intact while the covered editor is
   vi.spyOn(history,'go').mockImplementation(() => {});
   act(() => { void router.push('/new'); });
   await tick(100);
-  expect(events).toEqual(['measure','subscribe']);
-  expect(input.closest('[hidden][inert]')).toBeTruthy();
+  expect(events).toEqual(['measure','subscribe','disconnect','save']);
+  expect(input.style.display).toBe('none');
   expect(screen.queryByRole('textbox',{name:'edit'})).toBeNull();
   await act(async () => response.resolve(new Response('',{status:503})));
-  expect(events).toEqual(['measure','subscribe']);
+  expect(events).toEqual(['measure','subscribe','disconnect','save','measure','subscribe']);
   expect(document.activeElement).toBe(input);
   expect([input.selectionStart,input.selectionEnd,input.scrollTop]).toEqual([1,4,42]);
 });
@@ -611,4 +639,60 @@ it('does not pull focus away from a shared field edited while loading', async ()
   layout.focus();
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(document.activeElement).toBe(layout);
+});
+
+it('keeps the same direct layout children in server HTML and after navigation with loading enabled or disabled', async () => {
+  const inspect = (root: ParentNode) => {
+    const list = root.querySelector('ul')!;
+    expect(Array.from(list.children, child => child.tagName)).toEqual(['LI','LI']);
+    return Array.from(root.querySelectorAll('*'), element => element.tagName);
+  };
+  const loader = createModuleLoader({
+    '/app/layout.tsx': async () => ({default: ({children}:{children:ReactNode}) => <ul>{children}</ul>}),
+    '/app/page.tsx': async () => ({default: () => <><li>one</li><li>two</li></>}),
+    '/app/new/loading.tsx': async () => ({default: () => <p>Loading</p>}),
+    '/app/new/page.tsx': async () => ({default: () => <><li>three</li><li>four</li></>}),
+  });
+  const initial = {kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[{id:'app', layout:'app/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{}};
+  const initialModules = await loader.loadRoute(initial);
+  const shapes = [];
+  for (const enabled of [false,true]) {
+    history.replaceState(null,'','/');
+    const app = <RouterProvider initial={initial} initialModules={initialModules} loader={loader} instantLoading={enabled} errorPage={null}/>;
+    const html = document.createElement('div');
+    html.innerHTML = renderToString(app);
+    const server = inspect(html);
+    const {container, unmount} = render(app);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({...initial, page:'app/new/page.tsx',url:'/new',route:'/new'})));
+    history.replaceState(null,'','/new');
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.getByText('three')).toBeTruthy();
+    shapes.push([server, inspect(container)]);
+    unmount();
+  }
+  expect(shapes[1]).toEqual(shapes[0]);
+});
+
+it('retains a single unload listener across a failed preview and asks the reconnected guard once', async () => {
+  const add = vi.spyOn(window, 'addEventListener');
+  const remove = vi.spyOn(window, 'removeEventListener');
+  const calls = vi.fn();
+  function Editor() {
+    const [value, setValue] = useState('');
+    useNavigationGuard({when:!!value, onAttempt: attempt => { calls(value); attempt.proceed(); }});
+    return <input aria-label="edit" value={value} onChange={event => setValue(event.target.value)}/>;
+  }
+  const {router, response, initial} = await setup(true, false, Editor);
+  const input = screen.getByLabelText('edit');
+  act(() => { void router.replace('/new'); });
+  fireEvent.change(input, {target:{value:'first'}});
+  await tick(100);
+  await act(async () => response.resolve(new Response('',{status:503})));
+  fireEvent.change(input, {target:{value:'second'}});
+  expect(add.mock.calls.filter(([name]) => name === 'beforeunload')).toHaveLength(1);
+  expect(remove.mock.calls.filter(([name]) => name === 'beforeunload')).toHaveLength(0);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...initial, page:'app/other/page.tsx', url:'/other', route:'/other'}));
+  await act(() => router.push('/other'));
+  expect(calls).toHaveBeenCalledExactlyOnceWith('second');
+  expect(remove.mock.calls.filter(([name]) => name === 'beforeunload')).toHaveLength(1);
 });
