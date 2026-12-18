@@ -254,7 +254,20 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
       expect(history.state.__netjesIndex).toBe(entries.index);
       expect(input('status').textContent).toBe('idle');
       expect(announced()).toBe(expected === '/old' ? '' : expected);
-      if (follow === 'write') expect(input('shared').value).toBe('second');
+      if (follow === 'write') {
+        expect(input('shared').value).toBe('second');
+        expect(history.state.__netjesState.shared).toBe('second');
+      }
+      if (changed) {
+        expect(input('account').textContent).toBe('Bob');
+        expect(hard).not.toHaveBeenCalled();
+      }
+      if (follow === 'refresh') {
+        expect(document.activeElement).toBe(focus);
+        expect(input('oldText').value).toBe('draft');
+        expect(document.title).toBe('/old');
+        expect(scroll).toBe(310);
+      }
       if (follow === 'hash') expect(location.hash).toBe('#details');
       if (follow === 'twice') expect(entries.index).toBe(original);
       if (['push','post','effect','hash','hash then push'].includes(follow)) {
@@ -407,3 +420,19 @@ it('returns from a document handoff after a switch on Forward', () =>
 
 it('releases an answered link superseded by replace while rollback is pending', () =>
   exercise('push','loading','attachment',false,false,'answered','pending'));
+
+it.each(['back','forward'] as const)('saves a shared edit while returning from %s to an attachment', start =>
+  exercise(start,'early','attachment',true,false,'write','pending'));
+it.each(['back','forward'] as const)('lands a POST redirect during the return from a broken %s stream', start =>
+  exercise(start,'loading','broken',false,false,'post','pending'));
+it('commits a replace during the return from an invalidated attachment', () =>
+  exercise('push','early','attachment',true,true,'replace','pending'));
+
+it.each(['back','forward'] as const)('restores focus and the draft on refresh while %s rolls back', start =>
+  exercise(start,'early','broken',true,false,'refresh','pending',true));
+it('can follow a form redirect during rollback after an account switch', () =>
+  exercise('push','loading','broken',true,true,'post','pending'));
+it('leaves a failed provisional replace by an effect without a spurious entry', () =>
+  exercise('replace','early','failure',true,false,'effect','pending'));
+it('takes a fragment link while returning from an attachment on Forward', () =>
+  exercise('forward','early','attachment',true,false,'hash','pending'));
