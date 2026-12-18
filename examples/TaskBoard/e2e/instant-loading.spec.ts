@@ -214,21 +214,32 @@ test('a failed slow visit after Back keeps the page ahead', async ({page}) => {
   await expect(page.getByLabel('New task in Todo')).toBeVisible();
 });
 
-test('Forward still opens another site after a slow visit fails', async ({page}) => {
-  const {path, card} = await project(page);
-  const away = 'https://away.test/';
-  await page.route(away, route => route.fulfill({ contentType: 'text/html', body: '<h1>Away</h1>' }));
-  await page.goto(away);
-  await page.goBack();
-  await expect(page.locator('html[data-netjes-hydrated]')).toBeAttached();
-  const release = await holdVisit(page, path);
-  await card.dispatchEvent('click');
-  await expect(page.locator('[data-netjes-loading]')).toBeVisible();
-  release();
-  await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
-  await page.goForward();
-  await expect(page.getByRole('heading', {name:'Away'})).toBeVisible();
-});
+for (const entry of ['Back', 'replacement', 'replacement without Navigation API', 'same-site replacement without Navigation API']) {
+  test(`Forward still opens the page ahead after a slow visit fails following ${entry}`, async ({page}) => {
+    const {path, card} = await project(page);
+    const away = entry.startsWith('same-site') ? new URL('/away', page.url()).href : 'https://away.test/';
+    const serveAway = () => page.route(away, route => route.fulfill({ contentType: 'text/html', body: '<h1>Away</h1>' }));
+    await serveAway();
+    await page.goto(away);
+    await page.goBack();
+    await expect(page.locator('html[data-netjes-hydrated]')).toBeAttached();
+    if (entry !== 'Back') {
+      if (entry.includes('without')) await page.addInitScript(() => Object.defineProperty(window, 'navigation', {value:undefined}));
+      await page.evaluate(() => location.replace('/projects?new'));
+      await page.waitForURL(/projects\?new$/);
+      await expect(page.locator('html[data-netjes-hydrated]')).toBeAttached();
+    }
+    const release = await holdVisit(page, path);
+    await card.dispatchEvent('click');
+    await expect(page.locator('[data-netjes-loading]')).toBeVisible();
+    release();
+    await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
+    await page.unrouteAll({behavior:'wait'});
+    await serveAway();
+    await page.goForward();
+    await expect(page.getByRole('heading', {name:'Away'})).toBeVisible();
+  });
+}
 
 for (const width of [390, 1440]) {
   test(`the first column stays in place at ${width}px`, async ({page}) => {

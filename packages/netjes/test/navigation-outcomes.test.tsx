@@ -89,7 +89,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   if (ahead) paths.push('/first');
   vi.spyOn(performance,'getEntriesByType').mockReturnValue([{type:'navigate'} as PerformanceNavigationTiming]);
   const entries = stack(cached ? paths.slice(0,2) : paths, cached && back ? 1 : original);
-  vi.stubGlobal('navigation',{get canGoForward(){return entries.index < entries.items.length-1;}});
+  vi.stubGlobal('navigation',{activation:{navigationType:'push'},get canGoForward(){return entries.index < entries.items.length-1;}});
   let cookies!: () => void;
   vi.stubGlobal('BroadcastChannel',class {
     onmessage?: (event:MessageEvent) => void;

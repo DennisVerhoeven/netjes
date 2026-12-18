@@ -1223,7 +1223,7 @@ it.each(['reload','back_forward'])('preserves unknown Forward history after %s w
 });
 
 it.each(['back_forward','reload','longer','full','replaced','navigate'])('checks the whole tab before pushing early (%s)', async kind => {
-  vi.stubGlobal('navigation', {canGoForward:false});
+  vi.stubGlobal('navigation', {activation:{navigationType:'push'},canGoForward:false});
   const length = vi.spyOn(history,'length','get').mockReturnValue(kind === 'full' ? 50 : 2);
   const {router,response} = await setup(true,false,undefined,undefined,undefined,['back_forward','reload'].includes(kind) ? kind : 'navigate');
   if (kind === 'longer') length.mockReturnValue(3);
@@ -1236,7 +1236,7 @@ it.each(['back_forward','reload','longer','full','replaced','navigate'])('checks
 });
 
 it.each([1, 2])('accounts for a native fragment and %i added history entries', async added => {
-  const navigation = {canGoForward:false, currentEntry:{index:0}};
+  const navigation = {activation:{navigationType:'push'},canGoForward:false, currentEntry:{index:0}};
   vi.stubGlobal('navigation', navigation);
   const length = vi.spyOn(history,'length','get').mockReturnValue(2);
   const {router,response} = await setup(true,false,undefined,undefined,undefined,'navigate');

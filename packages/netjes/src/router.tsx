@@ -195,6 +195,25 @@ function readKey(state: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+type TabPosition = { length: number; index?: number | undefined; local?: number | undefined };
+type HistoryStart = TabPosition & { type?: string | undefined; activation?: string | undefined; key?: string | undefined };
+
+/** A push permanently removes Forward entries, including ones hidden from the Navigation API. */
+export function canPushEarly(start: HistoryStart, now: TabPosition & {
+  canGoForward?: boolean | undefined; key?: string | undefined; shownKey: string; sameAddress: boolean;
+}) {
+  // PerformanceNavigationTiming calls location.replace a navigation too.
+  const fresh = start.type === 'navigate' && start.activation === 'push';
+  const single = start.length === 1 && (!start.type || start.type === 'navigate');
+  const known = start.type === 'own' || (!start.key && (fresh || single));
+  if (!known || now.canGoForward || now.length >= 50 || now.key !== now.shownKey || !now.sameAddress) return false;
+  if (start.local === undefined) return now.length === start.length && now.index === start.index;
+  // A native fragment can add entries without going through the router. Each
+  // extra entry must be accounted for on this origin, up to the current one.
+  return now.length >= start.length && start.local >= 0 &&
+    now.local === start.local + (now.length - start.length);
+}
+
 function readIndex(state: unknown): number | undefined {
   const value = isRecord(state) ? state[INDEX_KEY] : undefined;
   return Number.isSafeInteger(value) ? (value as number) : undefined;
@@ -720,12 +739,11 @@ class Navigation {
     if (typeof window !== 'undefined') {
       this.currentKey = readKey(window.history.state) ?? this.currentKey;
       this.values = readValues(window.history.state);
-      // A new document's entry is the last one of the tab's history. Only the steps between the entries matter, so a
-      // place that is off (the browser keeps 50 entries or so) changes nothing.
+      // Only the distance between entries matters for traversal.
       this.index = readIndex(window.history.state) ?? Math.max(window.history.length - 1, 0);
       this.shownIndex = this.index;
       const type = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
-      if ((type === 'navigate' || (!type && window.history.length === 1)) && !readKey(window.history.state)) this.markEnd();
+      this.startingEntry = { ...this.positionInTab(), type, activation: this.browserNavigation?.activation?.navigationType };
     }
   }
 
@@ -747,30 +765,25 @@ class Navigation {
     this.deps.setEntry({ lineage, values });
   }
 
-  // The Navigation API only sees same-origin entries. Remember the whole tab's
-  // length at a known end. At the history limit another push can leave it unchanged.
-  private end?: { index: number | undefined; length: number; local: number | undefined };
+  private startingEntry?: HistoryStart;
   private deferredPush = false;
 
   private get browserNavigation() {
-    return (window as Window & { navigation?: { canGoForward: boolean; currentEntry?: { index: number } } }).navigation;
+    return (window as Window & { navigation?: {
+      canGoForward: boolean; currentEntry?: { index: number }; activation?: { navigationType: string };
+    } }).navigation;
   }
 
-  private markEnd() {
-    this.end = { index: this.index, length: window.history.length, local: this.browserNavigation?.currentEntry?.index };
+  private positionInTab() {
+    return { index: this.index, length: window.history.length, local: this.browserNavigation?.currentEntry?.index,
+      key: readKey(window.history.state) };
   }
 
-  private canPushEarly() {
-    const end = this.end;
-    const navigation = this.browserNavigation;
-    const length = window.history.length;
-    if (!end || navigation?.canGoForward || length >= 50 ||
-        readKey(window.history.state) !== this.currentKey || window.location.href !== this.current.url.href) return false;
-    if (end.local === undefined) return length === end.length && this.index === end.index;
-    // A native fragment can add entries without going through write(). Every
-    // extra entry must be accounted for on this origin, up to the current one.
-    return length >= end.length && end.local >= 0 &&
-      navigation?.currentEntry?.index === end.local + (length - end.length);
+  private atHistoryEnd() {
+    return this.startingEntry && canPushEarly(this.startingEntry, {
+      ...this.positionInTab(), canGoForward: this.browserNavigation?.canGoForward,
+      shownKey: this.currentKey, sameAddress: window.location.href === this.current.url.href,
+    });
   }
 
   private nextIndex(): number | undefined {
@@ -862,7 +875,7 @@ class Navigation {
     // A traversal already moved the browser. A provisional push there could truncate the entry
     // we still need if the replacement request fails.
     if ((!this.betweenEntries || this.provisional) && (options.history === 'push' || options.history === 'replace')) {
-      this.deferredPush = options.history === 'push' && !this.provisional && !this.canPushEarly();
+      this.deferredPush = options.history === 'push' && !this.provisional && !this.atHistoryEnd();
       if (this.deferredPush) {
         if (!this.saved) this.rememberScroll();
       } else this.write(url, options.history, createKey(), NO_VALUES, true);
@@ -966,7 +979,7 @@ class Navigation {
     if (push) this.index = this.nextIndex();
     const kept = mode === 'replace' ? window.history.state : null;
     window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', url.href);
-    if (push) this.markEnd();
+    if (push) this.startingEntry = { ...this.positionInTab(), type: 'own' };
     this.provisional = preview ? this.provisional ?? mode : null;
     this.betweenEntries = preview;
   }

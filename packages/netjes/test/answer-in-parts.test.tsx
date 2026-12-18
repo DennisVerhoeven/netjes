@@ -15,6 +15,7 @@ afterEach(() => {
 
 async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' | 'template' = 'direct', account = false) {
   vi.useFakeTimers();
+  vi.stubGlobal('navigation', {activation:{navigationType:'push'},canGoForward:false});
   // A fresh document, even when the previous test left entries in jsdom.
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'navigate' } as PerformanceNavigationTiming]);
   history.replaceState(null, '', '/');
