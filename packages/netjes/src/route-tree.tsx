@@ -12,12 +12,10 @@ export const ViewContext = createContext<{ payload: PagePayload; url: URL; pendi
 
 export type Preview = {
   write: WriteValue;
-  x: number;
-  y: number;
   url: URL;
   values: Readonly<Record<string, unknown>>;
   early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
-  depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
+  depth: number; Loading: import("react").ComponentType;  };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
   if (preview === undefined) return child;
