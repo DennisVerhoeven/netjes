@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createModuleLoader } from '../src/modules.ts';
 import { RouterProvider, useHistoryState, useInternalRouter, useNavigation, type InternalRouter } from '../src/router.tsx';
@@ -28,7 +28,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// Use the browser's real URL and state but deliver traversals synchronously, including the router's own rollback.
+function announced() {
+  return document.querySelector('[data-netjes-route-announcer]')?.textContent;
+}
+
 function stack(paths: string[], at: number) {
   const write = history.replaceState.bind(history);
   const items = paths.map((path,i) => ({ path, state: { __netjes: path, __netjesIndex:i } as Record<string,unknown> }));
@@ -40,7 +43,11 @@ function stack(paths: string[], at: number) {
     select();
     window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
   }
-  vi.spyOn(history,'go').mockImplementation(move);
+  const pending: number[] = [];
+  vi.spyOn(history,'go').mockImplementation((delta = 0) => { pending.push(delta); });
+  vi.spyOn(history,'back').mockImplementation(() => { pending.push(-1); });
+  vi.spyOn(history,'forward').mockImplementation(() => { pending.push(1); });
+  const land = () => move(pending.shift()!);
   vi.spyOn(history,'replaceState').mockImplementation((state,_,url) => {
     write(state,'',url);
     items[at] = {state,path:location.pathname};
@@ -49,7 +56,7 @@ function stack(paths: string[], at: number) {
     write(state,'',url);
     items.splice(++at,items.length,{state,path:location.pathname});
   });
-  return {items, move, get index(){ return at; }};
+  return {items, move, pending, land, get index(){ return at; }};
 }
 
 function Editor({name}:{name:string}) {
@@ -63,7 +70,10 @@ function edit(id:string) {
   fireEvent.change(input(id+'Text'),{target:{value:'draft'}});
 }
 
-async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
+const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
+type Follow = typeof followUps[number];
+type Moment = 'before' | 'pending' | 'landed';
+async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
   vi.useFakeTimers();
   const cached = start.startsWith('cached');
   const back = start.endsWith('back');
@@ -87,7 +97,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
   const inner = {id:'app/new',layout:'app/new/layout.tsx',loading:'app/new/loading.tsx'};
   function payload(url:string) {
     return { kind:'page' as const, status:200, url, route:url, page:'app'+url+'/page.tsx', params:{}, shared:{}, version:'1',
-      props:{url,account}, segments:url === '/new' ? [shared,inner] : [shared], ...(!native && {metadata:{title:url}}) };
+      antiforgery:{formFieldName:'test',headerName:'X-Test',requestToken:'test'}, props:{url,account}, segments:url === '/new' ? [shared,inner] : [shared], ...(!native && {metadata:{title:url}}) };
   }
   function Page({url,account}:{url:string;account:string}) {
     return <>{native && <title>{url}</title>}<output id="page">{url}</output><span id="account">{account}</span>
@@ -95,33 +105,39 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
   }
   function Shared({children}:{children:ReactNode}) {
     router = useInternalRouter();
+    const navigation = useNavigation();
+    useEffect(() => {
+      if (follow === 'effect' && navigation.state === 'idle' && navigation.error) void router.push('/other');
+    },[navigation]);
     return <><Editor name="shared"/><output id="status">{useNavigation().state}</output>{children}</>;
   }
   const loader = createModuleLoader({
     '/app/layout.tsx':async () => ({default:Shared}),
     '/app/new/layout.tsx':async () => ({default:({children}:{children:ReactNode}) => <><Editor name="early"/>{children}</>}),
-    '/app/new/loading.tsx':async () => ({default:() => <p>Loading</p>}),
+    '/app/new/loading.tsx':async () => ({default:() => <p>{title && <title>Loading</title>}Loading</p>}),
     ...Object.fromEntries(['old','new','other','first'].map(path => ['/app/'+path+'/page.tsx',async () => ({default:Page})])),
   });
   const hard = vi.fn();
+  const download = vi.fn();
   const fetcher = vi.fn(async (url:string) => Response.json(payload(new URL(url).pathname)));
   vi.stubGlobal('fetch',fetcher);
   const initial = payload(location.pathname);
-  render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} hardNavigate={hard}/>);
+  render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null} hardNavigate={hard} download={download}/>);
   const step = async (delta:number) => act(async () => entries.move(delta));
   if (cached) {
     await act(() => router.push(back ? '/old' : '/new'));
     if (forward) await step(-1);
   }
+  if (changed && stage !== 'before') edit('old');
   const focus = input('focus');
   focus.focus();
   scroll = 310;
   window.dispatchEvent(new Event('scroll'));
   await act(() => vi.advanceTimersByTimeAsync(32));
   let stream!: ReadableStreamDefaultController<Uint8Array>;
-  const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
+  const body = () => new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   const send = (value:unknown) => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n'));
-  if (!cached) fetcher.mockResolvedValueOnce(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}}));
+  if (!cached) fetcher.mockResolvedValueOnce(new Response(body(),{headers:{'Content-Type':'application/x-ndjson'}}));
   if (cached) { edit('old'); edit('shared'); }
   await act(async () => {
     if (back || forward) entries.move(back ? -1 : 1);
@@ -138,10 +154,32 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
   }
   if (!cached) {
     expect(!!document.querySelector('[data-netjes-loading]')).toBe(preview);
-    expect.soft(document.title,'waiting title').toBe('/old');
+    expect.soft(document.title,'waiting title').toBe(title ? 'Loading' : '/old');
+    expect.soft(announced(),'silent while waiting').toBe('');
     edit('old');
     edit('shared');
     expect.soft(input('shared').value,'shared write').toBe('shared');
+    if (changed) {
+      account = 'Bob';
+      fetcher.mockResolvedValueOnce(new Response(body(),{headers:{'Content-Type':'application/x-ndjson'}}));
+      await act(async () => cookies());
+      if (preview) expect(input('old')).toBeNull();
+    }
+    const next = () => {
+      switch (follow) {
+        case 'push': void router.push('/other'); break;
+        case 'replace': void router.replace('/other'); break;
+        case 'hash': void router.push('/old#details'); break;
+        case 'refresh': void router.refresh(); break;
+        case 'back': router.back(); break;
+        case 'forward': router.forward(); break;
+        case 'write': fireEvent.change(input('shared'),{target:{value:'second'}}); break;
+        case 'post':
+          fetcher.mockResolvedValueOnce(Response.json({kind:'redirect',location:'/other',version:'1'}));
+          void router.submit(new URL('/submit',location.href), {body:new FormData(), contentType:null});
+      }
+    };
+    if (moment === 'before') await act(async () => next());
     await act(async () => {
       switch(end) {
         case 'Back': entries.move(-1); break;
@@ -160,11 +198,39 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
         case 'attachment': case 'failure':
           fetcher.mockResolvedValueOnce(end === 'failure' ? new Response('',{status:503}) :
             new Response('file',{headers:{'Content-Disposition':'attachment; filename="a.txt"'}}));
+          // An in-place recovery would redirect to a different page and leave the old address.
+          if (changed && preview && end === 'failure') {
+            fetcher.mockResolvedValueOnce(Response.json({kind:'redirect',location:'/other',version:'1'}));
+          }
           send({kind:'redirect',location:'/download',version:'1'});
           break;
         default: send(payload(target));
       }
     });
+    if (moment === 'pending') await act(async () => next());
+    if (entries.pending.length) {
+      expect.soft(announced(),'silent during rollback').toBe('');
+      await act(async () => entries.land());
+    }
+    if (moment === 'landed') await act(async () => next());
+    if (entries.pending.length) await act(async () => entries.land());
+    if (follow) {
+      const expected = follow === 'back' ? '/first' : follow === 'forward' ? '/new' :
+        ['hash','write','refresh'].includes(follow) ? '/old' : '/other';
+      expect(location.pathname).toBe(expected);
+      expect(input('page').textContent).toBe(expected);
+      expect(history.state.__netjesIndex).toBe(entries.index);
+      expect(input('status').textContent).toBe('idle');
+      expect(announced()).toBe(expected === '/old' ? '' : expected);
+      if (follow === 'write') expect(input('shared').value).toBe('second');
+      if (follow === 'hash') expect(location.hash).toBe('#details');
+      if (['push','post','effect','hash'].includes(follow)) {
+        await step(-1);
+        expect(location.pathname).toBe('/old');
+        expect(input('page').textContent).toBe('/old');
+      }
+      return;
+    }
   }
 
   const rollback = ['attachment','failure','broken'].includes(end);
@@ -177,7 +243,12 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
     start === 'push' && (preview || !rollback && end !== 'Back' && !handed) ? original+2 : paths.length;
   const expected = rollback || end === 'return' ? '/old' : end === 'Back' ? paths[index]! :
     end === 'redirect' || end === 'superseded' ? '/other' : target;
+  let named = '/old';
+  let message = '';
   function checkPage(path:string) {
+    if (path !== named || (changed || end === 'cookies') && preview && !message) message = path;
+    named = path;
+    expect.soft(announced(),'announcement').toBe(message);
     expect.soft(location.pathname,'address').toBe(path);
     expect.soft(input('page')?.textContent,'page').toBe(path);
     expect.soft(document.title,'title').toBe(path);
@@ -187,16 +258,26 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
   }
   expect.soft(entries.index,'position').toBe(index);
   expect.soft(entries.items.length,'length').toBe(length);
+  if (changed && rollback && preview) {
+    if (end === 'attachment') expect(download).toHaveBeenCalledWith(expect.anything(), 'a.txt');
+    expect(history.state.__netjesState?.old).toBeUndefined();
+    expect(hard).toHaveBeenLastCalledWith(location.origin + '/old');
+    expect(location.pathname).toBe('/old');
+    expect(input('old')).toBeNull();
+    expect(announced()).toBe('');
+    return;
+  }
+  if (changed && rollback) account = 'Alice';
   if (handed) {
     // The destination is a different document. This router never renders it or handles its history.
     expect(hard).toHaveBeenCalledWith(location.origin+target);
-    expect(input('status').textContent).toBe('idle');
+    expect(announced()).toBe('');
     return;
   }
   checkPage(expected);
-  const kept = expected === '/old' && !(end === 'cookies' && preview);
-  const compatible = stage === 'early' && (end === 'page' || end === 'whole');
-  const sharedKept = !(end === 'cookies' && preview);
+  const kept = expected === '/old' && !((changed || end === 'cookies') && preview);
+  const compatible = !changed && stage === 'early' && (end === 'page' || end === 'whole');
+  const sharedKept = !((changed || end === 'cookies') && preview);
   expect.soft(input('sharedText').value,'shared draft').toBe(sharedKept ? 'draft' : '');
   if (kept) {
     expect.soft(input('oldText').value,'old draft').toBe('draft');
@@ -211,17 +292,18 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean) {
   }
   if (!kept) expect.soft(input('shared').value,'fresh history').toBe('');
   expect.soft(document.activeElement === (kept ? focus : document.body),'focus').toBe(true);
-  expect.soft(scroll,'scroll').toBe(rollback || end === 'Back' && kept || refresh && end !== 'Back' && end !== 'superseded' ? 310 : 0);
+  expect.soft(scroll,'scroll').toBe(rollback || end === 'Back' && expected === '/old' || refresh && end !== 'Back' && end !== 'superseded' ? 310 : 0);
   for (const delta of [-1,1]) {
     const neighbor = entries.items[index+delta];
     if (!neighbor) continue;
+    if (changed) account = 'Bob';
     await step(delta);
     checkPage(neighbor.path);
-    if (neighbor.path === '/old' && end === 'cookies' && preview) {
+    if (neighbor.path === '/old' && (changed || end === 'cookies') && preview) {
       expect.soft(input('old').value,'discarded old edits').toBe('');
       expect.soft(input('shared').value,'discarded shared edits').toBe('');
     }
-    if (neighbor.path === '/old' && end !== 'cookies') {
+    if (neighbor.path === '/old' && end !== 'cookies' && !changed) {
       expect.soft(input('old').value,'outgoing history').toBe('old');
       expect.soft(input('shared').value,'outgoing shared').toBe('shared');
     }
@@ -247,3 +329,18 @@ it('accepts shared history writes during the preview', () => exercise('push','lo
 it('returns from Forward to an attachment', () => exercise('forward','loading','attachment',false));
 it('replaces the Forward address on a redirect', () => exercise('forward','loading','redirect',false));
 it('keeps a directly rendered title while Activity hides the page', () => exercise('replace','loading','page',true));
+
+
+// Before a cover, a stale page restarts without requesting parts, so a whole-retry line cannot arrive.
+const restarted = possible.filter(row => row.end !== 'cookies' && !row.start.startsWith('cached') && !(row.stage === 'before' && row.end === 'whole'));
+it.each(restarted)('account change / $start / $stage / $end', ({start,stage,end}) =>
+  exercise(start,stage,end,false,true));
+
+const overlaps = followUps.flatMap(follow => (['before','pending','landed'] as const)
+  .filter(moment => moment === 'pending' || !['effect','back','forward','write'].includes(follow))
+  .map(moment => ({follow,moment})));
+it.each(overlaps)('second $follow / $moment rollback', ({follow,moment}) =>
+  exercise('push','loading','failure',false,false,follow,moment));
+
+it('restores a page title after the loading component supplied its own', () =>
+  exercise('push','loading','failure',true,false,undefined,undefined,true));

@@ -58,7 +58,8 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' | 'templa
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})).mockResolvedValue(Response.json(page));
   vi.stubGlobal('fetch',fetcher);
   vi.spyOn(history,'go').mockImplementation(() => {});
-  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={account ? {page:'app/error.tsx',segments:[]} : null}/>);
+  const hard = vi.fn();
+  render(<RouterProvider hardNavigate={hard} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={account ? {page:'app/error.tsx',segments:[]} : null}/>);
   const state = history.state;
   const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
   if (mode === 'prefetch' || mode === 'replace') {
@@ -70,14 +71,14 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' | 'replace' | 'templa
     fetcher.mockImplementation(() => new Promise<Response>(() => {}));
     act(() => { void router.replace('/new'); });
     await act(() => vi.advanceTimersByTimeAsync(100));
-    return {page,send,stream,fetcher,state,notify,router};
+    return {page,send,stream,fetcher,state,notify,router,hard};
   }
   act(() => { void router.push('/new'); });
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(fetcher.mock.calls[0]?.[1].headers['X-Netjes-Parts']).toBe('1');
   expect(screen.getByText('Waiting')).toBeTruthy();
   if (mode === 'direct') await send({...page,kind:'layout'});
-  return {page,send,stream,fetcher,state,notify,router};
+  return {page,send,stream,fetcher,state,notify,router,hard};
 }
 
 it('keeps the early layout mounted when the page arrives', async () => {
@@ -183,7 +184,7 @@ it('rolls back a stream that errors after the first layout', async () => {
 
 for (const identity of ['signed out','another account']) {
   it.each(['Back','Forward','failure','supersession'])('never restores stale content on %s after ' + identity, async end => {
-    const {notify,fetcher,page,state,send,router} = await setup();
+    const {notify,fetcher,page,state,send,router,hard} = await setup();
     const destination = history.state;
     let resolve!: (response:Response) => void;
     const pending = new Promise<Response>(done => { resolve = done; });
@@ -194,10 +195,11 @@ for (const identity of ['signed out','another account']) {
     expect(fetcher).toHaveBeenCalledTimes(2);
     if (end === 'failure') {
       await act(async () => fail(new Response('',{status:503})));
-      expect(fetcher).toHaveBeenCalledTimes(3);
-      expect(new URL(fetcher.mock.calls[2]![0], location.href).pathname).toBe('/');
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(hard).not.toHaveBeenCalled();
       history.replaceState(state,'','/');
-      act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+      expect(hard).toHaveBeenCalledExactlyOnceWith(location.href);
     } else if (end === 'supersession') {
       act(() => { void router.push('/new/sub'); });
       expect(fetcher).toHaveBeenCalledTimes(3);
@@ -217,6 +219,7 @@ for (const identity of ['signed out','another account']) {
     expect(screen.queryByText('Done')).toBeNull();
     expect(screen.getByText('Waiting')).toBeTruthy();
     expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+    if (end === 'failure') return;
     const url = end === 'supersession' ? '/new/sub' : location.pathname;
     await act(async () => resolve(Response.json({...page, page:'app/fresh/page.tsx', url, props:{name:identity}, segments:[]})));
     expect(screen.getByText(identity)).toBeTruthy();
@@ -281,12 +284,14 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   expect(screen.getByText(path + ' 7 7 nl /nl/docs')).toBeTruthy();
 });
 
-it('shows the error page if reloading the covered page also fails', async () => {
-  const {notify,fetcher} = await setup();
+it('lets the document handle errors on the original page after invalidation', async () => {
+  const {notify,fetcher,state,hard} = await setup();
   fetcher.mockImplementation(() => Promise.resolve(new Response('', {status:503})));
   await act(async () => notify());
-  expect(fetcher).toHaveBeenCalledTimes(3);
-  expect(screen.getByText('Something went wrong')).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  history.replaceState(state,'','/');
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+  expect(hard).toHaveBeenCalledExactlyOnceWith(location.href);
   expect(screen.queryByText('Home')).toBeNull();
 });
 
@@ -294,19 +299,22 @@ it.each([{locale: 42}, {mounts: {pkg:'//outside'}}])('rejects invalid layout con
   expect(() => parseLayout({page:'app/page.tsx', params:{}, segments:[], version:'1', ...fields})).toThrow();
 });
 
-it('keeps shared props while loading but supplies no old identity to the recovery error page', async () => {
-  const {notify, fetcher} = await setup('direct', true);
+it('keeps shared props while loading until the browser takes over on failure', async () => {
+  const {notify, fetcher, state, hard} = await setup('direct', true);
   let fail!: (value: Response) => void;
   fetcher.mockImplementationOnce(() => new Promise(resolve => { fail = resolve; }))
     .mockResolvedValueOnce(new Response('', {status:503}));
   act(() => notify());
   expect(screen.getByText('Alice')).toBeTruthy();
   await act(async () => fail(new Response('', {status:503})));
-  expect(screen.getByRole('main').textContent).toBe('Error anonymous');
+  history.replaceState(state,'','/');
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+  expect(hard).toHaveBeenCalledExactlyOnceWith(location.href);
+  expect(screen.queryByRole('main')).toBeNull();
 });
 
-it('retries the failed Forward destination after a cookie change', async () => {
-  const {router, notify, fetcher, state, page} = await setup();
+it('reloads the original document after a failed Forward after a cookie change', async () => {
+  const {hard, notify, fetcher, state} = await setup();
   const forward = history.state;
   fetcher.mockImplementation(() => new Promise<Response>(() => {}));
   act(() => notify());
@@ -315,12 +323,12 @@ it('retries the failed Forward destination after a cookie change', async () => {
   fetcher.mockResolvedValueOnce(new Response('', {status:503}));
   history.replaceState(forward, '', '/new');
   await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state:forward})); });
-  expect(screen.getByText('Something went wrong')).toBeTruthy();
-  expect(location.pathname).toBe('/new');
-  fetcher.mockResolvedValueOnce(Response.json(page));
-  await act(() => router.refresh());
-  expect(new URL(fetcher.mock.calls.at(-1)![0],location.href).pathname).toBe('/new');
-  expect(screen.getByText('Done')).toBeTruthy();
+  expect(history.go).toHaveBeenCalledWith(-1);
+  expect(hard).not.toHaveBeenCalled();
+  history.replaceState(state,'','/');
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+  expect(hard).toHaveBeenCalledExactlyOnceWith(location.href);
+  expect(screen.queryByText('Home')).toBeNull();
 });
 
 it('drops the previous early layout as soon as a new request supersedes it', async () => {
