@@ -271,3 +271,21 @@ it('keeps shared props while loading but supplies no old identity to the recover
   await act(async () => fail(new Response('', {status:503})));
   expect(screen.getByRole('main').textContent).toBe('Error anonymous');
 });
+
+it('retries the failed Forward destination after a cookie change', async () => {
+  const {router, notify, fetcher, state, page} = await setup();
+  const forward = history.state;
+  fetcher.mockImplementation(() => new Promise<Response>(() => {}));
+  act(() => notify());
+  history.replaceState(state, '', '/');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+  fetcher.mockResolvedValueOnce(new Response('', {status:503}));
+  history.replaceState(forward, '', '/new');
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate',{state:forward})); });
+  expect(screen.getByText('Something went wrong')).toBeTruthy();
+  expect(location.pathname).toBe('/new');
+  fetcher.mockResolvedValueOnce(Response.json(page));
+  await act(() => router.refresh());
+  expect(new URL(fetcher.mock.calls.at(-1)![0],location.href).pathname).toBe('/new');
+  expect(screen.getByText('Done')).toBeTruthy();
+});

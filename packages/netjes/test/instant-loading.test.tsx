@@ -549,3 +549,42 @@ it('leaves an open dialog on screen until the destination commits', async () => 
   await act(async () => answer());
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it('undoes a provisional push before refreshing the original entry', async () => {
+  const {router, initial} = await setup();
+  const draft = screen.getByLabelText('draft');
+  draft.focus();
+  vi.stubGlobal('scrollY', 345);
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const original = history.state;
+  const go = vi.spyOn(history,'go').mockImplementation(() => {
+    history.replaceState(original,'','/old');
+    window.dispatchEvent(new PopStateEvent('popstate',{state:original}));
+  });
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(location.pathname).toBe('/new');
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(initial));
+  await act(() => router.refresh());
+  expect(history.state.__netjesIndex).toBe(original.__netjesIndex);
+  expect(go).toHaveBeenCalledWith(-1);
+  expect(location.pathname).toBe('/old');
+  expect.soft(document.activeElement).toBe(draft);
+  expect(scroll).toHaveBeenLastCalledWith(0,345);
+  expect(screen.queryByText('Loading')).toBeNull();
+});
+
+it('waits for the browser to step back before writing a fast refresh into history', async () => {
+  const {router, initial} = await setup();
+  const original = history.state;
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(initial));
+  await act(() => router.refresh());
+  expect(location.pathname).toBe('/new');
+  history.replaceState(original,'','/old');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:original})); });
+  expect(history.state.__netjesIndex).toBe(original.__netjesIndex);
+  expect(location.pathname).toBe('/old');
+});

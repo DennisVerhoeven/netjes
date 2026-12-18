@@ -688,6 +688,7 @@ class Navigator {
   /** The page on screen is from before cookies changed: kept for no history entry until one comes from the server. */
   private currentIsStale = false;
   private coveredPageIsStale = false;
+  recoveryUrl: URL | null = null;
   /**
    * The place in the tab's history (`INDEX_KEY`) of the entry on screen, or of the entry Back or Forward went to while
    * its page loads, or undefined on an entry the router did not make (one an app or a library pushed itself), whose
@@ -704,7 +705,7 @@ class Navigator {
    * The router is stepping back to the entry at `index`, after a guard held Back or Forward (once there, it `ask`s) or
    * a page did not come.
    */
-  private puttingBack: { index: number; ask(): void } | null = null;
+  private puttingBack: { index: number; ask(): void; rollback?: boolean } | null = null;
   /** The place a guard let Back or Forward go to: the step there is not held again. */
   private letThrough: number | null = null;
   /** The URL of the entry on screen as the browser shows it, fragment included (the first page's payload has none). */
@@ -867,9 +868,10 @@ class Navigator {
    */
   refresh({ keepPrefetched = false } = {}): Promise<void> {
     if (!keepPrefetched) this.prefetched.clear();
+    this.undoPreview();
     // In a modal (an intercepted page), as in Next.js: the modal stays open over the page it opened on.
-    const base = this.current.base;
-    return this.go(this.current.url, { method: 'GET' }, {
+    const base = this.recoveryUrl ? undefined : this.current.base;
+    return this.go(this.recoveryUrl ?? this.current.url, { method: 'GET' }, {
       history: 'replace',
       scroll: NONE,
       pending: 'loading',
@@ -1205,11 +1207,15 @@ class Navigator {
         if (!options.key) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
       } else {
         key = createKey();
-        this.commitEntry(shown.url, history, key, values);
+        if (options.refresh && this.puttingBack?.rollback && this.index === this.shownIndex) {
+          // A fast refresh can finish before the browser returns from the provisional entry.
+          this.puttingBack.ask = () => this.commitEntry(shown.url, history, key, values);
+        } else this.commitEntry(shown.url, history, key, values);
       }
 
       this.currentIsStale = navigation.stale;
       this.coveredPageIsStale = false;
+      this.recoveryUrl = null;
       this.setCurrent(key, shown, values, carries);
       this.forgetToken();
       committed = true;
@@ -1243,6 +1249,7 @@ class Navigator {
       if (this.active === navigation) {
         this.active = null;
         if (!committed) {
+          if (failure && this.coveredPageIsStale) this.recoveryUrl = url;
           this.deps.preview(null);
           this.undoPreview();
         }
@@ -1288,7 +1295,7 @@ class Navigator {
     // The step back is the router's own: once there, nothing more happens. Until then the browser is on the entry Back
     // went to.
     this.betweenEntries = true;
-    this.puttingBack = { index: back, ask: () => {} };
+    this.puttingBack = { index: back, rollback: true, ask: () => {} };
     window.history.go(back - now);
   }
 
@@ -1782,9 +1789,10 @@ export function RouterProvider({
     if (preview || !beforePreview.current) return;
     const saved = beforePreview.current;
     beforePreview.current = null;
-    if (saved.view === view || saved.view.loaded.payload === view.loaded.payload) {
+    const refreshed = view.scroll.kind === 'none' && samePage(saved.view.loaded.url, view.loaded.url);
+    if (refreshed || saved.view === view || saved.view.loaded.payload === view.loaded.payload) {
       if (saved.focus instanceof HTMLElement && saved.focus.isConnected) focusElement(saved.focus);
-      if (saved.view === view) window.scrollTo(saved.x, saved.y);
+      if (refreshed || saved.view === view) window.scrollTo(saved.x, saved.y);
     }
   }, [preview, view]);
 
@@ -1865,9 +1873,10 @@ export function RouterProvider({
   );
 
   // A failed recovery has no payload of its own. Only the loading component may still read the previous view.
+  const recoveryUrl = navigator.recoveryUrl ?? url;
   const recoveryError: PagePayload | null = invalidated && navigation.state === 'idle' && navigation.error
     ? { kind: 'page', page: null, route: null, segments: [], props: {}, shared: null, params: {}, status: 500,
-        url: url.pathname + url.search, version: payload.version, basePath: payload.basePath ?? '' }
+        url: recoveryUrl.pathname + recoveryUrl.search, version: payload.version, basePath: payload.basePath ?? '' }
     : null;
   const content = !invalidated ? page
     : recoveryError
@@ -1879,7 +1888,7 @@ export function RouterProvider({
   return (
     <RouterContext value={router}>
       <GuardsContext value={guards}>
-        <ViewContext value={recoveryError ? { payload: recoveryError, url } : viewValue}>
+        <ViewContext value={recoveryError ? { payload: recoveryError, url: recoveryUrl } : viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={recoveryError ? { ...history, values: NO_VALUES } : history}>{content}</HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
