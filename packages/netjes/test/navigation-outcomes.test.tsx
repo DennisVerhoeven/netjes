@@ -73,7 +73,7 @@ function edit(id:string) {
 }
 
 const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
-type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice';
+type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice' | 'invalid redirect' | 'handoff';
 type Moment = 'before' | 'pending' | 'landed';
 async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
   vi.useFakeTimers();
@@ -194,6 +194,14 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     };
     if (moment === 'before') await act(async () => next());
     await act(async () => {
+      if (follow === 'invalid redirect') {
+        send({kind:'redirect',location:'file:///invalid',version:'1'});
+        return;
+      }
+      if (follow === 'handoff') {
+        send({kind:'document',version:'1'});
+        return;
+      }
       if (follow === 'failed back') {
         fetcher.mockResolvedValueOnce(new Response('',{status:503}));
         entries.move(-1);
@@ -282,6 +290,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   if (changed && rollback && preview) {
     if (end === 'attachment') expect(download).toHaveBeenCalledWith(expect.anything(), 'a.txt');
     expect(history.state.__netjesState?.old).toBeUndefined();
+    if (follow === 'invalid redirect') expect(hard).toHaveBeenCalledTimes(1);
     expect(hard).toHaveBeenLastCalledWith(location.origin + '/old');
     expect(location.pathname).toBe('/old');
     expect(input('old')).toBeNull();
@@ -384,3 +393,8 @@ it('supersedes a push with replace before a failed visit lands', () =>
   exercise('push','early','broken',true,false,'twice','pending'));
 it('lets a push take over from a failed account restart before landing', () =>
   exercise('push','early','broken',false,true,'push','pending'));
+
+it('returns from a refused redirect after a switch during a slow push', () =>
+  exercise('push','early','failure',true,true,'invalid redirect'));
+it('returns from a document handoff after a switch on Forward', () =>
+  exercise('forward','loading','failure',false,true,'handoff'));

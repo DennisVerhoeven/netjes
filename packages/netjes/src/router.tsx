@@ -1449,6 +1449,7 @@ class Navigator {
     } catch (error) {
       if (this.navigation.landing) await this.navigation.landing;
       if (controller.signal.aborted) return navigation.restarted;
+      if (this.coveredPageIsStale) return failed(null);
       if (at.request.method === 'POST') {
         // Never turn a failed submission into a GET: keep the page, and what the user typed, as it is.
         console.error('netjes: the form could not be submitted', error);
