@@ -930,7 +930,7 @@ class Navigation {
 
   private write(url: URL, mode: 'push' | 'replace', key: string, values: HistoryValues, preview = false) {
     if (this.provisional === 'replace' && mode === 'push') this.finish({ kind: 'cancel' });
-    if (!this.provisional) this.rememberScroll();
+    if (!this.provisional && !this.saved) this.rememberScroll();
     const push = mode === 'push' && !this.provisional;
     if (push) this.index = this.nextIndex();
     const kept = mode === 'replace' ? window.history.state : null;

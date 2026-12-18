@@ -248,6 +248,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
         expect(location.pathname).toBe('/old');
         expect(input('page').textContent).toBe('/old');
         expect(location.hash).toBe(follow === 'hash then push' ? '#details' : '');
+        if (follow !== 'hash then push') expect(scroll).toBe(310);
       }
       return;
     }
@@ -319,6 +320,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     if (changed) account = 'Bob';
     await step(delta);
     checkPage(neighbor.path);
+    if (neighbor.path === '/old') expect.soft(scroll,'original scroll').toBe(310);
     if (neighbor.path === '/old' && (changed || end === 'cookies') && preview) {
       expect.soft(input('old').value,'discarded old edits').toBe('');
       expect.soft(input('shared').value,'discarded shared edits').toBe('');
