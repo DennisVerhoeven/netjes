@@ -59,8 +59,10 @@ function stack(paths: string[], at: number) {
   return {items, move, pending, land, get index(){ return at; }};
 }
 
+let delayedEdit: () => void;
 function Editor({name}:{name:string}) {
   const [value,set] = useHistoryState(name,'');
+  if (name === 'old') delayedEdit = () => set('Alice');
   return <><input id={name} value={value} onChange={event => set(event.target.value)}/><input id={name+'Text'}/></>;
 }
 
@@ -71,7 +73,7 @@ function edit(id:string) {
 }
 
 const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
-type Follow = typeof followUps[number];
+type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried';
 type Moment = 'before' | 'pending' | 'landed';
 async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
   vi.useFakeTimers();
@@ -143,7 +145,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     if (back || forward) entries.move(back ? -1 : 1);
     else if (start === 'replace') void router.replace('/new',{source:'link'});
     else if (refresh) void router.refresh();
-    else void router.push('/new');
+    else void router.push('/new', follow === 'carried' ? {historyState:{shared:'Alice'}} : {});
   });
   const preview = stage !== 'before';
   const target = refresh ? '/old' : '/new';
@@ -164,6 +166,15 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
       fetcher.mockResolvedValueOnce(new Response(body(),{headers:{'Content-Type':'application/x-ndjson'}}));
       await act(async () => cookies());
       if (preview) expect(input('old')).toBeNull();
+      if (follow === 'late edit') act(() => delayedEdit());
+    }
+    if (follow === 'retry push' || follow === 'retry replace') {
+      fetcher.mockResolvedValueOnce(new Response(body(),{headers:{'Content-Type':'application/x-ndjson'}}));
+      act(() => {
+        if (follow === 'retry push') void router.push('/new?retry');
+        else void router.replace('/new?retry',{source:'link'});
+      });
+      await act(() => vi.advanceTimersByTimeAsync(100));
     }
     const next = () => {
       switch (follow) {
@@ -214,7 +225,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     }
     if (moment === 'landed') await act(async () => next());
     if (entries.pending.length) await act(async () => entries.land());
-    if (follow) {
+    if (follow && moment) {
       const expected = follow === 'back' ? '/first' : follow === 'forward' ? '/new' :
         ['hash','write','refresh'].includes(follow) ? '/old' : '/other';
       expect(location.pathname).toBe(expected);
@@ -344,3 +355,12 @@ it.each(overlaps)('second $follow / $moment rollback', ({follow,moment}) =>
 
 it('restores a page title after the loading component supplied its own', () =>
   exercise('push','loading','failure',true,false,undefined,undefined,true));
+
+it.each(['back','forward'] as const)('returns to the same entry after %s, another slow push and failure', start =>
+  exercise(start,'early','failure',true,false,'retry push'));
+it.each(['back','forward'] as const)('returns to the same entry after %s, another slow replace and failure', start =>
+  exercise(start,'early','failure',false,false,'retry replace'));
+it('rejects a late setter from the discarded page after sign-out and Back', () =>
+  exercise('push','early','page',false,true,'late edit'));
+it('drops values carried by a link after an account switch and retry', () =>
+  exercise('push','early','whole',false,true,'carried'));

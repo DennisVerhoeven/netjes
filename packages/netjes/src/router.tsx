@@ -643,6 +643,7 @@ class Navigation {
 
   discardEdits(covered: boolean) {
     if (covered) {
+      this.lineage++;
       this.pending.set(this.currentKey, NO_VALUES);
       this.values = NO_VALUES;
     }
@@ -826,7 +827,9 @@ class Navigation {
 
   cover() {
     const { url, options, signal } = this.destination;
-    if (options.history === 'push' || options.history === 'replace') {
+    // A traversal already moved the browser. A provisional push there could truncate the entry
+    // we still need if the replacement request fails.
+    if ((!this.betweenEntries || this.provisional) && (options.history === 'push' || options.history === 'replace')) {
       this.write(url, options.history, createKey(), NO_VALUES, true);
     }
     const focus = document.activeElement === document.body ? options.focusedAtStart ?? document.body : document.activeElement;
@@ -1345,7 +1348,8 @@ class Navigator {
       again:
         request.method === 'GET'
           ? () => {
-              navigation.restarted = this.go(url, request, options);
+              const restart = this.coveredPageIsStale ? { ...options, historyState: NO_VALUES, entryValues: NO_VALUES } : options;
+              navigation.restarted = this.go(url, request, restart);
             }
           : null,
       stale: false,
