@@ -506,7 +506,7 @@ async function* readLines(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
-  discardLayouts(): void;
+  discardLayouts(url?: URL, values?: HistoryValues): void;
   invalidateCoveredPage(): boolean;
   loader: ModuleLoader;
   version: string;
@@ -649,7 +649,8 @@ class Navigator {
             entryState(createKey(), this.index, NO_VALUES, this.provisional === 'replace' ? window.history.state : null), '', url.href);
         } else window.history.replaceState(window.history.state, '', url.href);
       }
-      const base = { ...preview, url, values: options.entryValues ?? options.historyState ?? NO_VALUES, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE };
+      const focus = document.activeElement === document.body ? options.focusedAtStart ?? document.body : document.activeElement;
+      const base = { ...preview, url, values: options.entryValues ?? options.historyState ?? NO_VALUES, focus, top: options.scroll !== NONE };
       this.deps.preview(base);
       progress.show = line => {
         if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
@@ -1111,7 +1112,10 @@ class Navigator {
       console.error(`netjes: refusing to load ${url.origin} in the client router`);
       return;
     }
-    this.active?.controller.abort();
+    if (this.active) {
+      this.active.controller.abort();
+      this.deps.discardLayouts(url, options.entryValues ?? options.historyState ?? NO_VALUES);
+    }
     const controller = new AbortController();
     const navigation: ActiveNavigation = {
       controller,
@@ -1638,10 +1642,10 @@ export function RouterProvider({
           setInvalidated(true);
           return true;
         },
-        discardLayouts: () => setPreview(current => {
-          if (!current?.early) return current;
+        discardLayouts: (url, values) => setPreview(current => {
+          if (!current || (!current.early && !url)) return current;
           const { early, ...fallback } = current;
-          return fallback;
+          return { ...fallback, url: url ?? current.url, values: values ?? current.values };
         }),
         version: initial.version,
         basePath: initial.basePath ?? '',
@@ -1791,7 +1795,9 @@ export function RouterProvider({
     beforePreview.current = null;
     const refreshed = view.scroll.kind === 'none' && samePage(saved.view.loaded.url, view.loaded.url);
     if (refreshed || saved.view === view || saved.view.loaded.payload === view.loaded.payload) {
-      if (saved.focus instanceof HTMLElement && saved.focus.isConnected) focusElement(saved.focus);
+      if (document.activeElement === document.body && saved.focus instanceof HTMLElement && saved.focus.isConnected) {
+        focusElement(saved.focus);
+      }
       if (refreshed || saved.view === view) window.scrollTo(saved.x, saved.y);
     }
   }, [preview, view]);

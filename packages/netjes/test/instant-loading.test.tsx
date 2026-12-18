@@ -588,3 +588,27 @@ it('waits for the browser to step back before writing a fast refresh into histor
   expect(history.state.__netjesIndex).toBe(original.__netjesIndex);
   expect(location.pathname).toBe('/old');
 });
+
+it('restores the field focused during the delay instead of the original click target', async () => {
+  const {router, response} = await setup();
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  screen.getByLabelText('layout').focus();
+  act(() => { void router.push('/new'); });
+  const draft = screen.getByLabelText('draft');
+  draft.focus();
+  await tick(100);
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(document.activeElement).toBe(draft);
+});
+
+it('does not pull focus away from a shared field edited while loading', async () => {
+  const {router, response} = await setup();
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  screen.getByLabelText('draft').focus();
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  const layout = screen.getByLabelText('layout');
+  layout.focus();
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(document.activeElement).toBe(layout);
+});

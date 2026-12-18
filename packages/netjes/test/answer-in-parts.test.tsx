@@ -300,3 +300,11 @@ it('retries the failed Forward destination after a cookie change', async () => {
   expect(new URL(fetcher.mock.calls.at(-1)![0],location.href).pathname).toBe('/new');
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it('drops the previous early layout as soon as a new request supersedes it', async () => {
+  const {router, fetcher} = await setup();
+  expect(screen.getByRole('textbox')).toBeTruthy();
+  fetcher.mockImplementation(() => new Promise<Response>(() => {}));
+  act(() => { void router.push('/other'); });
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
