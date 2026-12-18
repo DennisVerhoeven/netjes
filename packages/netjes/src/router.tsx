@@ -606,7 +606,7 @@ class Navigator {
           if (this.provisional === 'push') this.index = this.nextIndex();
           this.betweenEntries = true;
           window.history[this.provisional === 'push' ? 'pushState' : 'replaceState'](
-            entryState(createKey(), this.index, NO_VALUES, null), '', url.href);
+            entryState(createKey(), this.index, NO_VALUES, this.provisional === 'replace' ? window.history.state : null), '', url.href);
         } else window.history.replaceState(window.history.state, '', url.href);
       }
       const base = { ...preview, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE };
@@ -1210,7 +1210,7 @@ class Navigator {
           this.deps.preview(null);
           if (this.provisional === 'push' && failure) this.keepPage(url, request, { ...options, history: 'none' });
           if (this.provisional === 'replace') {
-            window.history.replaceState(entryState(this.currentKey, this.index, this.values, null), '', this.current.url.href);
+            window.history.replaceState(entryState(this.currentKey, this.index, this.values, window.history.state), '', this.current.url.href);
             this.betweenEntries = false;
           }
           this.provisional = null;

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, type Router } from '../src/router.tsx';
+import { RouterProvider, useInternalRouter, useNavigationGuard, useNavigation, type InternalRouter } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -12,25 +12,43 @@ afterEach(() => {
 
 async function setup(instantLoading = true) {
   vi.useFakeTimers();
-  history.replaceState(null, '', '/old');
-  let router!: Router;
+  history.replaceState({custom:'kept'}, '', '/old');
+  let router!: InternalRouter;
+  let channel!: BroadcastChannel;
+  vi.stubGlobal('BroadcastChannel', class {
+    constructor() { channel = this as unknown as BroadcastChannel; }
+    close() {}
+  });
+  const held = vi.fn();
+  const hard = vi.fn();
+  const loading = vi.fn(async () => ({ default: () => <p>Loading</p> }));
+  const changed = () => channel.onmessage?.(new MessageEvent('message', {data:'cookies-changed'}));
   const loader = createModuleLoader({
     '/app/layout.tsx': async () => ({ default: ({children}: {children: ReactNode}) => {
-      router = useRouter();
-      return <main><input aria-label="layout"/>{children}</main>;
+      router = useInternalRouter();
+      const navigation = useNavigation();
+      useNavigationGuard({when:navigation.state === 'loading', onAttempt: attempt => {
+        if (attempt.to === '/held') { held(); attempt.stay(); }
+        else attempt.proceed();
+      }});
+      return <main>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}</main>;
     }}),
     '/app/old/page.tsx': async () => ({ default: () => <input aria-label="draft"/> }),
-    '/app/new/loading.tsx': async () => ({ default: () => <p>Loading</p> }),
+    '/app/new/loading.tsx': loading,
+    '/app/loading.tsx': async () => ({default: () => <p>Shared fallback</p>}),
+    '/app/new/deep/loading.tsx': async () => ({default: () => <p>Deep fallback</p>}),
+    '/app/new/deep/page.tsx': async () => ({default: () => <p>Deep</p>}),
+    '/app/other/page.tsx': async () => ({default: () => <p>Other</p>}),
     '/app/new/page.tsx': async () => ({ default: () => <p>Done</p> }),
   });
-  const initial = { kind:'page' as const, page:'app/old/page.tsx', url:'/old', route:'/old', segments:[{id:'app', layout:'app/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{} };
+  const initial = { antiforgery:{formFieldName:'test',headerName:'X-Test',requestToken:'test'}, kind:'page' as const, page:'app/old/page.tsx', url:'/old', route:'/old', segments:[{id:'app', layout:'app/layout.tsx'}], status:200, version:'1', props:{}, shared:{}, params:{} };
   let resolve!: (value: Response) => void;
   const promise = new Promise<Response>(done => { resolve = done; });
   const response = {promise, resolve};
   vi.stubGlobal('fetch', vi.fn(() => response.promise));
-  render(<RouterProvider instantLoading={instantLoading} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  render(<RouterProvider hardNavigate={hard} instantLoading={instantLoading} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
   const answer = () => response.resolve(Response.json({...initial, page:'app/new/page.tsx', url:'/new', route:'/new'}));
-  return { router, response, answer };
+  return { router, response, answer, changed, held, hard, initial, loading };
 }
 
 async function tick(ms: number) {
@@ -41,6 +59,7 @@ it('keeps the draft and layout through a failed slow navigation', async () => {
   const {router,response} = await setup();
   const draft = screen.getByLabelText('draft');
   const layout = screen.getByLabelText('layout');
+  fireEvent.change(layout, {target:{value:'kept'}});
   fireEvent.change(draft, {target:{value:'half'}});
   const go = vi.spyOn(history,'go').mockImplementation(() => {});
   act(() => { void router.push('/new'); });
@@ -53,6 +72,8 @@ it('keeps the draft and layout through a failed slow navigation', async () => {
   expect(location.pathname).toBe('/new');
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(go).toHaveBeenCalledWith(-1);
+  expect(screen.getByText('Failed')).toBeTruthy();
+  expect((screen.getByLabelText('layout') as HTMLInputElement).value).toBe('kept');
   expect(draft.style.display).toBe('');
   expect((draft as HTMLInputElement).value).toBe('half');
 });
@@ -89,4 +110,141 @@ it('a ready prefetch commits without showing the fallback', async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Done')).toBeTruthy();
   expect(screen.queryByText('Loading')).toBeNull();
+});
+
+async function visiblePreview() {
+  const app = await setup();
+  const push = vi.spyOn(history,'pushState');
+  act(() => { void app.router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(location.pathname).toBe('/new');
+  const other = {...app.initial, page:'app/other/page.tsx', url:'/other', route:'/other'};
+  return {...app, other, push};
+}
+
+it('follows a redirect after showing the preview', async () => {
+  const {response,other,push} = await visiblePreview();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(other));
+  await act(async () => response.resolve(Response.json({kind:'redirect',location:'/other',version:'1'})));
+  expect(screen.getByText('Other')).toBeTruthy();
+  expect(location.pathname).toBe('/other');
+  expect(push).toHaveBeenCalledTimes(1);
+});
+
+it.each(['notFound','error'])('replaces a wrong preview with the server %s boundary', async pageKind => {
+  const {response,other} = await visiblePreview();
+  const status = pageKind === 'error' ? 500 : 404;
+  await act(async () => response.resolve(Response.json({...other,url:'/new',status,pageKind},{status})));
+  expect(screen.getByText('Other')).toBeTruthy();
+  expect(screen.queryByText('Loading')).toBeNull();
+});
+
+it('a second click supersedes a visible preview and ignores the old answer', async () => {
+  const {router,other,push,answer} = await visiblePreview();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(other));
+  await act(() => router.push('/other'));
+  await act(async () => answer());
+  expect(screen.getByText('Other')).toBeTruthy();
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(location.pathname).toBe('/other');
+});
+
+it('a guard can refuse a second click while the original preview is visible', async () => {
+  const {router,held,answer} = await visiblePreview();
+  await act(async () => { void router.push('/held'); });
+  expect(held).toHaveBeenCalledOnce();
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledOnce();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it('restarts on changed cookies during the preview without another history entry', async () => {
+  const {changed,other,push,answer} = await visiblePreview();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(other));
+  await act(async () => { changed(); });
+  await act(async () => answer());
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Other')).toBeTruthy();
+  expect(push).toHaveBeenCalledOnce();
+});
+
+it('hands another build to the browser after the preview', async () => {
+  const {response,other,hard} = await visiblePreview();
+  await act(async () => response.resolve(Response.json({...other,version:'2'})));
+  expect(hard).toHaveBeenCalledWith(new URL('/other',location.href).href);
+  expect(screen.queryByText('Loading')).toBeNull();
+});
+
+it('warms the loading module on intent before the page responds', async () => {
+  const {router,loading,answer} = await setup();
+  router.prefetch('/new');
+  expect(loading).toHaveBeenCalledOnce();
+  await act(async () => answer());
+});
+
+it('a fast answer cancels the loading timer', async () => {
+  const {router,answer} = await setup();
+  act(() => { void router.push('/new'); });
+  await tick(99);
+  await act(async () => answer());
+  await tick(1);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it.each([['/new/deep','Loading'], ['/other','Shared fallback']] as const)('chooses the nearest eligible fallback for %s', async (path,text) => {
+  const {router,answer} = await setup();
+  act(() => { void router.push(path); });
+  await tick(100);
+  expect(screen.getByText(text)).toBeTruthy();
+  await act(async () => answer());
+});
+
+it('does not preview a query change on the same path', async () => {
+  const {router,answer} = await setup();
+  act(() => { void router.push('/old?filter=yes'); });
+  await tick(100);
+  expect(screen.queryByText('Shared fallback')).toBeNull();
+  expect(screen.getByLabelText('draft').style.display).toBe('');
+  await act(async () => answer());
+});
+
+it('previews an uncached history destination without pushing it again', async () => {
+  const {answer} = await setup();
+  const push = vi.spyOn(history,'pushState');
+  history.replaceState(null,'','/new');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it('a post does not start a preview or request parts', async () => {
+  const {router, answer} = await setup();
+  act(() => { void router.submit(new URL('/new',location.href), {body:new FormData(), contentType:null}); });
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(screen.getByLabelText('draft').style.display).toBe('');
+  expect(location.pathname).toBe('/old');
+  expect(vi.mocked(fetch).mock.calls[0]?.[1]?.method).toBe('POST');
+  const headers = vi.mocked(fetch).mock.calls[0]?.[1]?.headers;
+  expect(new Headers(headers).has('X-Netjes-Parts')).toBe(false);
+  await act(async () => answer());
+});
+
+it('a slow replacement restores the previous address and entry on failure', async () => {
+  const {router,response} = await setup();
+  const state = history.state;
+  const push = vi.spyOn(history,'pushState');
+  act(() => { void router.replace('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(push).not.toHaveBeenCalled();
+  expect(history.state).toEqual(state);
+  expect(location.pathname).toBe('/old');
 });
