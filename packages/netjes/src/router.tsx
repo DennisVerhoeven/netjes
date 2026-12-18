@@ -942,8 +942,8 @@ class Navigator {
    * After cookies changed (signing in or out, like Next.js's rule for cookies set by an action): the pages kept for
    * back and forward, and prefetched ones, show the app as it was before, so they are loaded from the server again.
    * Requests still on their way went out with the old cookies: a navigation and the prefetches in flight start over.
-   * A form post (`from`, when its own response said so) is never sent twice. The page on screen stays until a page
-   * comes from the server, and is kept for no history entry, not even one a fragment link on it adds.
+   * A form post (`from`, when its own response said so) is never sent twice. Remove the old page immediately. If another
+   * request changed cookies during a post, discard its answer and refresh the current page.
    */
   private forgetPagesBeforeCookieChange(from?: ActiveNavigation) {
     this.currentIsStale = true;
@@ -1150,6 +1150,7 @@ class Navigator {
         }));
       // Superseded by another navigation, or started over because cookies changed: then it ends with the new attempt.
       if (controller.signal.aborted) return navigation.restarted;
+      if (navigation.stale) return this.refresh();
       // A post may have changed what other pages show; do not serve them from before it. One that changed cookies has
       // dropped them already, and started those in flight over.
       if (request.method === 'POST' && !navigation.changedCookies) this.prefetched.clear();
@@ -1187,11 +1188,12 @@ class Navigator {
             ? await this.intercepted(result, base)
             : result;
       if (controller.signal.aborted) return navigation.restarted;
+      if (navigation.stale) return this.refresh();
       const previous = this.current.url;
       const history = options.history === 'auto' ? (samePage(shown.url, previous) ? 'replace' : 'push') : options.history;
       // Back or Forward: the entry's own values. Else the page's values go with it while it stays on screen (a refresh,
       // another query or fragment), as its React state does; another page starts over. The values carried go on top.
-      const carries = history !== 'none' && pageKeyOf(shown) === pageKeyOf(this.current);
+      const carries = !this.currentIsStale && history !== 'none' && pageKeyOf(shown) === pageKeyOf(this.current);
       const values = history === 'none' ? (options.entryValues ?? NO_VALUES) : withCarried(carries ? this.values : NO_VALUES, options.historyState);
       let key = options.key ?? createKey();
       if (history === 'none') {
@@ -1201,7 +1203,6 @@ class Navigator {
         this.commitEntry(shown.url, history, key, values);
       }
 
-      if (navigation.stale) return this.refresh();
       this.currentIsStale = false;
       this.setCurrent(key, shown, values, carries);
       this.forgetToken();
@@ -1679,8 +1680,7 @@ export function RouterProvider({
           const movedOn = navigator.page !== page || navigator.navigating;
           if (!movedOn && response.redirect) await navigator.navigate(response.redirect, 'push', { redirected: true });
           else if (!movedOn && response.revalidate) await navigator.refresh();
-          // After signing in or out (an action that set or deleted a cookie), the page on screen shows whoever was
-          // signed in before until a page comes from the server: refresh it, like Next.js. That is the action's page
+          // After signing in or out (an action that set or deleted a cookie), refresh the invalidated page. That is the action's page
           // when it neither redirected nor revalidated, or redirected to a fragment of itself (which loads nothing),
           // or one the user moved on to that loaded with the old cookies while the action ran. A navigation still on
           // its way has started over already. A redirect that left the page as it was went to another site (to sign

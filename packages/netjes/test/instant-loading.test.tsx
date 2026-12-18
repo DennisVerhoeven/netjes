@@ -350,3 +350,19 @@ it.each(['interception','parallel slot'])('settles a preview with a server-selec
     expect(screen.getByText('Done')).toBeTruthy();
   }
 });
+
+it.each(['a page', 'another build'])('discards a stale POST returning %s before it can change history', async kind => {
+  const {router, initial, changed, response, hard} = await setup();
+  const push = vi.spyOn(history, 'pushState');
+  act(() => { void router.submit(new URL('/new', location.href), {body: new FormData(), contentType: null}); });
+  act(() => { changed(); });
+  expect(screen.queryByLabelText('draft')).toBeNull();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...initial, page:'app/other/page.tsx'}));
+  await act(async () => response.resolve(Response.json({
+    ...initial, version: kind === 'a page' ? '1' : '2', route:'/new', url:'/new', page:'app/new/page.tsx',
+  })));
+  expect(push).not.toHaveBeenCalled();
+  expect(hard).not.toHaveBeenCalled();
+  expect(screen.getByText('Other')).toBeTruthy();
+  expect(location.pathname).toBe('/old');
+});
