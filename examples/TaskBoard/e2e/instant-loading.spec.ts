@@ -229,3 +229,33 @@ test('Forward still opens another site after a slow visit fails', async ({page})
   await page.goForward();
   await expect(page.getByRole('heading', {name:'Away'})).toBeVisible();
 });
+
+for (const width of [390, 1440]) {
+  test(`the first column stays in place at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height: 900});
+    const {path, card} = await project(page);
+    const headers = {'X-Board-Gate': crypto.randomUUID()};
+    await page.setExtraHTTPHeaders(headers);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(url => url.pathname === path, async route => {
+      await held;
+      await route.continue();
+    });
+    const first = page.getByLabel('Loading', {exact:true}).locator('div.grid.content-start').first();
+    await card.dispatchEvent('click');
+    await expect(first).toBeVisible();
+    const before = await first.boundingBox();
+    release();
+    await expect(page.getByRole('heading', {name:'Fast board',level:1})).toBeVisible();
+    const early = await first.boundingBox();
+    expect((await page.request.post('/_test/release-board', {headers})).ok()).toBe(true);
+    const column = page.locator('section[aria-labelledby^=column-]').first();
+    await expect(column).toBeVisible();
+    const board = await column.boundingBox();
+    for (const box of [before, early]) {
+      expect.soft(box?.x).toBe(board?.x);
+      expect.soft(box?.y).toBe(board?.y);
+    }
+  });
+}
