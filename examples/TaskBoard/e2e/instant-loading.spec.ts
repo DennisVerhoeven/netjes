@@ -195,3 +195,21 @@ for (const outcome of ['arrival', 'failure']) {
     }
   });
 }
+
+test('a failed slow visit after Back keeps the page ahead', async ({page}) => {
+  const {path, card} = await project(page);
+  const ahead = await createProject(page, 'Next board');
+  await page.getByRole('list', {name:'Your projects'}).getByRole('link', {name:/Next board/}).dispatchEvent('click');
+  await expect(page.getByLabel('New task in Todo')).toBeVisible();
+  await page.goBack();
+  await expect(card).toBeVisible();
+  const release = await holdVisit(page, path);
+  await card.dispatchEvent('click');
+  await expect(page.locator('[data-netjes-loading]')).toBeVisible();
+  release();
+  await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/projects$/);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp('/projects/' + ahead + '$'));
+  await expect(page.getByLabel('New task in Todo')).toBeVisible();
+});
