@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise an existing app outside the repository's SDK and test settings.
 set -euo pipefail
-stage=add
+stage=page
 from=0.0.7
 to=tree
 browser=true
@@ -18,7 +18,7 @@ while (($#)); do
   esac
   shift 2
 done
-[[ $stage == before || $stage == add ]] || exit 2
+[[ $stage == before || $stage == add || $stage == page ]] || exit 2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 helpers=$root/scripts/existing-app
@@ -118,4 +118,28 @@ stop
 publish add
 start add
 compare
+stop
+[[ $stage != add ]] || exit 0
+
+add_page() {
+  node "$helpers/follow-guide.mjs" page
+  sed -i '/<DefaultItemExcludes>/a\    <DefaultItemExcludes>$(DefaultItemExcludes);e2e/**</DefaultItemExcludes>' Depot.csproj
+  cp -r "$overlay/files/." .
+  npm install -D @playwright/test
+  npx netjes generate
+}
+visitor() {
+  node "$helpers/visitor.mjs" "$base" "$work/visitor" "$1"
+}
+add_page
+check_app "$version"
+publish page
+start page
+compare
+visitor login
+visitor posts
+if $browser; then
+  npx playwright install chromium
+  DEPOT_URL=$base npx playwright test existing.spec.ts
+fi
 stop

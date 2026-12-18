@@ -333,6 +333,8 @@ See [One URL per page](routing.md#one-url-per-page).
 
 ### Sending a visitor to sign in
 
+See [Existing apps](existing-apps.md#one-cookie-scheme) for a login page shared with an API.
+
 Cookie authentication answers a challenged visitor with a redirect to its `LoginPath`. The client router follows that redirect only with a full page load, and a server action's call gets the sign-in page's HTML instead of a failure. `Page.RedirectToSignIn(context, path)` in `OnRedirectToLogin` answers as Netjes's own redirect does:
 
 ```csharp

@@ -5,5 +5,9 @@
     ["builder.Services.AddHealthChecks();", "builder.Services.AddNetjes();"],
     ["var app = builder.Build();", "app.UseNetjes();"],
     ["app.MapHealthChecks(\"/health\");", "app.MapPages();"]
+  ],
+  "page": [
+    ["        else", "            if (context.Request.Path.StartsWithSegments(\"/account\"))\n                return Page.RedirectToSignIn(context.HttpContext, \"/login\", \"ReturnUrl\");\n            else"],
+    ["app.MapHealthChecks(\"/health\");", "app.MapAccount(parcels);"]
   ]
 }

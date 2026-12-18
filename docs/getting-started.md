@@ -686,6 +686,8 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 
 Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
+See [Existing apps](guides/existing-apps.md) to keep existing routes, sign-in and tests.
+
 ## Next
 
 - [Coming from Next.js](coming-from-nextjs.md), if you know the App Router.

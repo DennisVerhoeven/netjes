@@ -14,6 +14,7 @@ Netjes ships as the npm package `netjes` (the Vite plugin, the client router, th
 
 ## Guides
 
+- [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md): Keep the app’s endpoints, cookie sign-in and tests
 - [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md): The `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, base paths, endpoints next to pages and route warnings. Also redirects and 410 responses for missing addresses (`MapNotFoundHandler`), the client router and its hooks, and focus and announcements after a navigation. Locales cover the redirect to the visitor's locale, the default locale without a prefix and `hreflang` alternates
 - [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md): Page and layout loaders, shared props, public configuration, generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#
 - [Actions and forms](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md): Server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads

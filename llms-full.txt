@@ -885,6 +885,8 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 
 Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
+See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) to keep existing routes, sign-in and tests.
+
 ## Next
 
 - [Coming from Next.js](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/coming-from-nextjs.md), if you know the App Router.
@@ -1089,6 +1091,79 @@ Next.js prerenders what it can. Netjes renders every page per request and sends 
    - pages that match the same URLs
    - endpoints that tie with a page
    - form inputs that refuse a post without a checkbox
+
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md -->
+
+# Existing apps
+
+[Add Netjes to an existing app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md#add-netjes-to-an-existing-app) installs the packages and adds the first page. Here is how to keep the endpoints and sign-in you already have. The check in [check-existing-app.sh](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/scripts/check-existing-app.sh) copies [Depot](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app/Program.cs), a parcel tracker, and follows those steps.
+
+## Keep the app's pipeline
+
+Depot already registers its cookie scheme, authorization and antiforgery. Before adding pages its startup looks like this, with the endpoint bodies left out.
+
+```csharp
+var app = builder.Build();
+var parcels = new Dictionary<int, string>();
+parcels.Add(1, File.ReadAllText(app.Configuration["Depot:DataFile"]!).Trim());
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+// Map the API, login, logout, tracking and health endpoints.
+app.Run();
+```
+
+Add the services before building. Put Netjes routing before authentication and authorization so they see the selected endpoint. Keep all mappings available to commands, even when the data file is unavailable.
+
+```csharp
+builder.Services.AddNetjes();
+var app = builder.Build();
+app.UseNetjes();
+var parcels = new Dictionary<int, string>();
+if (app.GetNetjesCommand() is null)
+{
+    parcels.Add(1, File.ReadAllText(app.Configuration["Depot:DataFile"]!).Trim());
+}
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+// Keep the existing endpoints.
+app.MapAccount(parcels);
+app.MapPages();
+app.Run();
+```
+
+## One cookie scheme
+
+Keep the existing login form and validate its local return URL. Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
+
+```csharp
+options.Events.OnRedirectToLogin = context =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.StatusCode = 401;
+        return Task.CompletedTask;
+    }
+    return Page.RedirectToSignIn(context.HttpContext, "/login", "ReturnUrl");
+};
+```
+
+Protect both the [loader and the action](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/files/Features/Account/AccountPage.cs) with `RequireAuthorization()`. A document gets a redirect and client navigation gets a redirect payload. Both come back to `/account`. For an old address such as `/track.aspx?id=1`, use an ordinary anchor or a `Link` with an absolute URL and `reloadDocument`.
+
+## Check old addresses
+
+Every response through the middleware gains `X-Content-Type-Options: nosniff`. Depot's unknown `/unknown` now returns a rendered 404 with HTML and an antiforgery cookie. The file-like `/missing.aspx` and an unknown parcel still return empty 404s. The check compares the status, body, content type, redirect location and cookie names before and after sign-in.
+
+## Keep the existing tests
+
+Exclude nested projects and browser tests in the web project's property group.
+
+```xml
+<DefaultItemExcludes>$(DefaultItemExcludes);tests/**;e2e/**</DefaultItemExcludes>
+```
+
+For a custom factory follow [the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project). Depot's tests use plain `WebApplicationFactory<Program>`. The check adds [a hosting startup](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/testing/DepotHosting.cs) to the test assembly and sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests` only for that process. Development mode reads page files from disk. A test renderer returns the payload without starting Node and the tests leave generated types alone. The published app checks the real rendering separately.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md -->
 
@@ -6682,6 +6757,8 @@ See [One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/
 - A location whose base path comes from a header, such as an `X-Forwarded-Prefix` taken from anyone, and that would start with `//` or `/\`.
 
 ### Sending a visitor to sign in
+
+See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md#one-cookie-scheme) for a login page shared with an API.
 
 Cookie authentication answers a challenged visitor with a redirect to its `LoginPath`. The client router follows that redirect only with a full page load, and a server action's call gets the sign-in page's HTML instead of a failure. `Page.RedirectToSignIn(context, path)` in `OnRedirectToLogin` answers as Netjes's own redirect does:
 

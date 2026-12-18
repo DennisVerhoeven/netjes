@@ -13,6 +13,7 @@ Four groups follow how an app is made: build, render, publish, run.
 
 ### Build
 
+- [Existing apps](guides/existing-apps.md): keep the app’s endpoints, cookie sign-in and tests.
 - [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, base paths, endpoints next to pages and route warnings. Also redirects and 410 responses for missing addresses (`MapNotFoundHandler`), the client router and its hooks, and focus and announcements after a navigation. Locales cover the redirect to the visitor's locale, the default locale without a prefix and `hreflang` alternates.
 - [Data loading](guides/data-loading.md): page and layout loaders, shared props, public configuration, generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#.
 - [Actions and forms](guides/actions-and-forms.md): server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads.
