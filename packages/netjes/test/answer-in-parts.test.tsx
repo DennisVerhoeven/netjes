@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createModuleLoader } from '../src/modules.ts';
+import { RouterProvider, useRouter, type Router } from '../src/router.tsx';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  vi.useFakeTimers();
+  history.replaceState(null, '', '/');
+  let router!: Router;
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
+    '/app/new/layout.tsx': async () => ({default: ({children}: {children:ReactNode}) => <section><input/>{children}</section>}),
+    '/app/new/loading.tsx': async () => ({default: () => <p>Waiting</p>}),
+    '/app/new/page.tsx': async () => ({default: () => <p>Done</p>}),
+  });
+  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{} };
+  const page = {...initial,page:'app/new/page.tsx',url:'/new',route:'/new',segments:[{id:'app/new', layout:'app/new/layout.tsx',loading:'app/new/loading.tsx',props:{}}]};
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})).mockResolvedValue(Response.json(page));
+  vi.stubGlobal('fetch',fetcher);
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  const state = history.state;
+  act(() => { void router.push('/new'); });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(fetcher.mock.calls[0]?.[1].headers['X-Netjes-Parts']).toBe('1');
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  const send = async (value:unknown) => act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify(value)+'\n')));
+  await send({...page,kind:'layout'});
+  return {page,send,stream,fetcher,state};
+}
+
+it('keeps the early layout mounted when the page arrives', async () => {
+  const {send,page} = await setup();
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field,{target:{value:'draft'}});
+  await send(page);
+  expect(screen.getByText('Done')).toBeTruthy();
+  expect(screen.getByRole('textbox')).toBe(field);
+});
+
+it.each(['duplicate','broken','whole'])('handles a %s stream',async kind => {
+  const {stream,send,page,fetcher} = await setup();
+  if (kind === 'broken') await act(async () => stream.close());
+  else await send(kind === 'whole' ? {kind} : {...page,kind:'layout'});
+  if (kind === 'whole') {
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1]?.[1].headers['X-Netjes-Parts']).toBeUndefined();
+    expect(screen.getByText('Done')).toBeTruthy();
+  } else {
+    expect(history.go).toHaveBeenCalledWith(-1);
+    expect(screen.getByText('Home').style.display).toBe('');
+  }
+});
+
+it('Back removes an early layout before a late page', async () => {
+  const {page,send,state} = await setup();
+  history.replaceState(state, '', '/');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+  await send(page);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Home').style.display).toBe('');
+});
+
+it.each(['redirect','missing'])('lets the server finish with %s', async kind => {
+  const {page,send,fetcher} = await setup();
+  if (kind === 'redirect') {
+    await send({kind,location:'/other',version:'1'});
+    expect(fetcher.mock.calls[1]?.[0]).toContain('/other');
+  } else {
+    await send({...page,status:404,pageKind:'notFound'});
+  }
+  expect(screen.getByText('Done')).toBeTruthy();
+});

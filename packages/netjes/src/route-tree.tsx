@@ -6,11 +6,19 @@ import type { PageKind, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
-export type Preview = { depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
+export type Preview = {
+  early?: { modules: RouteModules; segments: SegmentRef[]; params: Params; key: string };
+  depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
 
-function layer(child: ReactElement, preview: Preview | null | undefined, depth: number) {
+function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
   const active = preview?.depth === depth;
-  return <><Activity mode={active ? "hidden" : "visible"}>{child}</Activity>{active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>}</>;
+  const early = active && preview.early;
+  const branch = active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
+  const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
+  return <>
+    <Activity key={id} mode={active ? 'hidden' : 'visible'}>{child}</Activity>
+    {early ? <Activity key={early.segments[0]!.id} mode="visible">{next}</Activity> : next}
+  </>;
 }
 
 type RouteTreeProps = {
@@ -86,15 +94,8 @@ function serverError(props: Record<string, unknown>): ErrorPageProps['error'] {
   return error;
 }
 
-/**
- * The page wrapped in its segments, outermost first. Per segment, as in the Next.js App Router:
- * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
- * while the page underneath changes; templates remount.
- */
-export function RouteTree({ preview, modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
-  const Page = modules.page;
-  const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
-  let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
+function wrap(element: ReactElement, modules: RouteModules, segments: readonly SegmentRef[], params: Params,
+  pageKey: string, preview?: Preview | null, partial = false): ReactElement {
   element = layer(element, preview, modules.segments.length);
   for (let i = modules.segments.length - 1; i >= 0; i--) {
     const { Layout, Template, Loading, Error: SegmentError, slots } = modules.segments[i]!;
@@ -117,8 +118,21 @@ export function RouteTree({ preview, modules, segments = [], props, params, stat
         </LayoutDepthContext>
       );
     }
-    element = layer(element, preview, i);
+    if (i !== 0 || !partial) element = layer(element, preview, i, modules.segments[i]!.id);
   }
+  return element;
+}
+
+/**
+ * The page wrapped in its segments, outermost first. Per segment, as in the Next.js App Router:
+ * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
+ * while the page underneath changes; templates remount.
+ */
+export function RouteTree({ preview, modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
+  const Page = modules.page;
+  const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
+  let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
+  element = wrap(element, modules, segments, params, pageKey, preview);
   const head = use(HeadContext);
   const layoutsMetadata = metadataWithFiles(modules.segments, fileMetadata);
   const hasMetadata = layoutsMetadata.some(Boolean) || Boolean(modules.pageMetadata) || Boolean(metadata) || Boolean(localeAlternates);

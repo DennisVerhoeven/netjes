@@ -549,3 +549,13 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   }
   return { ...pagePayload(json), document: info };
 }
+
+export function parseLayout(value: unknown) {
+  const json = object(value, 'layout');
+  return {
+    page: string(json.page, 'page'),
+    version: string(json.version, 'version'),
+    segments: segments(json.segments, 'segments'),
+    params: params(json.params),
+  };
+}

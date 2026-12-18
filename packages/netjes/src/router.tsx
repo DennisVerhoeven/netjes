@@ -36,6 +36,7 @@ import {
   type SpecialPageRef,
   parseAntiforgery,
   parseNavigationPayload,
+  parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
 import { type Preview, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
@@ -332,7 +333,11 @@ function attachmentName(disposition: string): string {
 }
 
 /** What a request for a page sends besides its method and body. */
+type LayoutLine = ReturnType<typeof parseLayout>;
+type Progress = { latest?: LayoutLine; show?: (line: LayoutLine) => void };
+
 type FetchOptions = {
+  progress?: Progress | undefined;
   /** The keys of the layout segments the router holds, whose loaders the server may skip (GETs only). */
   segmentKeys?: readonly string[];
   /** The antiforgery token a post sends as a header. */
@@ -345,6 +350,7 @@ type FetchOptions = {
 
 /** What `Navigator.load` takes besides the URL, the request and the signal. */
 type LoadOptions = {
+  progress?: Progress | undefined;
   /** Send the keys of the layout segments the router holds, whose loaders the server may skip (GETs only). */
   reuseSegments?: boolean | undefined;
   /** Called as soon as a post's answer says it set or deleted a cookie; by default the router's own handling. */
@@ -358,6 +364,7 @@ type LoadOptions = {
 async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal, options: FetchOptions = {}): Promise<FetchResult> {
   const { segmentKeys = [], token, onCookiesChanged, redirected = false } = options;
   const headers: Record<string, string> = { [DATA_HEADER]: '1', Accept: 'application/json' };
+  if (options.progress) headers['X-Netjes-Parts'] = '1';
   if (request.method === 'GET' && redirected) headers[REDIRECTED_HEADER] = '1';
   if (request.method === 'POST' && token?.headerName && token.requestToken) headers[token.headerName] = token.requestToken;
   if (request.method === 'GET' && segmentKeys.length > 0) headers[SEGMENTS_HEADER] = segmentKeys.join(',');
@@ -378,9 +385,39 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
     // Page.Defer: the payload first, then a line per deferred value as the server completes it.
     const registry = deferredRegistry();
     const lines = readLines(response.body, signal);
-    const first = await lines.next();
-    if (first.done) throw new Error('netjes: the server sent an empty page stream');
-    const payload = parseNavigationPayload(JSON.parse(first.value));
+    let payload: NavigationPayload;
+    const progress = options.progress;
+    try {
+      for (;;) {
+        const first = await lines.next();
+        if (first.done) throw new Error('netjes: incomplete page stream');
+        const item: unknown = JSON.parse(first.value);
+        if (progress && item && typeof item === 'object' && 'kind' in item) {
+          if (item.kind === 'whole') {
+            await lines.return();
+            return fetchPayload(url, request, signal, { ...options, progress: undefined });
+          }
+          if (item.kind === 'layout') {
+            const line = parseLayout(item);
+            const previous = progress.latest;
+            if (!line.segments.at(-1)?.layout || (previous && (line.page !== previous.page ||
+                previous.segments.length >= line.segments.length ||
+                previous.segments.some((segment, i) => line.segments[i]?.id !== segment.id)))) {
+              throw new Error('netjes: layout lines out of order');
+            }
+            progress.latest = line;
+            progress.show?.(line);
+            continue;
+          }
+        }
+        payload = parseNavigationPayload(item);
+        break;
+      }
+    } catch (error) {
+      await lines.return();
+      if (progress) return { failed: 502 };
+      throw error;
+    }
     void (async () => {
       try {
         for await (const line of { [Symbol.asyncIterator]: () => lines }) {
@@ -535,7 +572,7 @@ type ActiveNavigation = {
   changedCookies: boolean;
 };
 
-type Prefetch = { at: number; result: Promise<LoadResult>; controller: AbortController; loading: boolean };
+type Prefetch = { progress?: Progress | undefined; at: number; result: Promise<LoadResult>; controller: AbortController; loading: boolean };
 
 /** Client-side navigation: fetches page payloads from the server, keeps history in sync, restores scroll. */
 class Navigator {
@@ -557,7 +594,8 @@ class Navigator {
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
     const loading = this.fallback(url);
     if (!loading) return;
-    return setTimeout(async () => {
+    const progress: Progress = {};
+    const timer = setTimeout(async () => {
       const preview = await loading;
       if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
       if (options.history !== 'none') {
@@ -570,8 +608,20 @@ class Navigator {
             entryState(createKey(), this.index, NO_VALUES, null), '', url.href);
         } else window.history.replaceState(window.history.state, '', url.href);
       }
-      this.deps.preview({ ...preview, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE });
+      const base = { ...preview, focus: options.focusedAtStart ?? document.activeElement, top: options.scroll !== NONE };
+      this.deps.preview(base);
+      progress.show = line => {
+        if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
+        const segments = line.segments.slice(base.depth);
+        void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
+          if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line) return;
+          const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
+          this.deps.preview({ ...base, Loading, early: { modules, segments, params: line.params, key: url.pathname } });
+        }, () => {});
+      };
+      if (progress.latest) progress.show(progress.latest);
     }, 100);
+    return { timer, progress };
   }
 
   private active: ActiveNavigation | null = null;
@@ -897,14 +947,14 @@ class Navigator {
     const now = Date.now();
     for (const [key, entry] of this.prefetched) if (now - entry.at >= PREFETCH_TTL_MS) this.prefetched.delete(key);
     if (this.prefetched.has(url.href)) return;
-    void this.fallback(url);
     this.startPrefetch(url);
   }
 
   private startPrefetch(url: URL) {
     const controller = new AbortController();
-    const result = this.load(url, { method: 'GET' }, controller.signal, { reuseSegments: true });
-    const prefetch: Prefetch = { at: Date.now(), result, controller, loading: true };
+    const progress = this.fallback(url) ? {} : undefined;
+    const result = this.load(url, { method: 'GET' }, controller.signal, { reuseSegments: true, progress });
+    const prefetch: Prefetch = { progress, at: Date.now(), result, controller, loading: true };
     prefetch.result.then(
       () => {
         prefetch.loading = false;
@@ -1053,11 +1103,12 @@ class Navigator {
           }
         : undefined;
     try {
-      const prefetched = options.usePrefetch ? this.takePrefetched(url, controller.signal) : undefined;
+      const prefetched = options.usePrefetch ? this.takePrefetched(url, controller.signal, timer?.progress) : undefined;
       const under = options.interceptOver ? this.load(options.interceptOver, { method: 'GET' }, controller.signal) : undefined;
       under?.catch(() => {});
       const result = await (prefetched ??
         this.load(url, request, controller.signal, {
+          progress: timer?.progress,
           reuseSegments: options.reuseSegments,
           onCookiesChanged: () => this.cookiesChanged(navigation),
           redirected: options.redirected,
@@ -1150,7 +1201,7 @@ class Navigator {
       console.error('netjes: navigation failed, loading the page from the server instead', error);
       this.hard(at.url, options.letThrough);
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer?.timer);
       if (this.active === navigation) {
         this.active = null;
         if (!committed) {
@@ -1209,6 +1260,7 @@ class Navigator {
     const token = request.method === 'POST' && !this.current.payload.antiforgery ? await this.fetchedToken() : undefined;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       let payload = await fetchPayload(target, current, signal, {
+        progress: hop === 0 ? options.progress : undefined,
         segmentKeys: keys,
         token: current.method === 'POST' ? token : undefined,
         onCookiesChanged,
@@ -1311,12 +1363,19 @@ class Navigator {
     this.deps.setPending(IDLE);
   }
 
-  private takePrefetched(url: URL, signal: AbortSignal): Promise<LoadResult> | undefined {
+  private takePrefetched(url: URL, signal: AbortSignal, progress?: Progress): Promise<LoadResult> | undefined {
     const key = withHash(url, '').href;
     const hit = this.prefetched.get(key);
     if (!hit) return undefined;
     this.prefetched.delete(key);
     if (Date.now() - hit.at >= PREFETCH_TTL_MS) return undefined;
+    if (progress && hit.progress) {
+      if (hit.progress.latest) progress.latest = hit.progress.latest;
+      hit.progress.show = line => {
+        progress.latest = line;
+        progress.show?.(line);
+      };
+    }
     return hit.result.then(
       (result) =>
         // A page that failed on the server is asked for again: it may answer now.
@@ -1614,7 +1673,12 @@ export function RouterProvider({
   // sets, the one Back restores included.
   const beforePreview = useRef<{ view: View; focus: Element | null; x: number; y: number; top: boolean } | null>(null);
   useLayoutEffect(() => {
-    if (!preview || beforePreview.current) return;
+    if (!preview) return;
+    if (beforePreview.current) {
+      const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
+      if (region && document.activeElement === document.body) focusElement(region);
+      return;
+    }
     const top = !!preview.top;
     beforePreview.current = { view, focus: preview.focus ?? null, x: window.scrollX, y: window.scrollY, top };
     const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
