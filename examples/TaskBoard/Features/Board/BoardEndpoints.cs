@@ -45,11 +45,32 @@ public static class BoardEndpoints
 
     public static void MapBoard(this IEndpointRouteBuilder app)
     {
-        app.MapPageLoader("/projects/[id]", async (
+        // Browser tests can hold the page after the project layout has reached the browser.
+        var gates = new System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid), TaskCompletionSource>();
+        TaskCompletionSource Signal((Guid, Guid) key) =>
+            gates.GetOrAdd(key, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        var testing = app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue<bool>("BoardBrowserTests");
+        if (testing)
+        {
+            app.MapPost("/_test/release-board", (HttpContext http) =>
+            {
+                if (!Guid.TryParse(http.Request.Headers["X-Board-Gate"], out var gate)) return Results.BadRequest();
+                Signal((http.User.UserId(), gate)).TrySetResult();
+                return Results.NoContent();
+            }).RequireAuthorization();
+        }
+
+        app.MapPageLoader("/projects/[id]", async (HttpContext http,
             string id, string? q, string? priority, bool? mine, int? done, ClaimsPrincipal user, TaskBoardDb db, CancellationToken cancellationToken) =>
         {
-            // The layout's loader refuses non-members too, but it runs after this one: check here as well.
+            // Whole responses run this loader before the layout, so both check membership.
             var userId = user.UserId();
+            if (testing && Guid.TryParse(http.Request.Headers["X-Board-Gate"], out var gate))
+            {
+                var key = (userId, gate);
+                try { await Signal(key).Task.WaitAsync(cancellationToken); }
+                finally { gates.TryRemove(key, out _); }
+            }
             var access = await db.AccessAsync(id, userId, cancellationToken);
             if (access is null)
             {
@@ -100,7 +121,7 @@ public static class BoardEndpoints
             var doneTotal = columns.Single(c => c.State == TaskState.Done).Total;
             return Page.Props(new BoardProps(columns, donePage, donePage * DonePageSize < doneTotal))
                 .WithMetadata(new PageMetadata { Title = access.Name });
-        });
+        }).AnswerInParts();
 
         app.MapAction("tasks.create", async (
                 [FromForm] CreateTaskInput input, ClaimsPrincipal user, TaskBoardDb db, TimeProvider time, CancellationToken cancellationToken) =>

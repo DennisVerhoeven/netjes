@@ -14,6 +14,10 @@ namespace Microsoft.AspNetCore.Builder;
 /// <summary>Maps pages, page and layout loaders, page actions and server actions, and caches pages.</summary>
 public static partial class NetjesEndpointRouteBuilderExtensions
 {
+    /// <summary>Allows a page loader to send layouts before the page. Finish response headers before the first layout returns.</summary>
+    public static RouteHandlerBuilder AnswerInParts(this RouteHandlerBuilder builder) =>
+        builder.AddEndpointFilter((call, next) => call.HttpContext.RequestServices.GetRequiredService<PageRenderer>().PartsAsync(call, next));
+
     /// <summary>
     /// Maps every page file without an explicit loader, a fallback that renders the 404 page, the
     /// <c>&lt;Image&gt;</c> optimizer (<c>/_netjes/image</c>), and with <c>CollectWebVitals</c> the vitals beacon.

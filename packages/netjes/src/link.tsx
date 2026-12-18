@@ -1,6 +1,13 @@
-import type { ComponentPropsWithRef, MouseEvent } from 'react';
+import { createContext, use, useState, type ComponentPropsWithRef, type MouseEvent } from 'react';
 import type { Href } from './href.ts';
-import { useBasePath, useInternalRouter, usePathname, useSearchParams, withBasePath } from './router.tsx';
+import { useBasePath, useInternalRouter, usePathname, useSearchParams, useViewHref, useViewUrl, withBasePath } from './router.tsx';
+
+const Pending = createContext(false);
+
+/** Whether the enclosing Link is waiting for its navigation to finish. Outside a Link this is always false. */
+export function useLinkStatus() {
+  return { pending: use(Pending) };
+}
 
 /** The props of `<Link>`: an anchor's own and its ref, with a typed `href` and the client navigation options. */
 export type LinkProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & {
@@ -95,41 +102,49 @@ export function Link({
   ...rest
 }: LinkProps) {
   const router = useInternalRouter();
+  const [pending, setPending] = useState<Promise<void> | null>(null);
   const pathname = usePathname();
+  const page = useViewUrl();
   const search = useSearchParams();
   const basePath = useBasePath();
+  const target = useViewHref(withBasePath(href, basePath));
   const warm = () => {
     if (prefetch === 'intent' && !reloadDocument) router.prefetch(href);
   };
 
   return (
-    <a
-      href={withBasePath(href, basePath)}
-      aria-current={isCurrentPage(href, pathname, search, basePath, exactQuery) ? 'page' : undefined}
-      {...rest}
-      onClick={(event) => {
-        // Read before the app's own onClick, which runs as the link is followed: where it moves the focus, such as
-        // back to the button of a menu that closes, the router leaves it.
-        const focusedAtStart = document.activeElement;
-        onClick?.(event);
-        if (event.defaultPrevented || reloadDocument || !isPlainLeftClick(event)) return;
-        if (new URL(href, window.location.href).origin !== window.location.origin) return;
-        event.preventDefault();
-        const options = { scroll, focusedAtStart, ...(historyState ? { historyState } : {}) };
-        void (replace ? router.replace(href, options) : router.push(href, options));
-      }}
-      onMouseEnter={(event) => {
-        onMouseEnter?.(event);
-        warm();
-      }}
-      onFocus={(event) => {
-        onFocus?.(event);
-        warm();
-      }}
-      onTouchStart={(event) => {
-        onTouchStart?.(event);
-        warm();
-      }}
-    />
+    <Pending value={pending !== null}>
+      <a
+        href={target}
+        aria-current={isCurrentPage(href, pathname, search, basePath, exactQuery) ? 'page' : undefined}
+        {...rest}
+        onClick={(event) => {
+          // Read before the app's own onClick, which runs as the link is followed: where it moves the focus, such as
+          // back to the button of a menu that closes, the router leaves it.
+          const focusedAtStart = document.activeElement;
+          onClick?.(event);
+          if (event.defaultPrevented || reloadDocument || !isPlainLeftClick(event)) return;
+          if (new URL(href, page).origin !== window.location.origin) return;
+          event.preventDefault();
+          const options = { scroll, focusedAtStart, source: 'link' as const, ...(historyState ? { historyState } : {}) };
+          const navigation = replace ? router.replace(href, options) : router.push(href, options);
+          setPending(navigation);
+          const finish = () => setPending(current => current === navigation ? null : current);
+          void navigation.then(finish, finish);
+        }}
+        onMouseEnter={(event) => {
+          onMouseEnter?.(event);
+          warm();
+        }}
+        onFocus={(event) => {
+          onFocus?.(event);
+          warm();
+        }}
+        onTouchStart={(event) => {
+          onTouchStart?.(event);
+          warm();
+        }}
+      />
+    </Pending>
   );
 }

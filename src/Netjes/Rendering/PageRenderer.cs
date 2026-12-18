@@ -25,7 +25,7 @@ namespace Netjes.Rendering;
 /// Answers a page request: a JSON payload for the client router (<see cref="NetjesHeaders.Data"/> requests),
 /// or a server-rendered HTML document with the same payload embedded for hydration.
 /// </summary>
-internal sealed class PageRenderer(
+internal sealed partial class PageRenderer(
     NetjesContext context,
     IRouteTableProvider routes,
     IAssetResolver assets,
@@ -88,7 +88,7 @@ internal sealed class PageRenderer(
     /// Runs the layout loaders of <paramref name="segments"/>, outermost first, stopping at the first that does not
     /// return props. Segments the client already holds (their keys are in the segments header) are marked reused.
     /// </summary>
-    private async Task<LoadedSegments> LoadSegmentsAsync(HttpContext http, IReadOnlyList<RouteSegment> segments, PageRoute? route = null)
+    private async Task<LoadedSegments> LoadSegmentsAsync(HttpContext http, IReadOnlyList<RouteSegment> segments, PageRoute? route = null, bool send = false)
     {
         var reusable = ReusableKeys(http);
         if (http.Items[LoadedSegmentsKey] is not Dictionary<string, PageResult> results)
@@ -124,7 +124,9 @@ internal sealed class PageRenderer(
                     if (!results.TryGetValue(segment.Id, out var result))
                     {
                         http.Items[FailedSegmentKey] = i;
+                        http.RequestAborted.ThrowIfCancellationRequested();
                         result = await loader.InvokeAsync(http);
+                        if (send && await RetryWholeAsync(http)) return new LoadedSegments(loaded, null, -1);
                         http.Items.Remove(FailedSegmentKey);
                         results[segment.Id] = result;
                     }
@@ -141,6 +143,7 @@ internal sealed class PageRenderer(
             }
 
             loaded.Add(payload);
+            if (send && payload.Props != null && route != null) await SendLayoutAsync(http, route, loaded);
         }
 
         return new LoadedSegments(loaded, null, -1);
@@ -550,6 +553,13 @@ internal sealed class PageRenderer(
     /// </summary>
     internal async Task RedirectToAsync(HttpContext http, string location, bool permanent)
     {
+        if (SendingParts(http))
+        {
+            if (await RetryWholeAsync(http)) return;
+            await WriteLineAsync(http, JsonSerializer.Serialize(new RedirectPayload(location, assets.Version), jsonOptions.Value.SerializerOptions));
+            return;
+        }
+
         http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
         if (http.RequestServices.GetService<IDraftMode>()?.IsEnabled ?? false)
         {
@@ -624,7 +634,7 @@ internal sealed class PageRenderer(
             ? await generatedImages.ForPageAsync(pageRoute, http, parameters,
                 metadataFiles.SocialImages.ForPage(pageRoute, parameters, http.Request.PathBase.ToUriComponent()), cachedOnly: clientRender)
             : (null, true);
-        if (!descriptionsComplete)
+        if (!descriptionsComplete && !SendingParts(http))
         {
             if (http.Features.Get<IOutputCacheFeature>() is { } cache)
             {
@@ -634,6 +644,7 @@ internal sealed class PageRenderer(
             NoStore.Force(http, "no-store");
         }
 
+        var localization = documentAssets is null ? null : LocaleRouteValues.Options(http.RequestServices);
         var payload = new PagePayload(
             Route: route,
             Page: page,
@@ -675,33 +686,46 @@ internal sealed class PageRenderer(
                     context.Options.CollectWebVitals ? UnderBasePath(http, WebVitalsEndpoint.Path) : null,
                     clientRender,
                     metadataFiles.HeadFor(http),
-                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/')));
+                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
+                    context.Options.InstantLoading ? null : false,
+                    context.Options.InstantLoading ? MountFolders() : null,
+                    localization?.RouteParameter is { } parameter && parameter != "lang" ? parameter : null,
+                    localization is { PrefixDefaultLocale: false } ? localization.SupportedCultures : null));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
-        payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };
-
-        http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
-        OfflinePages.MarkPageResponse(http);
-        if (Storable(http, pageKind, status, draftMode, clientRender))
+        var parts = http.Items[typeof(Parts)] as Parts;
+        if (parts != null)
         {
-            // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
-            http.Response.Headers[NetjesHeaders.Offline] = "1";
+            payload = payload with { Antiforgery = parts.Token };
+        }
+        else
+        {
+            payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };
+
+            http.Response.Headers.Append(HeaderNames.Vary, new StringValues([NetjesHeaders.Data, NetjesHeaders.Segments]));
+            OfflinePages.MarkPageResponse(http);
+            if (Storable(http, pageKind, status, draftMode, clientRender))
+            {
+                // The scope's callback (OfflinePages) takes it off again for a visitor whose scope is unknown.
+                http.Response.Headers[NetjesHeaders.Offline] = "1";
+            }
+
+            if (draftMode)
+            {
+                // A preview of unpublished content: never kept anywhere (and not stored by the output cache, above).
+                NoStore.Force(http, "no-store, private");
+            }
+
+            if (clientRender)
+            {
+                // A degraded page that no cache may go on serving after the sidecars are back (the output cache does not
+                // store it, above), whatever the page's own headers allow.
+                NoStore.Force(http, "no-store");
+            }
+
+            DefaultCacheControl(http, status);
         }
 
-        if (draftMode)
-        {
-            // A preview of unpublished content: never kept anywhere (and not stored by the output cache, above).
-            NoStore.Force(http, "no-store, private");
-        }
-
-        if (clientRender)
-        {
-            // A degraded page that no cache may go on serving after the sidecars are back (the output cache does not
-            // store it, above), whatever the page's own headers allow.
-            NoStore.Force(http, "no-store");
-        }
-
-        DefaultCacheControl(http, status);
         var collector = new DeferredCollector();
         DeferredCollector.Current = collector;
         string json;
@@ -716,8 +740,10 @@ internal sealed class PageRenderer(
 
         if (isData)
         {
-            http.Response.StatusCode = status;
-            if (collector.Values.Count == 0)
+            if (parts != null && await RetryWholeAsync(http)) return;
+            if (parts != null) telemetry.TerminalStatus = status;
+            if (parts == null) http.Response.StatusCode = status;
+            if (parts == null && collector.Values.Count == 0)
             {
                 http.Response.ContentType = "application/json; charset=utf-8";
                 await http.Response.WriteAsync(json, http.RequestAborted);
@@ -726,8 +752,11 @@ internal sealed class PageRenderer(
 
             // The payload first, then each deferred value as a line of its own once it completes, for at most
             // StreamTimeout: what has not arrived by then is reported as failed, so no boundary waits forever.
-            http.Response.ContentType = "application/x-ndjson; charset=utf-8";
-            StreamedResponses.Unbuffered(http);
+            if (parts == null)
+            {
+                http.Response.ContentType = "application/x-ndjson; charset=utf-8";
+                StreamedResponses.Unbuffered(http);
+            }
             await WriteLineAsync(http, json);
             using var streamTimeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
             streamTimeout.CancelAfter(context.Options.StreamTimeout);
@@ -1342,6 +1371,23 @@ internal sealed class PageRenderer(
         }
 
         return result.Count > 0 ? new Dictionary<string, IReadOnlyDictionary<string, object?>>(result, StringComparer.Ordinal) : null;
+    }
+
+    private JsonObject? MountFolders()
+    {
+        if (sources.Mounts is not { Count: > 0 } mounts) return null;
+
+        var folders = new JsonObject();
+        foreach (var mounted in mounts)
+        {
+            var prefix = mounted.Mount.Prefix;
+            if (prefix.Parameters.Count > 0 || prefix.Pattern != "/" + prefix.Folder)
+            {
+                folders[mounted.Name] = prefix.Folder;
+            }
+        }
+
+        return folders;
     }
 
     /// <summary>

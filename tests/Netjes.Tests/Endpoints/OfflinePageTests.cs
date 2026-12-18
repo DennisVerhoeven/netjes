@@ -293,6 +293,28 @@ public class OfflinePageTests
     }
 
     [Fact]
+    public async Task OfflinePageWithPartsAndReuseRequestedStillStoresCompleteLayouts()
+    {
+        await using var app = await TestApp.StartAsync(Files, map: a =>
+        {
+            a.MapLayoutLoader("/kitchen", () => Page.Props(new { Shelf = "spices" }));
+            a.MapPageLoader("/kitchen", () => Page.Props()).AnswerInParts().AvailableOffline();
+            a.MapPageLoader("/kitchen/[id]", (string id) => Page.Props());
+        });
+        var key = (string)(await JsonAsync(await DataAsync(app, "/kitchen/7")))["segments"]![1]!["key"]!;
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/kitchen");
+        request.Headers.Add(NetjesHeaders.Data, "1");
+        request.Headers.Add(NetjesHeaders.Parts, "1");
+        request.Headers.Add(NetjesHeaders.Segments, key);
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.True(Offline(response));
+        Assert.Equal("anon", Assert.Single(response.Headers.GetValues(NetjesHeaders.OfflineScope)));
+        var layout = (await JsonAsync(response))["segments"]![1]!;
+        Assert.Null(layout["reused"]);
+        Assert.Equal("spices", (string?)layout["props"]!["shelf"]);
+    }
+
+    [Fact]
     public async Task CacheControl_IsUnchanged()
     {
         await using var app = await TestApp.StartAsync(

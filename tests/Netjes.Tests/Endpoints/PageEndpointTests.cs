@@ -10,6 +10,14 @@ namespace Netjes.Tests.Endpoints;
 public class PageEndpointTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    [Fact]
+    public async Task InstantLoading_CanBeDisabledInTheDocument()
+    {
+        await using var app = await TestApp.StartAsync(["app/page.tsx"], configure: o => o.InstantLoading = false);
+        await app.GetDocumentAsync("/");
+        Assert.False((bool?)app.Renderer.LastPayload["document"]?["instantLoading"]);
+    }
+
 
     [Fact]
     public async Task Get_PageWithoutLoader_ServerRendersItWithEmptyProps()

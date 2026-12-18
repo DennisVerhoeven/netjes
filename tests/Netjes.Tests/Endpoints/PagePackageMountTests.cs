@@ -27,6 +27,25 @@ public class PagePackageMountTests
                 map?.Invoke(a);
             });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MountFolders_AppearOnlyInDocumentsWithInstantLoading(bool enabled)
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx"],
+            configure: options => options.InstantLoading = enabled,
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx"]),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, "/[tenant]/(site)/help"));
+
+        await app.GetDocumentAsync("/");
+        Assert.Equal(enabled ? "[tenant]/(site)/help" : null, (string?)app.Renderer.LastPayload["document"]?["mountFolders"]?[Help]);
+        var data = await app.GetDataJsonAsync("/acme/help");
+        Assert.Null(data["document"]);
+        Assert.Null(data["mountFolders"]);
+        Assert.Equal("/acme/help", (string?)data["mounts"]?[Help]);
+    }
+
     [Fact]
     public async Task Payload_MapsEachMountedPackageToItsUrl_OnEveryPage()
     {

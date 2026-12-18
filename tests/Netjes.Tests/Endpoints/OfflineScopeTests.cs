@@ -171,6 +171,63 @@ public class OfflineScopeTests
         Assert.Equal("anon", await ScopeAsync(app, "/kitchen", data: true));
     }
 
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData("nameid=ada", false, true)]
+    [InlineData("nameid=bob", false, true)]
+    [InlineData("nameid=ada|nameid=bob", false, false)]
+    [InlineData("nameid=ada", true, false)]
+    [InlineData(null, true, false)]
+    public async Task PartsCarryTheSameScopeAsWholePages(string? identity, bool available, bool stream)
+    {
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/page.tsx", "app/plain/page.tsx"],
+            services: Authentication, configureApp: UseAuthentication, map: a =>
+            {
+                a.MapLayoutLoader("/", () => Page.Props());
+                a.MapPageLoader("/plain", () => Page.Props()).AvailableOffline();
+                var page = a.MapPageLoader("/", () => Page.Props()).AnswerInParts();
+                if (available) page.AvailableOffline();
+            });
+        var scope = await ScopeAsync(app, "/plain", identity, data: true);
+        Assert.NotNull(scope);
+        using var request = Request("/", identity, data: true);
+        request.Headers.Add("X-Netjes-Parts", "1");
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Equal(scope, Scope(response));
+        Assert.False(response.Headers.Contains(PageResponseHeader));
+        Assert.Equal(available, response.Headers.Contains(NetjesHeaders.Offline));
+        if (stream)
+        {
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            Assert.Contains("X-Netjes-Parts", response.Headers.Vary);
+            Assert.True(response.Headers.Contains(NetjesHeaders.ServerTime));
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.StartsWith("{\"kind\":\"layout\"", await response.Content.ReadAsStringAsync(Ct));
+        }
+        Assert.Equal(stream ? "application/x-ndjson" : "application/json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task AnUnknownVisitorAtTheFirstLayoutGetsAWholePage()
+    {
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/page.tsx", "app/plain/page.tsx"],
+            services: Authentication, configureApp: UseAuthentication, map: a =>
+            {
+                a.MapLayoutLoader("/", (HttpContext http) =>
+                {
+                    http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Reader")], "custom"));
+                    return Page.Props();
+                });
+                a.MapPageLoader("/plain", () => Page.Props()).AvailableOffline();
+                a.MapPageLoader("/", () => Page.Props()).AnswerInParts();
+            });
+        using var request = Request("/", "nameid=ada", data: true);
+        request.Headers.Add("X-Netjes-Parts", "1");
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Equal("unknown", Scope(response));
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task ASignedInUser_HasAScopeOfTheirOwn_TheSameOnEveryRequestAndEveryInstance()
     {

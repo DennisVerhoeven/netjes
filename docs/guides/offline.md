@@ -11,6 +11,7 @@ Offline pages let a few pages open without a network. Examples are an installed 
   - `unknown` when the server cannot tell the users apart.
 
   Three exceptions. A page with scope `unknown` is never marked `X-Netjes-Offline: 1`. In an app that registers authentication, a page Netjes answers before the app's authentication middleware carries neither header. Redirects and other responses carry no scope.
+- **Offline pages answer whole.** A [navigation in parts](data-loading.md#sending-layouts-first) to another page sends the scope before the first layout so the worker can clear a previous visitor’s pages.
 - **Your service worker stores and serves.** `offlinePages()` from `netjes/service-worker` takes the worker's events. It stores what the server marked and shows the stored copy when the network fails.
 - **Your pages keep and clear.** `keepOffline()` asks the worker to store pages ahead of time. `clearOffline()` deletes every stored page after a sign-out.
 

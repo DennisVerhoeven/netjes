@@ -223,3 +223,9 @@ self.addEventListener('message', (e) => offline.message(e));
 ## More
 
 [Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md), [Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.
+
+## Sending layouts first
+
+Loading feedback works with whole responses. Chain `.AnswerInParts()` on a page's `MapPageLoader(...)` only when it can send layouts before the page. With `X-Netjes-Parts: 1` on an eligible GET, uncached layouts run sequentially from the outside in, then the page loader. Authorize each layout's data independently. A refusal stops the chain. Cached pages stay whole. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
+
+Finish all header work before the first layout line, including in middleware, inner layouts and the page. A cookie guarded by `!Response.HasStarted` can silently disappear. An `OnStarting` callback can run before the loader supplies its value. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave those pages on whole responses. A detected late write causes a single whole retry and whole responses for that pattern on this server thereafter. A loader can run twice, so keep reads safe to repeat.

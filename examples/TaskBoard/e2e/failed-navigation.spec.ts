@@ -40,7 +40,7 @@ test.describe('a failed refresh or navigation', () => {
 
     const alert = page.getByRole('alert').filter({ hasText: 'This page could not be brought up to date.' });
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText('No answer came.');
+    await expect(alert).toContainText('Could not read the page.');
     await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`));
     await expect(board(page)).toBeVisible();
     expect(await isMarked(page)).toBe(true);

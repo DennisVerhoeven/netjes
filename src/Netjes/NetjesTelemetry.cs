@@ -149,6 +149,7 @@ public static class NetjesTelemetry
 
     internal sealed class RenderScope : IDisposable
     {
+        internal int? TerminalStatus { get; set; }
         private readonly Microsoft.AspNetCore.Http.HttpContext _http;
         private readonly string? _route;
         private readonly string _response;
@@ -167,7 +168,7 @@ public static class NetjesTelemetry
 
         public void Dispose()
         {
-            var status = _http.Response.StatusCode;
+            var status = TerminalStatus ?? _http.Response.StatusCode;
             _activity?.SetTag("http.response.status_code", status);
             _activity?.Dispose();
             RenderDuration.Record(

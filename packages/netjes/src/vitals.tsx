@@ -35,17 +35,22 @@ function start(route: string | null) {
 export function useReportWebVitals(callback: (metric: WebVitalsMetric) => void) {
   const { route } = usePagePayload();
   const latest = useRef(callback);
+  const delivered = useRef(0);
   latest.current = callback;
 
   useEffect(() => {
-    const subscriber: Subscriber = (metric) => latest.current(metric);
-    for (const metric of reported) subscriber(metric);
+    const subscriber: Subscriber = (metric) => {
+      delivered.current++;
+      latest.current(metric);
+    };
+    // Activity reconnects this subscription. Only replay measurements from the gap.
+    for (const metric of reported.slice(delivered.current)) subscriber(metric);
     subscribers.add(subscriber);
     start(route);
     return () => {
       subscribers.delete(subscriber);
     };
-    // Subscribes once; the route is the one the page was loaded on.
+    // The route is the one the document was loaded on.
   }, []);
 }
 

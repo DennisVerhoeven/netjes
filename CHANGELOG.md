@@ -4,6 +4,32 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-18
+
+### Changed
+
+- Upgrade React and React DOM together to 19.2 or newer in the 19.x series. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same HTML elements. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives.
+- Check layouts that read the type or props of `children` to identify a page. With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, React wraps the page and each nested layout even before a click. The wrapper can be the direct child or sit inside the layout’s own template, error boundary or Suspense. A layout can silently stop recognizing the page and reset a form. Pass the information it needs through React context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
+- A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
+- Signing in or out through a Netjes action or form notifies this tab and, through `BroadcastChannel`, other tabs. If your own endpoint or another program changes the cookie, reload affected documents because the router cannot see that change.
+- When the router detects a cookie change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
+- Pages marked `.AvailableOffline()` always answer whole. Other pages in an app with offline support send the visitor’s scope before streaming layouts or answer whole when the scope is unknown.
+- Apps with a `loading.tsx` get [loading feedback](docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address normally changes with the fallback. For a push, it waits for the page if an early change could remove a Forward entry. Back cancels a preview that added a history entry. While the address waits, Back can leave the document. If the address already changed, Reload opens that address and a failed visit can leave it in Forward history. The preview scrolls to the top for a normal link and takes focus if the focused control disappears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
+- If a page response breaks off or cannot be read during a preview, the previous page returns unless discarded after a cookie change, and `useNavigation().error.status` is `null`. Without a preview the browser loads the address as a document.
+- With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
+
+### Added
+
+- [Existing apps](docs/guides/existing-apps.md) covers routes, sign-in and tests. [Upgrading](docs/guides/upgrading.md) covers moving both packages and going back.
+
+- `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
+- A page loader can opt in to [sending layouts first](docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.
+
+### Fixed
+
+- When Back or Forward needs a server request, a redirect now updates the address of that history entry. If the destination downloads a file instead, the browser returns to the entry for the page still on screen.
+- After the router detects a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
+
 ## [0.0.7] - 2026-12-12
 
 ### Added
@@ -288,7 +314,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5

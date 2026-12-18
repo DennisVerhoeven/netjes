@@ -2,7 +2,7 @@ import type { ComponentPropsWithRef, SubmitEvent } from 'react';
 import { RETURN_FIELD, actionMetaOf } from './actions.tsx';
 import { encodeForm } from './form-data.ts';
 import type { Href } from './href.ts';
-import { useBasePath, useInternalRouter, usePagePayload, withBasePath } from './router.tsx';
+import { useBasePath, useInternalRouter, usePagePayload, useViewHref, useViewUrl, withBasePath } from './router.tsx';
 
 /** A React form action, e.g. the `formAction` from `useAction(serverAction('name'))`. */
 export type FormAction = (formData: FormData) => void | Promise<void>;
@@ -44,10 +44,11 @@ function formDataOf(form: HTMLFormElement, submitter: HTMLElement | null): FormD
 export function Form({ method = 'get', action, replace = false, reloadDocument = false, onSubmit, children, ...rest }: FormProps) {
   const router = useInternalRouter();
   const payload = usePagePayload();
+  const page = useViewUrl();
   const basePath = useBasePath();
   const isFunction = typeof action === 'function';
   const serverAction = actionMetaOf(action);
-  const actionUrl = typeof action === 'string' ? withBasePath(action, basePath) : undefined;
+  const actionUrl = useViewHref(typeof action === 'string' ? withBasePath(action, basePath) : isFunction ? null : undefined);
   const token = method === 'post' || serverAction ? payload.antiforgery : undefined;
   const hidden = (
     <>
@@ -84,7 +85,7 @@ export function Form({ method = 'get', action, replace = false, reloadDocument =
     const target = submitter?.getAttribute('formtarget') ?? form.getAttribute('target');
     if (target && target !== '_self') return;
     const formAction = submitter?.getAttribute('formaction');
-    const url = new URL(formAction ? withBasePath(formAction, basePath) : (actionUrl ?? window.location.href), window.location.href);
+    const url = new URL(formAction ? withBasePath(formAction, basePath) : (actionUrl ?? page.href), page);
     if (url.origin !== window.location.origin) return;
     event.preventDefault();
 
@@ -100,7 +101,8 @@ export function Form({ method = 'get', action, replace = false, reloadDocument =
     url.hash = '';
     // Built from the form's own action, which is not one of the app's typed routes.
     const href = url.href as Href;
-    void (replace ? router.replace(href, { focusedAtStart }) : router.push(href, { focusedAtStart }));
+    const options = { focusedAtStart, source: form };
+    void (replace ? router.replace(href, options) : router.push(href, options));
   }
 
   return (
@@ -120,6 +122,7 @@ export type SubmitButtonProps = Omit<ComponentPropsWithRef<'button'>, 'type'>;
  */
 export function SubmitButton({ formAction, ...rest }: SubmitButtonProps) {
   const basePath = useBasePath();
-  const action = typeof formAction === 'string' ? withBasePath(formAction, basePath) : formAction;
+  const href = useViewHref(typeof formAction === 'string' ? withBasePath(formAction, basePath) : null);
+  const action = typeof formAction === 'string' ? href : formAction;
   return <button type="submit" formAction={action} {...rest} />;
 }

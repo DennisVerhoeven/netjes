@@ -333,6 +333,8 @@ See [One URL per page](routing.md#one-url-per-page).
 
 ### Sending a visitor to sign in
 
+See [Existing apps](existing-apps.md#one-cookie-scheme) for a login page shared with an API.
+
 Cookie authentication answers a challenged visitor with a redirect to its `LoginPath`. The client router follows that redirect only with a full page load, and a server action's call gets the sign-in page's HTML instead of a failure. `Page.RedirectToSignIn(context, path)` in `OnRedirectToLogin` answers as Netjes's own redirect does:
 
 ```csharp
@@ -467,7 +469,7 @@ On client navigations the router sends keys for the layouts it already shows, an
   builder.Services.AddNetjes(options =>
       options.SegmentKeySecret = builder.Configuration["Netjes:SegmentKeySecret"]);
   ```
-- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, which runs on every navigation. [Data loading](data-loading.md) explains this.
+- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, where it applies to requests for that page. Back and Forward can show a remembered page without a request or a new access check. [Data loading](data-loading.md) explains this.
 
 ## Page packages
 

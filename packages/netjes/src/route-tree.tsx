@@ -1,12 +1,72 @@
-import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
-import type { PageKind, Params, SegmentRef } from './payload.ts';
+import type { PageKind, PagePayload, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
+type WriteValue = (name: string, compute: (values: Readonly<Record<string, unknown>>) => unknown) => void;
+
+export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
+export const DestinationContext = createContext<Preview | null>(null);
+
+export type Preview = {
+  mounts?: PagePayload['mounts'];
+  write: WriteValue;
+  url: URL;
+  values: Readonly<Record<string, unknown>>;
+  early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
+  depth: number; Loading: import("react").ComponentType;  };
+
+function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
+  if (preview === undefined) return child;
+  const active = preview?.depth === depth;
+  const early = active && preview.early;
+  const branch = active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
+  const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
+  return <>
+    <Branch key={id} hidden={active}>{child}</Branch>
+    {early ? <Branch key={early.segments[0]!.id} preview={preview}>{next}</Branch> :
+      next && <ErrorBoundary resetKey={preview} fallback={() => null}><PreviewContext preview={preview}>{next}</PreviewContext></ErrorBoundary>}
+  </>;
+}
+
+// The address is known before any layout arrives. Only the server can supply route data.
+export function PreviewContext({ children, preview }: { children: ReactNode; preview: Preview | null | undefined }) {
+  const parent = use(ViewContext);
+  return <DestinationContext value={preview ?? null}>
+    <ViewContext value={preview && parent ? previewView(preview, parent.payload) : parent}>{children}</ViewContext>
+  </DestinationContext>;
+}
+
+function previewView(preview: Preview, parent: PagePayload) {
+  const { url, early } = preview;
+  const { shared, version, basePath } = parent;
+  const payload: PagePayload = {
+    kind: 'page', route: null, page: early?.page ?? null, url: url.pathname + url.search,
+    version, basePath: basePath ?? '', shared, props: {}, status: 200,
+    params: early?.params ?? {}, segments: early?.segments ?? [],
+    ...(preview.mounts ? { mounts: preview.mounts } : {}), ...early?.context,
+  };
+  return { url, payload };
+}
+
+// Keep the same component and context provider when a speculative layout becomes permanent.
+function Branch({ children, hidden, preview }: { children: ReactNode; hidden?: boolean; preview?: Preview }) {
+  const early = preview?.early;
+  return <Activity mode={hidden ? 'hidden' : 'visible'}>
+    <PreviewContext preview={preview}>
+      <ErrorBoundary resetKey={early} fallback={error => {
+        if (early) return null;
+        throw error;
+      }}>{children}</ErrorBoundary>
+    </PreviewContext>
+  </Activity>;
+}
+
 type RouteTreeProps = {
+  preview?: Preview | null | undefined;
   modules: RouteModules;
   /** The payload's segments, for their loader props; matched to `modules.segments` by position. */
   segments?: readonly SegmentRef[];
@@ -78,15 +138,9 @@ function serverError(props: Record<string, unknown>): ErrorPageProps['error'] {
   return error;
 }
 
-/**
- * The page wrapped in its segments, outermost first. Per segment, as in the Next.js App Router:
- * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
- * while the page underneath changes; templates remount.
- */
-export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
-  const Page = modules.page;
-  const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
-  let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
+function wrap(element: ReactElement, modules: RouteModules, segments: readonly SegmentRef[], params: Params,
+  pageKey: string, preview?: Preview | null, partial = false): ReactElement {
+  element = layer(element, preview, modules.segments.length);
   for (let i = modules.segments.length - 1; i >= 0; i--) {
     const { Layout, Template, Loading, Error: SegmentError, slots } = modules.segments[i]!;
     if (Loading) element = <Suspense fallback={<Loading />}>{element}</Suspense>;
@@ -108,7 +162,21 @@ export function RouteTree({ modules, segments = [], props, params, status, pageK
         </LayoutDepthContext>
       );
     }
+    if (i !== 0 || !partial) element = layer(element, preview, i, modules.segments[i]!.id);
   }
+  return element;
+}
+
+/**
+ * The page wrapped in its segments, outermost first. Per segment, as in the Next.js App Router:
+ * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
+ * while the page underneath changes; templates remount.
+ */
+export function RouteTree({ preview, modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
+  const Page = modules.page;
+  const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
+  let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
+  element = wrap(element, modules, segments, params, pageKey, preview);
   const head = use(HeadContext);
   const layoutsMetadata = metadataWithFiles(modules.segments, fileMetadata);
   const hasMetadata = layoutsMetadata.some(Boolean) || Boolean(modules.pageMetadata) || Boolean(metadata) || Boolean(localeAlternates);

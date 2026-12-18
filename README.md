@@ -158,13 +158,13 @@ The three are released together under one version. An app uses the same version 
 
 - The .NET 10 SDK. Apps target `net10.0`.
 - Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`, at build time and next to the app in production. The odd releases 23 and 25 are not supported.
-- React 19, Vite 7 or newer, and zod 4 for the generated schemas. Use zod 4.4.0 or newer: older versions make pages under a Content-Security-Policy without `'unsafe-eval'` report a violation, see [zod in the browser](docs/guides/security.md#zod-in-the-browser). `netjes new` installs them.
+- React and React DOM 19.2 or newer in the 19.x series, Vite 7 or newer, and zod 4 for the generated schemas. Use zod 4.4.0 or newer: older versions make pages under a Content-Security-Policy without `'unsafe-eval'` report a violation, see [zod in the browser](docs/guides/security.md#zod-in-the-browser). `netjes new` installs them.
 - Docker, only for the template's container setup.
 - Linux, macOS or Windows. CI runs the .NET and JavaScript tests on all three. The tests that need Docker run on Linux only, and so do the end-to-end suites and the package check.
 
 ## Status
 
-Netjes is at 0.0.7. Until 1.0, a new version can change the API. The [changelog](CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.8. Until 1.0, a new version can change the API. The [changelog](CHANGELOG.md) says what changed and what to do about it.
 
 Not supported:
 

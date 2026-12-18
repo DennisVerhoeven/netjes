@@ -236,3 +236,17 @@ jobs:
 
       - name: Check the packages with npm and pnpm
         run: scripts/check-packages.sh
+
+  existing-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          nuget-cache: 'off'
+      - run: npm run build
+      - run: npx playwright install-deps chromium
+      - run: scripts/check-existing-app.sh

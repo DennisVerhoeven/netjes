@@ -36,6 +36,7 @@ function pageName(path: string): string {
 }
 
 type RouteAnnouncerProps = {
+  invalidated?: boolean;
   /** The page's path and query: a navigation that changes neither (a refresh, a fragment link) names no page. */
   location: string;
   /** The path without the base path, the name of a page with neither a title nor an `h1`. */
@@ -51,19 +52,24 @@ type RouteAnnouncerProps = {
  * when it differs from the name of the page before. An intercepted page keeps the title of the page under it, so it
  * is not named.
  */
-export function RouteAnnouncer({ location, path }: RouteAnnouncerProps) {
+export function RouteAnnouncer({ location, path, invalidated }: RouteAnnouncerProps) {
   const rendered = useSyncExternalStore(subscribe, inBrowser, onServer);
   const [message, setMessage] = useState('');
   const named = useRef<string | null>(null);
   useEffect(() => {
+    if (invalidated) {
+      setMessage('');
+      named.current = '';
+      return;
+    }
     const name = pageName(path);
     if (named.current !== null && name !== named.current) setMessage(name);
     named.current = name;
-  }, [location, path]);
+  }, [location, path, invalidated]);
   if (!rendered) return null;
   return (
     <div aria-live="polite" aria-atomic="true" data-netjes-route-announcer="" style={VISUALLY_HIDDEN}>
-      {message}
+      {invalidated ? '' : message}
     </div>
   );
 }

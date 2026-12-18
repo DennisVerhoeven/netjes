@@ -119,6 +119,14 @@ After a navigation to another page, the router announces the page in a live regi
 
 See [Links](../guides/routing.md#links) and [Focus and announcements](../guides/routing.md#focus-and-announcements).
 
+#### `useLinkStatus`
+
+```ts
+function useLinkStatus(): { pending: boolean };
+```
+
+Inside a `Link`, `pending` is true from the click through any navigation guard until the navigation finishes or is cancelled. Two links to the same URL are independent. Outside a link it is false. A modified click that opens a new tab leaves it false. See [While a page loads](../guides/routing.md#while-a-page-loads).
+
 #### `useRouter`
 
 ```ts
@@ -183,11 +191,11 @@ After a navigation, a refresh or a form post that ended without a page, the page
 - `'refresh'`: `router.refresh()`, including the one a server action asks for.
 - `'submit'`: a form post. Once the server answered a post with a redirect, the post went through. A failure of the page the redirect leads to is `'navigate'`, with that page's `location`.
 
-`status` is the status of the server's answer, or `null` when none came. `location` is the path and query it went to, without the base path.
+`status` is the status of the server's answer, or `null` when the router could not read the page. A missing or interrupted response can give the same result. `location` is the path and query it went to, without the base path.
 
 When it fails:
 
-- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page.
+- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page. During a loading preview, a broken or unreadable response also counts as a failure. Without a preview the browser loads that address as a document.
 - A form post also fails on any other answer that is no page: an error, or one that is neither an HTML document nor an attachment.
 - While the browser is offline, a navigation or a refresh that gets no answer loads the URL as a document instead.
 

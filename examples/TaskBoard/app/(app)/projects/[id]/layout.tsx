@@ -15,7 +15,7 @@ export default defineLayout(layouts['app/(app)/projects/[id]'], function Project
     { href: route('/projects/[id]/settings', { id: project.slug }), label: 'Members' },
   ].map((tab) => ({ ...tab, current: pathname === tab.href }));
   return (
-    <div className="grid gap-6 px-8 py-6">
+    <div data-project="" className="grid gap-6 px-8 py-6">
       <header className="grid gap-4 border-b border-ink-800 pb-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

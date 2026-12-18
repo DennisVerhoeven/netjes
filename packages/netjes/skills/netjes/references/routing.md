@@ -9,7 +9,7 @@ ASP.NET Core does the routing. Every page file becomes an endpoint with an ordin
 | `page.tsx` | The page for its folder's URL. |
 | `layout.tsx` | Wraps every page below it. Stays mounted across navigations, so its state survives. |
 | `template.tsx` | Like a layout, but remounted on every navigation. |
-| `loading.tsx` | Suspense fallback. Streams first while the page below waits on deferred values or lazy code. |
+| `loading.tsx` | Automatic client navigation feedback after 100 ms and a Suspense fallback for deferred values or lazy code. Keep it safe for every visitor. |
 | `error.tsx` | Error boundary below its layout. Props `{ error, reset }` (`ErrorPageProps`). |
 | `not-found.tsx` | Rendered for `Page.NotFound()` from a loader below it. The root one also renders for unknown URLs, except below a page package's mount, where the package's renders. |
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` and `Page.Unauthorized()`, and for empty 403 and 401 responses from authorization. Without one, the error page renders. |
@@ -111,8 +111,8 @@ A bare `<a href>` misses the base path.
 - `usePathname()`, `useSearchParams(schema?)` and `useParams(schema?)` parse values with a schema. Catch-all params are arrays. A search value the schema rejects is dropped, so its default applies. A rejected route param goes to the error page, so constrain route params in C#.
 - `useSelectedLayoutSegment()` and `useSelectedLayoutSegments()` return the active child segment in a layout, for tabs.
 - `useNavigation()` returns `idle`, `loading` or `submitting`, for progress indicators.
-  - A navigation, `refresh()` or form post can get no page: no answer while online, or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
-  - `status` is null for no answer. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
+  - A navigation, `refresh()` or form post can get no page: no answer while online, an unreadable response during a preview or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
+  - `status` is null when the router could not read the page, even if part of the response arrived. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
   - Show the error in the app's shell. For a refresh, offer Try again with `router.refresh()`.
   - `refresh()` never rejects: read its failure here, not in a `catch`.
   - An offline browser still loads the URL as a document.
@@ -214,7 +214,7 @@ So under `MapPages().RequireAuthorization()`, the root `unauthorized.tsx` render
 
 `Page.Render(pattern)` from a minimal API runs the page's layout loaders under that endpoint's authorization. Protect it as the page is.
 
-A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: a page's loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
+A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: on whole responses the page loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
 
 ## Page packages
 
@@ -252,3 +252,11 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 ## More
 
 [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md), [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md) and [Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md) in the guides, and the [React API](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/react-api.md) for every component and hook.
+
+## While a page loads
+
+A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
+
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. The address normally changes with the fallback. A push waits for the page if an early change could remove a Forward entry. Once a preview adds a history entry, Back brings the covered page back, but while the address waits, Back follows the browser’s history and can leave the document. If the router detected a cookie change while the page was covered, it reloads the document on failure. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
+
+Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](caching-and-streaming.md#sending-layouts-first) is a separate choice per page.

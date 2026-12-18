@@ -228,6 +228,7 @@ export function Script(given: ScriptProps) {
   const props = given.nonce || !pageNonce ? given : { ...given, nonce: pageNonce };
   const { src, id, strategy = 'afterInteractive', onLoad, onError, nonce, crossOrigin, integrity, children } = props;
   const callbacks = useRef({ onLoad, onError });
+  const notified = useRef<Entry | null>(null);
   callbacks.current = { onLoad, onError };
   const key = id ?? src;
   // True on the server and while this component hydrates, and for as long as it stays mounted after that, so that it
@@ -244,7 +245,9 @@ export function Script(given: ScriptProps) {
       if (inDocument && !added.has(key)) void adoptServerScripts(pageNonce);
       const entry = added.get(key) ?? add(key, props);
       const notify = () => {
-        if (cancelled) return;
+        // Revealing the same Script after a preview must not replay its load or error event.
+        if (cancelled || notified.current === entry) return;
+        notified.current = entry;
         if (entry.state === 'loaded') callbacks.current.onLoad?.(entry.event ?? new Event('load'));
         else if (entry.state === 'failed') callbacks.current.onError?.(entry.event ?? new Event('error'));
       };

@@ -166,13 +166,13 @@ The three are released together under one version. An app uses the same version 
 
 - The .NET 10 SDK. Apps target `net10.0`.
 - Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`, at build time and next to the app in production. The odd releases 23 and 25 are not supported.
-- React 19, Vite 7 or newer, and zod 4 for the generated schemas. Use zod 4.4.0 or newer: older versions make pages under a Content-Security-Policy without `'unsafe-eval'` report a violation, see [zod in the browser](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#zod-in-the-browser). `netjes new` installs them.
+- React and React DOM 19.2 or newer in the 19.x series, Vite 7 or newer, and zod 4 for the generated schemas. Use zod 4.4.0 or newer: older versions make pages under a Content-Security-Policy without `'unsafe-eval'` report a violation, see [zod in the browser](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/security.md#zod-in-the-browser). `netjes new` installs them.
 - Docker, only for the template's container setup.
 - Linux, macOS or Windows. CI runs the .NET and JavaScript tests on all three. The tests that need Docker run on Linux only, and so do the end-to-end suites and the package check.
 
 ## Status
 
-Netjes is at 0.0.7. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.8. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
 
 Not supported:
 
@@ -220,7 +220,7 @@ npx netjes new my-app --package-manager npm
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.7 packages)
+Created MyApp in my-app (using the Netjes 0.0.8 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -748,7 +748,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 Add Netjes to an existing ASP.NET Core project in these steps:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.7`. The package adds build targets that:
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.8`. The package adds build targets that:
 
    - add `using Netjes` when `ImplicitUsings` is on;
    - keep `node_modules`, `dist` and Playwright's output folders out of the build;
@@ -772,10 +772,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.7 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.7/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.8 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.8/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.7 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
+   npm install netjes@0.0.8 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
    npm install -D 'vite@^8.3.5' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
      'vitest@^5.0.5' 'jsdom@^30.1.3' '@testing-library/react@^16.3.3' '@testing-library/dom@^10.4.2' '@testing-library/user-event@^14.6.8'
    ```
@@ -861,6 +861,8 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    ```css
    @import "tailwindcss";
    ```
+   Ignore `node_modules/`, `dist/`, `test-results/` and `playwright-report/` in Git. Keep the lockfile.
+
 6. For a minimal app, use this `Program.cs` (or add these services and middleware to your existing pipeline):
 
    ```csharp
@@ -874,10 +876,17 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    app.MapPages();
    app.Run();
    ```
+   Put `app.UseNetjes()` before `app.UseAuthentication()` and `app.UseAuthorization()`. It sets up routing. Leave an existing `UseAntiforgery()` after authorization. Keep nested test projects out of the web project with `<DefaultItemExcludes>$(DefaultItemExcludes);tests/**;e2e/**</DefaultItemExcludes>` in a property group.
+
+   The next step starts the app. Guard startup work that needs data files or a database with `if (app.GetNetjesCommand() is null)`. Keep route registration outside that guard. A `WebApplicationFactory` starts Node and Vite too. For server tests, use Development rendering mode and replace `ISsrRenderer` as in [the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project).
+
 7. Run `npx netjes generate`. It writes `generated/netjes.ts` from the C# types. In development the app also rewrites the file at startup when the C# types changed. Commit it.
 8. Start the dev server with `npm run dev` (the `netjes dev` script from step 2) or `npx netjes dev`. It runs the app with `dotnet watch` and Vite hot reloading on `http://localhost:5080`, unless `ASPNETCORE_URLS` says otherwise.
 
-Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
+Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.8 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
+
+See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) to keep existing routes, sign-in and tests.
+See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) to move both packages to another version.
 
 ## Next
 
@@ -1084,6 +1093,97 @@ Next.js prerenders what it can. Netjes renders every page per request and sends 
    - endpoints that tie with a page
    - form inputs that refuse a post without a checkbox
 
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md -->
+
+# Existing apps
+
+[Add Netjes to an existing app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/getting-started.md#add-netjes-to-an-existing-app) installs the packages and adds the first page. Here is how to keep the endpoints and sign-in you already have. The check in [check-existing-app.sh](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/scripts/check-existing-app.sh) copies [Depot](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app/Program.cs), a parcel tracker, and follows those steps.
+
+## Keep the app's pipeline
+
+Depot already registers its cookie scheme, authorization and antiforgery. Before adding pages its startup looks like this, with the endpoint bodies left out.
+
+```csharp
+var app = builder.Build();
+var parcels = new Dictionary<int, string>();
+parcels.Add(1, File.ReadAllText(app.Configuration["Depot:DataFile"]!).Trim());
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+// Map the API, login, logout, tracking and health endpoints.
+app.Run();
+```
+
+Add the services before building. Put Netjes routing before authentication and authorization so they see the selected endpoint. Keep all mappings available to commands, even when the data file is unavailable.
+
+```csharp
+builder.Services.AddNetjes();
+var app = builder.Build();
+app.UseNetjes();
+var parcels = new Dictionary<int, string>();
+if (app.GetNetjesCommand() is null)
+{
+    parcels.Add(1, File.ReadAllText(app.Configuration["Depot:DataFile"]!).Trim());
+}
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+// Keep the existing endpoints.
+app.MapAccount(parcels);
+app.MapPages();
+app.Run();
+```
+
+## One cookie scheme
+
+Keep the existing login form and validate its local return URL.
+
+Signing in or out through a Netjes action or form clears remembered pages in this tab and tells other tabs through `BroadcastChannel`. Changes by your own login and logout endpoints or another program go unnoticed by open documents. Load a new document in each affected tab, for example with `window.location.reload()`, so [Back and Forward](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#back-and-forward) cannot reuse the previous visitor’s pages from the router’s memory.
+
+Depot uses the default cookie return parameter, `ReturnUrl`. In its existing cookie options, handle challenges for pages and keep the API's 401.
+
+```csharp
+options.Events.OnRedirectToLogin = context =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.StatusCode = 401;
+        return Task.CompletedTask;
+    }
+    return Page.RedirectToSignIn(context.HttpContext, "/login", "ReturnUrl");
+};
+```
+
+Protect both the [loader and the action](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/files/Features/Account/AccountPage.cs) with `RequireAuthorization()`. A document gets a redirect and client navigation gets a redirect payload. Both come back to `/account`. For an old address such as `/track.aspx?id=1`, use an ordinary anchor or a `Link` with an absolute URL and `reloadDocument`.
+
+## Check old addresses
+
+Every response through the middleware gains `X-Content-Type-Options: nosniff`. Depot's unknown `/unknown` now returns a rendered 404 with HTML and an antiforgery cookie. The file-like `/missing.aspx` and an unknown parcel still return empty 404s. The check compares the status, body, content type, redirect location and cookie names before and after sign-in.
+
+## Keep the existing tests
+
+Exclude nested projects and browser tests in the web project's property group.
+
+```xml
+<DefaultItemExcludes>$(DefaultItemExcludes);tests/**;e2e/**</DefaultItemExcludes>
+```
+
+For a custom factory follow [the test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project). Depot's tests use plain `WebApplicationFactory<Program>`. The check adds [a hosting startup](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/tests/fixtures/existing-app-netjes/testing/DepotHosting.cs) to the test assembly and sets `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests` only for that process. Development mode reads page files from disk. A test renderer returns the payload without starting Node and the tests leave generated types alone. The published app checks the real rendering separately.
+
+Outside this repository, run Depot’s xUnit v3 test project from the app folder. The hosting startup applies only to the test process. Depot reads its destination file at startup, including during development.
+
+```bash
+Depot__DataFile="$PWD/destination.txt" ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Depot.Tests dotnet run --project tests/Depot.Tests -c Release
+```
+
+Set `Depot__DataFile="$PWD/destination.txt"` when starting the development server too.
+
+## When something is missing
+
+- After changing a C# record, `npx netjes info` can warn that `generated/netjes.ts` is older. Run `npx netjes generate --check` to see the differing line and exit code 1. Publish can succeed with stale types. Run `npx netjes generate`, check again and commit the file.
+- A Linux publish without npm on the path reports that `npm run build` exited with code 127. Install Node and npm on the build host. At runtime a missing Node executable stops the entire app with exit code 1, including the old endpoints. The startup error names Node.js and the path. Install Node or set `Netjes__NodeExecutable` to its executable.
+- If Node exits after startup, the host restarts it. Register `builder.Services.AddHealthChecks().AddNetjes();` and map a [health endpoint](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#health-checks). It returns 503 during the gap. Depot still answers the API and tracking requests. With the default client fallback a signed-in visitor gets a 200 document for the account page. Once health returns 200, the server renders it again with the same cookie.
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md -->
 
 # Routing
@@ -1135,7 +1235,7 @@ A folder can hold these files next to its `page.tsx`:
 |---|---|
 | `layout.tsx` | Wraps every page in and below the folder. It stays mounted while the user navigates between those pages, so its state survives. |
 | `template.tsx` | Like a layout, but mounted again on every navigation to another path. |
-| `loading.tsx` | The Suspense fallback while a page below waits for deferred values or code. |
+| `loading.tsx` | The [navigation fallback](#while-a-page-loads) and the Suspense fallback for deferred values or code. |
 | `error.tsx` | The error boundary for the pages below the folder's layout. |
 | `not-found.tsx` | Rendered when the loader of a page in or below the folder returns `Page.NotFound()`. The root one also renders for unknown URLs, except below a [page package's](#page-packages) mount, which renders its own. |
 | `forbidden.tsx` | Rendered for `Page.Forbidden()` and for an empty 403 from authorization. |
@@ -1505,7 +1605,11 @@ A selector on `[aria-current]` styles both values. `usePathname()` also works, a
 
 ### Back and forward
 
-The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. An action or form post that sets or deletes a cookie makes the router forget them, so the pages load from the server again. Signing in or out does this. See [Signing in and out](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+Once a preview adds a history entry, Back brings the covered page back, but while the address waits, Back follows the browser’s history and can leave the document.
+
+The router remembers the last 50 pages it showed, one per history entry. On back and forward it shows them again without asking the server and restores the scroll position. Signing in or out through a Netjes action or form clears that memory. Other open tabs get the message when `BroadcastChannel` is available. See [Signing in and out](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md#signing-in-and-out). When such a page does not come, the router steps back to the entry of the page on screen, which stays. See [When a navigation fails](#when-a-navigation-fails).
+
+The router cannot see a cookie changed by your own endpoint or another program. After such a change, load a new document in each affected tab, for example with `window.location.reload()`. A router refresh alone leaves other history entries in memory.
 
 A fragment link to the same page (`#comments`) changes the history entry, scrolls to the element and focuses it, without a request. When it adds an entry, Back scrolls to where the page was, also for a link followed while the page was hydrating.
 
@@ -1555,9 +1659,7 @@ const [list] = useHistoryState('list', null, listHref);
   setTicked([]);
   ```
 
-  A setter changes nothing in two cases:
-  - Its page has left, or Back or Forward has gone to another entry, also while Back loads the page before it. A page that sets a value as it unmounts writes nothing into the next page's entry.
-  - The router is stepping back to the page's entry, after a guard held Back or Forward or when the page Back went to did not come. The browser is on the other entry until then.
+  While a navigation is pending, the current page and its shared layouts can still update their own entry. If the browser already shows another address, the router keeps those changes in memory until it can write them on return. Writes pause while the browser steps back after a guard or a failure. Once another entry takes over on screen, the old setter stops working.
 - **Other keys stay.** The router keeps its entry key, the entry's place in the tab's history and these values under keys of its own in `history.state`. It keeps what an app or a library put there when it replaces the entry. A navigation that loads a document (another origin, `reloadDocument`, a new build) carries no values. For the entry's place, see [Holding a navigation](#holding-a-navigation).
 
 ### Refreshing a page Back shows
@@ -1711,6 +1813,45 @@ router.forward();
 
 When the promise resolves, the old page can still be on screen until React commits the new one. Inside a transition of the app's own, such as a form action, that happens only when the transition ends. See [ADR 0034](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0034-navigation-promises-resolve-when-react-has-the-page.md). To run code on the new page, put it in an effect of that page, or in an effect that depends on `usePathname()` and `useSearchParams()`. A link to a fragment moves the focus to its element without any code.
 
+### While a page loads
+
+After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
+
+When a link adds a history entry, the address normally changes with the fallback. If Forward has a page to return to, or the router cannot tell, the address changes only when the page arrives. This keeps the Forward entry safe if the visit fails. See [Back and forward](#back-and-forward). Reload opens the address in the browser. If the address changed before a failure, Forward can revisit that address. The shared layouts stay visible. A control that stays visible, such as a button in a shared layout, keeps focus. If the focused element disappears or the document body has focus, the busy region takes focus. The router announces the page only when it arrives. If the covered page is still available, a failure brings it back with its address, scroll position, focus and typed text.
+
+With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
+
+React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation can therefore clean up effects earlier than before. Make subscriptions safe to restart and avoid treating effect cleanup as proof that the user left. Query observers reconnect under the query client’s usual refetch rules. The browser hides the covered content from screen readers, keyboard navigation and page search.
+
+A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
+
+A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks just before showing the preview and again before showing an early layout. A guard in a shared layout also prevents the preview. If you edit after clicking a link, you can still answer a confirmation for a later click. The first request can still finish.
+
+An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.
+
+Shared layouts still use the current page’s address for relative links and form submissions. The loading component sees the requested path, search and incoming history state. Values written with `useHistoryState` in an early layout go into the destination entry when the page arrives. A sign-in or sign-out the router detects discards those edits. If the server asks for the whole page again, a matching early layout keeps its typed text. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the new page arrives unless the loading component renders its own `<title>`.
+
+When the router [learns of a cookie change](#back-and-forward), a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the visit ends without a new page, for example after a failure or a download, the router restores the original history entry and loads that address as a document. The browser follows any redirects. The discarded page’s draft is gone.
+
+With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. Set `options.InstantLoading = false` to keep the original markup.
+
+A query change on the same path and a form post skip this feedback. Back and Forward can show it when the router needs the server. Set `options.InstantLoading = false` in `AddNetjes` to disable it app-wide.
+
+Even without a loading file, a child of a link can give immediate feedback.
+
+```tsx
+import { Link, useLinkStatus } from 'netjes';
+
+function Label() {
+  const { pending } = useLinkStatus();
+  return <span>{pending ? 'Opening…' : 'Articles'}</span>;
+}
+
+export function ArticlesLink() {
+  return <Link href="/articles"><Label /></Link>;
+}
+```
+
 ### Navigation state
 
 `useNavigation()` reports what the router is doing, for a progress bar or a disabled button:
@@ -1728,17 +1869,18 @@ export function ProgressBar() {
 
 ### When a navigation fails
 
-A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This happens in two cases:
+A link, a GET form, `router.push` or `replace`, Back or Forward, `router.refresh()` and a form post can end without a page. This can happen in these cases:
 
 - The server cannot be reached while the browser is online.
 - The server answers with a server error that is no Netjes page, such as a proxy's 502 while the app restarts.
+- A preview is visible and the page response breaks off or cannot be read. Without a preview the browser loads the address as a document.
 
 The router keeps the page on screen, with its state and what was typed, and `useNavigation()` reports the failure:
 
 ```ts
 type NavigationError = {
   kind: 'navigate' | 'refresh' | 'submit';
-  status: number | null; // null: no answer came
+  status: number | null; // null if no usable answer arrived
   location: string; // the path and query it went to, without the base path
 };
 ```
@@ -1748,7 +1890,7 @@ type NavigationError = {
   - `'refresh'`: `router.refresh()`, including the one a server action asks for.
   - `'submit'`: a form post.
 
-  `status` is the status of the server's answer, or `null` when none came. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
+  `status` is the status of the server's answer, or `null` when no answer came or the router could not read the page during a preview. It holds no exception: the browser console has the details. A form post that the server answered with a redirect went through, and the form has nothing to send again. If the page the redirect leads to fails, `kind` is `'navigate'` and `location` is that page's.
 - **How long.** The error stays until the next navigation, refresh or form post starts, including the one that tries again. A Back or Forward that shows a page from memory clears it, and so does a link to a fragment of the page.
 - **`refresh()` does not reject.** Its promise resolves when the refresh has ended, failed or not. After `await router.refresh()`, read the outcome from `useNavigation()` in the next render, not from a `catch`.
 - **Back and Forward.** The browser has already moved to the entry the reader chose when the router learns that the page did not come. The router steps back to the entry of the page on screen, restoring its URL in the address bar. A step to or from an entry that an app or a library added itself (`history.pushState`) loads the URL as a document. The router does not know that entry's place.
@@ -1772,7 +1914,7 @@ export function NavigationFailed() {
   return (
     <div role="alert">
       <p>{error.kind === 'refresh' ? 'This page could not be brought up to date.' : 'That page could not be opened.'}</p>
-      <p>{error.status === null ? 'No answer came. Check your connection.' : `The server answered ${error.status}.`}</p>
+      <p>{error.status === null ? 'Could not read the page.' : `The server answered ${error.status}.`}</p>
       {error.kind === 'refresh' && (
         <button type="button" onClick={() => void router.refresh()}>
           Try again
@@ -2524,13 +2666,28 @@ A layout loader must not depend on anything its key does not hold: the query str
 
 `SegmentKeySecret` is random per process unless you set it (at least 32 bytes). Instances behind a load balancer then reject each other's keys and load layouts in full, so set the same secret on every instance ([Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md)).
 
+### Sending layouts first
+
+```csharp
+app.MapPageLoader("/articles", (ArticleStore store) => Page.Props(new { Items = store.Recent() }))
+    .AnswerInParts();
+```
+
+On an eligible client request the layout loaders run one after another, outermost first, then the page loader. Each layout must check access to its own data before returning it. A layout that refuses access stops the chain before the page loader runs. Keep the page's checks too. Documents, cached pages and requests without the parts header keep the usual order. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
+
+A page marked `.AvailableOffline()` always answers whole, and other pages in an offline-enabled app send the visitor’s scope before the first part or answer whole if the scope is unknown.
+
+Before opting in, finish all header work before the first layout line. Check the page loader, inner layout loaders and middleware. A loader that checks `Response.HasStarted` can silently skip a cookie. A middleware callback registered with `OnStarting` can run before the loader supplies the value it needs. Neither case gives the server a write to detect. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave such pages on whole responses.
+
+When the server detects a late write, it asks the browser to fetch the page once more without parts. The loader can run twice, so keep reads safe to repeat. That server instance remembers the pattern and sends whole responses thereafter. Development logs identify the route and the write.
+
 ### Access checks belong in the page loader too
 
 Put checks that must see every change in authorization conventions, which run on every request, or in the page loader. A layout loader cannot, for three reasons:
 
 - It is skipped while its key holds. A change the key does not hold, such as a membership revoked in the database, goes unseen until the user or the route values change.
 - It sees only its own URL's route values, so it cannot check a deeper value, such as the task in `/projects/[id]/tasks/[taskId]`. Reading that value through `HttpContext` or a self-binding type is not caught at startup, and the check is skipped on navigations within the section.
-- A page's loader runs before its layouts' loaders. A layout that returns `Forbidden` keeps the page's props from the browser, but the page loader has already done its work.
+- For a whole response the page's loader runs before its layouts' loaders. A layout that returns `Forbidden` keeps the page's props from the browser, but the page loader has already done its work.
 
 TaskBoard checks membership in the project layout and again in each page loader below it:
 
@@ -3920,6 +4077,8 @@ public static class HelpCenterEndpoints
 
 `PagePackage`'s version is the assembly's informational version without its `+` suffix. It must equal the npm half's version.
 
+With instant loading, every visitor receives the mount folders in the document, so use public names for route groups and parameters too.
+
 `MapPagePackage` returns a builder that maps everything below the mount:
 
 - `MapPageLoader` and `MapPageAction` take a pattern below the mount (`/` is the mount's own page). They accept only the package's own pages.
@@ -4020,7 +4179,7 @@ A request for a page goes through ASP.NET Core first. The page's endpoint runs t
 - **Document request**, a browser loading the URL: the payload goes to a Node process, the sidecar. The sidecar renders the whole HTML document with React and streams it back. The payload is embedded in the document, and the browser hydrates it. Once the client router runs, `<html>` carries `data-netjes-hydrated`, which end-to-end tests wait for. See [testing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#wait-for-hydration).
 - **Client navigation**, from `<Link>`, `router.push` or a `<Form>` post: the browser asks the same URL for the payload as JSON. No Node process is involved. The browser loads the page module and renders it itself.
 
-Only document requests need the sidecar. Redirects, not-found and forbidden results, authorization and the response status are all decided in .NET before anything is rendered.
+Only document requests need the sidecar. .NET checks authorization before sending layouts. When a page answers in parts, the first layout commits HTTP 200. The final payload can still carry a redirect or an error status.
 
 ## The sidecar pool
 
@@ -4094,6 +4253,12 @@ The check reports:
 - Unhealthy when none is ready.
 
 A process that stopped answering counts as restarting from the moment it is taken out. The template's Docker health check calls `/healthz`. See [deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md#health-checks).
+
+## Navigations in parts
+
+A [loading component](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) works with an ordinary page response. To show a new layout while its page loader is still running, [opt in on that page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first). The router advertises support with `X-Netjes-Parts: 1` when it anticipates a fallback, including on an intent prefetch.
+
+The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. Below a shared `template.tsx` that remounts on navigation, the loading state stays until the page arrives so the template cannot reset an early layout’s state. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream breaks before a preview appears, the browser loads the destination as a document. Once a preview appears, a broken stream brings the previous page back instead. If the router learned of a cookie change while that page was covered, it discards the page and early layouts and [loads the original address as a document](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
 
 ## Streamed documents
 
@@ -4269,9 +4434,9 @@ Both are in the [React API reference](https://raw.githubusercontent.com/DennisVe
 
 ## Error pages
 
-When something fails while Netjes serves a page, Netjes renders the nearest boundary file instead, with the response's status:
+Netjes renders the nearest boundary for the page status. After the first layout has gone out, the HTTP status stays 200 even if the page fails.
 
-- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
+- **An exception in a loader, in an action without JavaScript, or in the React render:** the nearest `error.tsx` above the segment that failed, inside the layouts above it. The page status is 500, or the status of a `BadHttpRequestException`. A layout loader that throws renders the boundary above its own layout.
 - **`Page.NotFound()`, `Page.Forbidden()`, `Page.Unauthorized()`, and empty 401, 403 and 404 responses** (from authorization, say): the nearest `not-found.tsx`, `forbidden.tsx` or `unauthorized.tsx`, else the error page. A user who fails a layout loader's `RequireAuthorization(...)` gets that section's own boundary, or the nearest one above it, inside the layouts above the section. The section's loader never runs.
 - **The error page fails to render too:** `app/global-error.tsx`, without any layout. If that is missing or fails as well, a plain HTML page with the status.
 
@@ -4751,6 +4916,7 @@ Offline pages let a few pages open without a network. Examples are an installed 
   - `unknown` when the server cannot tell the users apart.
 
   Three exceptions. A page with scope `unknown` is never marked `X-Netjes-Offline: 1`. In an app that registers authentication, a page Netjes answers before the app's authentication middleware carries neither header. Redirects and other responses carry no scope.
+- **Offline pages answer whole.** A [navigation in parts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first) to another page sends the scope before the first layout so the worker can clear a previous visitor’s pages.
 - **Your service worker stores and serves.** `offlinePages()` from `netjes/service-worker` takes the worker's events. It stores what the server marked and shows the stored copy when the network fails.
 - **Your pages keep and clear.** `keepOffline()` asks the worker to store pages ahead of time. `clearOffline()` deletes every stored page after a sign-out.
 
@@ -6621,6 +6787,8 @@ See [One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/
 
 ### Sending a visitor to sign in
 
+See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md#one-cookie-scheme) for a login page shared with an API.
+
 Cookie authentication answers a challenged visitor with a redirect to its `LoginPath`. The client router follows that redirect only with a full page load, and a server action's call gets the sign-in page's HTML instead of a failure. `Page.RedirectToSignIn(context, path)` in `OnRedirectToLogin` answers as Netjes's own redirect does:
 
 ```csharp
@@ -6755,7 +6923,7 @@ On client navigations the router sends keys for the layouts it already shows, an
   builder.Services.AddNetjes(options =>
       options.SegmentKeySecret = builder.Configuration["Netjes:SegmentKeySecret"]);
   ```
-- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, which runs on every navigation. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md) explains this.
+- A layout loader binds only the route values of its own URL, and is skipped while they and the user stay the same. An access check on a route value deeper than the layout's URL therefore belongs in the page's loader, where it applies to requests for that page. Back and Forward can show a remembered page without a request or a new access check. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md) explains this.
 
 ## Page packages
 
@@ -7685,6 +7853,8 @@ A cached page's entry is keyed on the host, the path and query string as sent, a
 - Name the query keys each cached page reads with `.CacheQueryKeys(...)`, so other query strings add no entries. See [caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md#query-strings-a-page-does-not-read).
 - Bound the store's size: `SizeLimit` for the in-memory store, the server's memory limit for Redis.
 
+For visitors with a tab open during a deploy, see [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md#visitors-during-a-deploy).
+
 ## Health checks
 
 `AddNetjes()` on the health checks builder adds a check of the Node processes:
@@ -7867,6 +8037,10 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base. See [routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md).
 
+## Navigation response status
+
+Forward `X-Netjes-Parts` and honor `Cache-Control: no-store` on [navigation streams](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#navigations-in-parts). Once the first layout has gone out, access logs show HTTP 200 even if the final payload reports a 404 or a server error. Use application logs to investigate those failures.
+
 ## Streamed responses through proxies
 
 A streamed document sends its shell before its slow parts. A client navigation's payload sends each `Page.Defer` value as it completes. A server-sent event stream sends each event as it happens. A proxy that holds a response until it ends undoes all three, so Netjes tells proxies not to buffer them. See [ADR 0080](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md):
@@ -7909,6 +8083,46 @@ app.MapGet("/api/build-log", async (HttpContext http, CancellationToken cancella
     }
 }).Produces(StatusCodes.Status200OK, contentType: "text/event-stream");
 ```
+
+<!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md -->
+
+# Upgrading
+
+Upgrade the NuGet and npm packages together. Before 1.0 a release can change the API. Read the [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) for each version you cross and keep the previous publish folder, source and lockfile.
+
+## Change versions
+
+Starting with Netjes 0.0.8, every app needs matching React and React DOM releases in the 19.x series from 19.2 onwards, even with instant loading disabled. Upgrade them together with Netjes.
+
+From the app folder, replace `VERSION` with the same released number in both commands.
+
+```bash
+dotnet add package Netjes --version VERSION
+npm install netjes@VERSION 'react@^19.2.0' 'react-dom@^19.2.0'
+npx netjes generate
+npx netjes info
+npx netjes generate --check
+npm run typecheck
+dotnet publish -c Release
+```
+
+Check the versions printed by `info` and run the app's server and browser tests. A mismatch fails `info`. The generated file can stay current across an upgrade. For example, going back from 0.0.7 to 0.0.6 in Depot needs no change to the app's types. Run the check even if the diff is empty.
+
+Check layouts that inspect their children and effects that must restart when a hidden page returns. See [While a page loads](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
+
+## Visitors during a deploy
+
+Keep the Data Protection key ring, application name, cookie scheme and authentication configuration stable. Keep old content-hashed assets available for as long as old tabs may ask for them. The [existing app check](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/scripts/check-existing-app.sh) swaps one process on the same origin. For overlapping instances see [Deployment](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/deployment.md).
+
+- The same cookie signs the visitor in through both changes. When a page request returns a different build version, the browser loads a new document. Unsaved fields can be lost on a document load.
+- A form already open can still post to the same action with its old antiforgery token. Depot keeps its field names, action and validation compatible. Both plain and scripted posts save a valid note or return field errors. A changed action contract can break this.
+- A script unique to the previous publish folder gets a 404 once that folder is gone. An unchanged script still served under its hash remains available.
+
+## Going back
+
+Check database and configuration compatibility before restoring the previous deployment. To rebuild with an earlier version, repeat the commands with that version and undo any source changes it cannot read. Restore the matching lockfile and run `npm ci` to reproduce the original dependencies. Run the checks again.
+
+On Linux, `scripts/check-existing-app.sh` goes from the newest release to a local pack and back. Use `--from 0.0.6 --to 0.0.7` for the two published versions. Depot checks that its project file, npm manifest and generated types return to their original contents. That result applies to this app and these version pairs.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md -->
 
@@ -7955,6 +8169,7 @@ The command never replaces a file that exists. It prints the directory, then eac
 The command checks those paths and that script only. Where `AGENTS.md` names the files in a suite, such as `AppFactory.cs`, or the Playwright config's two servers, it describes what `netjes new` writes. A suite in another place or under another script is not listed: add a line for it to `AGENTS.md`. The check runs when the command writes the file. After you add a suite, compare with `npx netjes agents --force`, as under [After upgrading Netjes](#after-upgrading-netjes). The skill is the same in every app and states those checks for any app.
 
 ## After upgrading Netjes
+See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) for the package commands and checks.
 
 The skill and `AGENTS.md` describe the version that wrote them. The skill belongs to Netjes, so replace it with the installed version's:
 
@@ -8102,6 +8317,14 @@ After a navigation to another page, the router announces the page in a live regi
 
 See [Links](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#links) and [Focus and announcements](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#focus-and-announcements).
 
+#### `useLinkStatus`
+
+```ts
+function useLinkStatus(): { pending: boolean };
+```
+
+Inside a `Link`, `pending` is true from the click through any navigation guard until the navigation finishes or is cancelled. Two links to the same URL are independent. Outside a link it is false. A modified click that opens a new tab leaves it false. See [While a page loads](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads).
+
 #### `useRouter`
 
 ```ts
@@ -8166,11 +8389,11 @@ After a navigation, a refresh or a form post that ended without a page, the page
 - `'refresh'`: `router.refresh()`, including the one a server action asks for.
 - `'submit'`: a form post. Once the server answered a post with a redirect, the post went through. A failure of the page the redirect leads to is `'navigate'`, with that page's `location`.
 
-`status` is the status of the server's answer, or `null` when none came. `location` is the path and query it went to, without the base path.
+`status` is the status of the server's answer, or `null` when the router could not read the page. A missing or interrupted response can give the same result. `location` is the path and query it went to, without the base path.
 
 When it fails:
 
-- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page.
+- A navigation or a refresh fails when no answer comes while the browser is online, or when the server answers with a server error (5xx) that is no page. During a loading preview, a broken or unreadable response also counts as a failure. Without a preview the browser loads that address as a document.
 - A form post also fails on any other answer that is no page: an error, or one that is neither an HTML document nor an attachment.
 - While the browser is offline, a navigation or a refresh that gets no answer loads the URL as a document instead.
 
@@ -9555,6 +9778,14 @@ if (app.GetNetjesCommand() is null) await SeedAsync(app.Services);
 
 ## Pages and loaders
 
+### AnswerInParts
+
+```csharp
+public static RouteHandlerBuilder AnswerInParts(this RouteHandlerBuilder builder)
+```
+
+Chain on `MapPageLoader` to allow a GET with `X-Netjes-Data` and `X-Netjes-Parts: 1` to stream layouts before the page. Requires `InstantLoading` and at least one layout loader to run. Output-cached pages stay whole. See [Sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first) for header restrictions and retries.
+
 ### MapPageLoader
 
 ```csharp
@@ -10652,6 +10883,7 @@ public static class NetjesHeaders
 {
     public const string Data = "X-Netjes-Data";
     public const string ServerTime = "X-Netjes-Now";
+    public const string Parts = "X-Netjes-Parts";
     public const string Segments = "X-Netjes-Segments";
     public const string Antiforgery = "X-Netjes-Antiforgery";
     public const string Cookies = "X-Netjes-Cookies";
@@ -11025,6 +11257,7 @@ See [One URL per page](https://raw.githubusercontent.com/DennisVerhoeven/netjes/
 | `StartupTimeout` | `TimeSpan` | 60 s | How long the sidecar processes get to report ready at startup. Past it the app does not start. |
 | `RenderTimeout` | `TimeSpan` | 15 s | How long a render may take to produce the shell of a streamed document: everything outside Suspense boundaries that are still waiting. A render also waits this long for a restarting process, but a complete document waits up to `StreamTimeout`. In production a health ping waits this long for an answer, and never under 5 seconds. See [rendering](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#restarts). |
 | `StreamTimeout` | `TimeSpan` | 60 s | How long a whole document may take, Suspense boundaries and `Page.Defer` values included. A deferred value not there by then fails. Complete documents (crawlers, `StreamDocuments = false`, export) wait up to this long. |
+| `InstantLoading` | `bool` | `true` | Shows a matching loading component after 100 ms on client navigations. Disabling it also disables navigation responses in parts. |
 | `StreamDocuments` | `bool` | `true` | Streams documents: the shell first, with fallbacks for what is still waiting, then the rest as it is ready. `false` sends every document complete. |
 | `CrawlerUserAgents` | `string` | a regular expression matching search engine bots, social previews, validators and Lighthouse | A regular expression matched against the `User-Agent`, ignoring case. Matching requests get complete documents. |
 | `ClientRenderFallback` | `bool` | `true` | In production, a document request that finds no sidecar process ready gets a shell that .NET writes, and the browser renders the page. `false` waits for a restart, and shows the error page if none comes in time. See [rendering](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md#when-no-sidecar-is-ready). |
@@ -11518,13 +11751,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.7 in /home/me/my-shop
+netjes 0.0.8 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.7, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.7, the version of the npm package
+✓ npm packages: netjes 0.0.8, vite 8.3.5, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.8, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages
@@ -11918,7 +12151,7 @@ npm run dev          # http://localhost:5080
 ## Add it to a project
 
 ```bash
-npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
+npm install netjes@0.0.8 react react-dom zod @tanstack/react-query
 npm install -D vite tailwindcss @tailwindcss/vite
 ```
 
@@ -11948,6 +12181,10 @@ netjes({ packages: ['@acme/help-center'] })
 ```
 
 See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md).
+
+## Navigation feedback
+
+React and React DOM 19.2 or later in the 19.x series are required. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
 
 ## Entry points
 
@@ -11991,11 +12228,11 @@ The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.7 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.8 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.7
-npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.8
+npm install netjes@0.0.8 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp
@@ -12066,7 +12303,7 @@ Image processing for the [Netjes](https://www.nuget.org/packages/Netjes) `<Image
 ## Install
 
 ```bash
-dotnet add package Netjes.Images.SkiaSharp --version 0.0.7
+dotnet add package Netjes.Images.SkiaSharp --version 0.0.8
 ```
 
 ```csharp
@@ -12102,7 +12339,7 @@ Restrict `Netjes:Images:RemoteHosts` to hosts you trust and leave `AllowSvg` off
 
 ## Versions
 
-Use the same version as `Netjes` (0.0.7 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
+Use the same version as `Netjes` (0.0.8 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/SKILL.md -->
 
@@ -12250,7 +12487,7 @@ ASP.NET Core does the routing. Every page file becomes an endpoint with an ordin
 | `page.tsx` | The page for its folder's URL. |
 | `layout.tsx` | Wraps every page below it. Stays mounted across navigations, so its state survives. |
 | `template.tsx` | Like a layout, but remounted on every navigation. |
-| `loading.tsx` | Suspense fallback. Streams first while the page below waits on deferred values or lazy code. |
+| `loading.tsx` | Automatic client navigation feedback after 100 ms and a Suspense fallback for deferred values or lazy code. Keep it safe for every visitor. |
 | `error.tsx` | Error boundary below its layout. Props `{ error, reset }` (`ErrorPageProps`). |
 | `not-found.tsx` | Rendered for `Page.NotFound()` from a loader below it. The root one also renders for unknown URLs, except below a page package's mount, where the package's renders. |
 | `forbidden.tsx`, `unauthorized.tsx` | Rendered for `Page.Forbidden()` and `Page.Unauthorized()`, and for empty 403 and 401 responses from authorization. Without one, the error page renders. |
@@ -12352,8 +12589,8 @@ A bare `<a href>` misses the base path.
 - `usePathname()`, `useSearchParams(schema?)` and `useParams(schema?)` parse values with a schema. Catch-all params are arrays. A search value the schema rejects is dropped, so its default applies. A rejected route param goes to the error page, so constrain route params in C#.
 - `useSelectedLayoutSegment()` and `useSelectedLayoutSegments()` return the active child segment in a layout, for tabs.
 - `useNavigation()` returns `idle`, `loading` or `submitting`, for progress indicators.
-  - A navigation, `refresh()` or form post can get no page: no answer while online, or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
-  - `status` is null for no answer. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
+  - A navigation, `refresh()` or form post can get no page: no answer while online, an unreadable response during a preview or a server error that is no page. Then the page stays and `idle` carries `error: { kind: 'navigate' | 'refresh' | 'submit', status, location }` until the next one starts.
+  - `status` is null when the router could not read the page, even if part of the response arrived. A post the server redirected went through, so a failure of the page it leads to is `'navigate'`.
   - Show the error in the app's shell. For a refresh, offer Try again with `router.refresh()`.
   - `refresh()` never rejects: read its failure here, not in a `catch`.
   - An offline browser still loads the URL as a document.
@@ -12455,7 +12692,7 @@ So under `MapPages().RequireAuthorization()`, the root `unauthorized.tsx` render
 
 `Page.Render(pattern)` from a minimal API runs the page's layout loaders under that endpoint's authorization. Protect it as the page is.
 
-A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: a page's loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
+A check that depends on data (is this user a member of this project?) goes in the page loader as well as the layout loader: on whole responses the page loader runs before its layouts' loaders, and a layout loader is skipped on client navigations within its section while its own route values, the user and the roles stay the same. It binds only its own URL's route values, so it cannot check a deeper one.
 
 ## Page packages
 
@@ -12493,6 +12730,14 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 ## More
 
 [Routing](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/routing.md), [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md) and [Metadata](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/metadata.md) in the guides, and the [React API](https://github.com/DennisVerhoeven/netjes/blob/main/docs/reference/react-api.md) for every component and hook.
+
+## While a page loads
+
+A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
+
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. The address normally changes with the fallback. A push waits for the page if an early change could remove a Forward entry. Once a preview adds a history entry, Back brings the covered page back, but while the address waits, Back follows the browser’s history and can leave the document. If the router detected a cookie change while the page was covered, it reloads the document on failure. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks again just before showing a preview or an early layout. Make subscriptions safe to restart. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
+
+Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/caching-and-streaming.md#sending-layouts-first) is a separate choice per page.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/data-and-actions.md -->
 
@@ -12923,6 +13168,12 @@ self.addEventListener('message', (e) => offline.message(e));
 
 [Rendering and streaming](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/rendering-and-streaming.md), [Caching](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/caching.md), [Offline pages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/offline.md) and [Static export](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/static-export.md) in the guides.
 
+## Sending layouts first
+
+Loading feedback works with whole responses. Chain `.AnswerInParts()` on a page's `MapPageLoader(...)` only when it can send layouts before the page. With `X-Netjes-Parts: 1` on an eligible GET, uncached layouts run sequentially from the outside in, then the page loader. Authorize each layout's data independently. A refusal stops the chain. Cached pages stay whole. A layout with deferred props and all layouts below it wait for the page payload, which owns the deferred values.
+
+Finish all header work before the first layout line, including in middleware, inner layouts and the page. A cookie guarded by `!Response.HasStarted` can silently disappear. An `OnStarting` callback can run before the loader supplies its value. Middleware that kept a response collection before the endpoint started can catch and suppress a rejected write through that collection. The endpoint cannot detect this either. Leave those pages on whole responses. A detected late write causes a single whole retry and whole responses for that pattern on this server thereafter. A loader can run twice, so keep reads safe to repeat.
+
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/references/testing.md -->
 
 # Testing
@@ -13330,6 +13581,9 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0083 – Image sources are public and private endpoints transform their own files](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md): a public source resolves a version before the optimizer looks up the variant, and an app can resize a private file in its own permission-checked endpoint.
 - [0084 – Social images live on the route](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0084-social-images-live-on-the-route.md): static and generated social images follow the route tree and merge before explicit page metadata. Generated images use the Node sidecar with an optional C# loader.
 - [0085 – Social image ownership follows routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0085-social-image-ownership-follows-routing.md): generated images and static export use the live route winner, static image builds vary the page cache, and offline eligibility stays independent of image descriptions.
+- [0086 – An app from before Netjes is checked from packages outside the solution](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0086-an-app-from-before-netjes-is-checked-from-packages-outside-the-solution.md): check the tutorial against a copy of Depot.
+- [0087 – The browser guesses a loading state, the server still owns routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0087-the-browser-guesses-a-loading-state.md)
+- [0088 – A navigation's answer can come in parts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0088-a-navigations-answer-can-come-in-parts.md)
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -13340,6 +13594,32 @@ A decision that a newcomer would not guess, or that was chosen over a real alter
 All notable changes to Netjes are recorded here: the `netjes` npm package and the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages, which are released together under one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a new version can change the API; its entry says what to do.
 
 ## [Unreleased]
+
+## [0.0.8] - 2026-12-18
+
+### Changed
+
+- Upgrade React and React DOM together to 19.2 or newer in the 19.x series. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same HTML elements. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives.
+- Check layouts that read the type or props of `children` to identify a page. With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, React wraps the page and each nested layout even before a click. The wrapper can be the direct child or sit inside the layout’s own template, error boundary or Suspense. A layout can silently stop recognizing the page and reset a form. Pass the information it needs through React context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
+- A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips the loading state and early layouts while any text field, select or editable area has focus, unless submitting its own form started the navigation.
+- Signing in or out through a Netjes action or form notifies this tab and, through `BroadcastChannel`, other tabs. If your own endpoint or another program changes the cookie, reload affected documents because the router cannot see that change.
+- When the router detects a cookie change during a loading preview, the router discards the covered page and early layouts. If the visit ends without a new page, the browser reloads the original address as a document. A page still on screen keeps its state and action result while it refreshes.
+- Pages marked `.AvailableOffline()` always answer whole. Other pages in an app with offline support send the visitor’s scope before streaming layouts or answer whole when the scope is unknown.
+- Apps with a `loading.tsx` get [loading feedback](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address normally changes with the fallback. For a push, it waits for the page if an early change could remove a Forward entry. Back cancels a preview that added a history entry. While the address waits, Back can leave the document. If the address already changed, Reload opens that address and a failed visit can leave it in Forward history. The preview scrolls to the top for a normal link and takes focus if the focused control disappears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
+- If a page response breaks off or cannot be read during a preview, the previous page returns unless discarded after a cookie change, and `useNavigation().error.status` is `null`. Without a preview the browser loads the address as a document.
+- With instant loading enabled, prefetch GETs and navigation GETs eligible for a loading preview send `X-Netjes-Parts: 1`, even when the server answers whole. Forward the header through proxies, respect `Vary` and `Cache-Control: no-store`, and disable response buffering to show layouts as they arrive.
+
+### Added
+
+- [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) covers routes, sign-in and tests. [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) covers moving both packages and going back.
+
+- `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
+- A page loader can opt in to [sending layouts first](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.
+
+### Fixed
+
+- When Back or Forward needs a server request, a redirect now updates the address of that history entry. If the destination downloads a file instead, the browser returns to the entry for the page still on screen.
+- After the router detects a cookie change, opening an intercepted route while the page refreshes can no longer bring the previous account’s page back on Back. The destination opens as a full page.
 
 ## [0.0.7] - 2026-12-12
 
@@ -13625,7 +13905,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
@@ -13664,13 +13945,14 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - [Static](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) and [generated](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) social images beside routes (`opengraph-image`, `twitter-image`), with optional C# loaders and cache tags.
   - The .NET 10.0.16 runtime and SDK 10.0.405 update.
 
+- **Instant loading.** [Loading components](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) appear during client navigation. Pages can opt in to sending layout data before the page.
+
 ## Next
 
 - **Apps without Node in production.** An option to render every page in the browser, so an app runs on .NET alone. It uses the client-rendered document Netjes already serves while no Node process is ready.
   - Kept: loaders, actions, typed props and client navigation.
   - Lost: HTML for crawlers and link previews, the metadata in that HTML, forms that work before the JavaScript loads, and caching of documents. A client-rendered document goes out `no-store`. Data payloads can still be cached.
   - It revisits [ADR 0001](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0001-react-renders-in-node-sidecars.md), which chose server rendering, so it starts with a new decision record.
-- **Instant loading.** On a client navigation, show the target's `loading.tsx` at once inside the layouts it shares with the current page. Then stream in the layout loaders' props and the page as they are ready, instead of waiting for the whole payload.
 - **Caching depth.**
   - Stale-while-revalidate for cached pages, and cache profiles.
   - Revalidation by route pattern or layout.

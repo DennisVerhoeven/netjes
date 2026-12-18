@@ -11,6 +11,7 @@ Read [docs/architecture.md](docs/architecture.md) before any structural change. 
 | `src/Netjes/` | The ASP.NET Core library: routing (`Routing/`), rendering and the payload (`Rendering/`), the sidecar pool (`Sidecar/`), typegen (`TypeGen/`), images, export, server actions |
 | `src/Netjes.Images.SkiaSharp/` | The optional SkiaSharp image processor |
 | `packages/netjes/` | The npm package: the Vite plugin (`vite/`), the client router and components (`src/`, compiled into `dist/`, which the package exports), the sidecar (`sidecar/server.mjs`), the CLI (`cli/`), the app template (`template/`), the skill for agents building apps (`skills/netjes/`) |
+| `tests/fixtures/existing-app/` | Depot, a parcel tracker tested before and after adding Netjes |
 | `tests/Netjes.Tests/` | xUnit tests for the library: endpoints, rendering, typegen golden files, sidecar lifecycle, and `Packaging/` (build targets, the template's project file, the Docker images of the template and the examples, the template's Compose files) |
 | `tests/TaskBoard.Tests/`, `tests/Blog.Tests/` | The examples' server tests. TaskBoard's run against Postgres in Testcontainers. Both include the mounted help center's tests |
 | `examples/Blog/`, `examples/TaskBoard/` | Example apps with Vitest and Playwright suites. TaskBoard has Docker Compose for development and production |
@@ -41,6 +42,7 @@ npm run typecheck                              # strict TypeScript in every work
 cd examples/Blog && npm run test:e2e           # Playwright, dev and production servers
 cd examples/TaskBoard && npm run test:e2e      # Playwright, with a throwaway Postgres; its guard spec in Firefox and WebKit too
 scripts/check-packages.sh                      # pack, scaffold, publish and serve an npm app with a mounted page package, run its tests, type check and Playwright suite, then check a pnpm workspace
+scripts/check-existing-app.sh                  # install in Depot, upgrade and return (Linux)
 npm run docs:check                             # llms.txt and llms-full.txt match the docs, and every link resolves
 cd bench/netjes && npm test                    # the benchmark harness (not a workspace, so not in the root npm test)
 cd bench/netjes && npm run typecheck           # the harness's JavaScript, strict, from its JSDoc types
@@ -72,6 +74,11 @@ TaskBoard
   prod server             8091                      E2E_PROD_PORT
   Vite                    8190                      E2E_VITE_PORT
   Postgres                8432                      E2E_DB_PORT
+scripts/check-existing-app.sh
+  published app           5390                      CHECK_EXISTING_APP_PORT
+  development             5391                      CHECK_EXISTING_APP_DEV_PORT
+  Vite                    5392                      CHECK_EXISTING_APP_VITE_PORT
+  open tab                5393                      CHECK_EXISTING_APP_TAB_PORT
 scripts/check-packages.sh
   published app           5399                      CHECK_PACKAGES_PORT
   new app's dev server    5396                      CHECK_PACKAGES_E2E_DEV_PORT

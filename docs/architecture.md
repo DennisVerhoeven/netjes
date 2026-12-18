@@ -6,7 +6,7 @@ Netjes is a React page framework hosted by ASP.NET Core, in three parts:
 
 - **.NET** owns the request. It matches the URL against routes derived from the files in `app/`, runs the page's C# loader or action, and decides the response.
 - **The sidecar** is one or more Node processes next to the app. Each turns a page payload into a complete HTML document, because rendering React needs a JavaScript engine.
-- **The client router** runs in the browser. It hydrates that document, then handles each later navigation by asking .NET for the next page's payload as JSON.
+- **The client router** runs in the browser. It hydrates that document, then requests page payloads from .NET. Back and Forward can show a remembered page without a request.
 
 ## Containers
 
@@ -181,6 +181,8 @@ sequenceDiagram
 
 One endpoint serves both. The `X-Netjes-Data` header selects JSON over HTML, and responses carry `Vary: X-Netjes-Data, X-Netjes-Segments`.
 
+For a likely loading state the router also sends `X-Netjes-Parts: 1`. After 100 ms it can hide the old subtree with React Activity and show the fallback under shared layouts. Before showing the fallback or an early layout it checks for active navigation guards so the reader can still answer a confirmation. On [opted-in pages](decisions/0088-a-navigations-answer-can-come-in-parts.md) the endpoint filter runs layout loaders before the page loader. The first layout commits headers including the antiforgery cookie, no-store and Vary including the parts header. Later layouts extend the branch. The final payload decides the page and status. A detected late header write requests a whole response and disables streaming for that pattern.
+
 Redirects come back as `{ kind: "redirect" }` payloads, which the router follows. For the URL a redirect or a server action's redirect sent it to, the router sends `X-Netjes-Redirected: 1`. `RedirectTargets`, the middleware right after routing in `UseNetjes`, lets such a request go on to a page only. If routing chose another endpoint (a file, a minimal API, `Page.Render` from one), the not-found fallback or nothing, it does not run the endpoint. It answers `{ kind: "document" }`, kept out of every cache. The router then loads the URL as a document, where the endpoint runs once.
 
 The router loads a full page when:
@@ -297,7 +299,7 @@ A router that gets the message:
 - Clears its query cache through the same `onCookiesChanged` listeners.
 - Refreshes the page on screen, keeping the prefetches it started over. It skips the refresh when a navigation it started over, or a form post, is on its way. The post's answer is shown as it came, as in the tab that made the call.
 
-A router never posts on a message, and a channel does not receive its own message, so the tabs never answer each other. One change costs every other tab one request. A router closes its channel when it hands its tab to a document a form post answered, and when it unmounts. Without `BroadcastChannel` nothing is posted, and the other tabs keep their memory and query cache. Their layout keys still load layouts again on the next click.
+A router never posts on a message, and a channel does not receive its own message, so the tabs never answer each other. A router closes its channel when it hands its tab to a document a form post answered, and when it unmounts. Without `BroadcastChannel` nothing is posted, and the other tabs keep their memory and query cache. Their layout keys still load layouts again on the next click.
 
 ### Holding a navigation
 
@@ -630,7 +632,7 @@ The output cache keys a payload by which of the page's layout loaders the client
 
 These rules hold however a page is output-cached. See [Output caching](#output-caching). A loader that returns `NotFound`/`Forbidden`/`Unauthorized`, or throws, renders the nearest boundary file above the failing segment.
 
-The client never matches routes itself. It asks the server for every navigation and gets the page module path in the payload. See [ADR 0002](decisions/0002-server-owns-routing.md).
+The client [guesses only a loading state](decisions/0087-the-browser-guesses-a-loading-state.md) from module names. The server supplies the page module path in the payload. A prefetched or remembered page needs no new request. See [ADR 0002](decisions/0002-server-owns-routing.md).
 
 ## The payload
 
@@ -645,6 +647,8 @@ Every payload carries `route`, `page`, `segments`, `props`, `params`, `shared`, 
 
 A document request also carries a `document` section with:
 
+- `localeParameter` when the configured locale route parameter differs from `lang`. With `PrefixDefaultLocale = false`, `unprefixedLocales` lists the supported language prefixes, default first, so the browser can recognize an omitted prefix.
+- `mountFolders` for instant loading with page packages. It maps npm names to folders below the app directory when a prefix contains groups or parameters. An empty map means all mount URLs give their folders directly. Without the map, the browser skips the guess for a document with mounts.
 - the assets;
 - the error page;
 - the image optimiser's path and widths;

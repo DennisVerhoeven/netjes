@@ -387,6 +387,8 @@ public static class HelpCenterEndpoints
 
 `PagePackage`'s version is the assembly's informational version without its `+` suffix. It must equal the npm half's version.
 
+With instant loading, every visitor receives the mount folders in the document, so use public names for route groups and parameters too.
+
 `MapPagePackage` returns a builder that maps everything below the mount:
 
 - `MapPageLoader` and `MapPageAction` take a pattern below the mount (`/` is the mount's own page). They accept only the package's own pages.

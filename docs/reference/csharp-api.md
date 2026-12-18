@@ -134,6 +134,14 @@ if (app.GetNetjesCommand() is null) await SeedAsync(app.Services);
 
 ## Pages and loaders
 
+### AnswerInParts
+
+```csharp
+public static RouteHandlerBuilder AnswerInParts(this RouteHandlerBuilder builder)
+```
+
+Chain on `MapPageLoader` to allow a GET with `X-Netjes-Data` and `X-Netjes-Parts: 1` to stream layouts before the page. Requires `InstantLoading` and at least one layout loader to run. Output-cached pages stay whole. See [Sending layouts first](../guides/data-loading.md#sending-layouts-first) for header restrictions and retries.
+
 ### MapPageLoader
 
 ```csharp
@@ -1231,6 +1239,7 @@ public static class NetjesHeaders
 {
     public const string Data = "X-Netjes-Data";
     public const string ServerTime = "X-Netjes-Now";
+    public const string Parts = "X-Netjes-Parts";
     public const string Segments = "X-Netjes-Segments";
     public const string Antiforgery = "X-Netjes-Antiforgery";
     public const string Cookies = "X-Netjes-Cookies";

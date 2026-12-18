@@ -13,6 +13,7 @@ Four groups follow how an app is made: build, render, publish, run.
 
 ### Build
 
+- [Existing apps](guides/existing-apps.md): keep the app’s endpoints, cookie sign-in and tests.
 - [Routing](guides/routing.md): the `app/` file conventions, dynamic and catch-all segments, one URL per page, parallel and intercepting routes, base paths, endpoints next to pages and route warnings. Also redirects and 410 responses for missing addresses (`MapNotFoundHandler`), the client router and its hooks, and focus and announcements after a navigation. Locales cover the redirect to the visitor's locale, the default locale without a prefix and `hreflang` alternates.
 - [Data loading](guides/data-loading.md): page and layout loaders, shared props, public configuration, generated types and schemas, typed URLs for the app's endpoints, and TanStack Query seeded from C#.
 - [Actions and forms](guides/actions-and-forms.md): server actions, validation, `<Form>` and page actions, forms without JavaScript, antiforgery, revalidation, signing in and out, uploads and downloads.
@@ -36,6 +37,7 @@ Four groups follow how an app is made: build, render, publish, run.
 - [Security](guides/security.md): the default headers, Content-Security-Policy in production and in Development with the warnings Netjes logs, zod without compiled parsers in the browser, antiforgery and origin checks, body limits, redirects and the other defaults.
 - [Testing](guides/testing.md): component and page tests with Vitest and `netjes/testing`, a page's whole document with `renderDocument`, C# tests of loaders and actions, Playwright, waiting for hydration and the checks for CI. It includes failing queries, fake timers and the test project a new app has.
 - [Deployment](guides/deployment.md): publishing, Docker, configuration, several instances behind a load balancer, health checks, telemetry, and proxies with streamed responses.
+- [Upgrading](guides/upgrading.md): change both packages, keep sign-in and go back.
 - [Coding agents](guides/coding-agents.md): `llms.txt`, the `AGENTS.md` and skill that new apps get, and `netjes agents` for existing ones.
 
 ## Reference
@@ -141,6 +143,9 @@ Each record states the decision, the alternatives and the consequences. [The dec
 - [0083 – Image sources are public and private endpoints transform their own files](decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)
 - [0084 – Social images live on the route](decisions/0084-social-images-live-on-the-route.md)
 - [0085 – Social image ownership follows routing](decisions/0085-social-image-ownership-follows-routing.md)
+- [0086 – An app from before Netjes is checked from packages outside the solution](decisions/0086-an-app-from-before-netjes-is-checked-from-packages-outside-the-solution.md)
+- [0087 – The browser guesses a loading state, the server still owns routing](decisions/0087-the-browser-guesses-a-loading-state.md)
+- [0088 – A navigation's answer can come in parts](decisions/0088-a-navigations-answer-can-come-in-parts.md)
 
 ## The project
 

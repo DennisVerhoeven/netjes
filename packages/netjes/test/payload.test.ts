@@ -159,6 +159,23 @@ describe('parseInitialPayload', () => {
     errorPage: { page: 'app/error.tsx', segments: [] },
   };
 
+  it('reads the unprefixed language and its supported prefixes once', () => {
+    const unprefixedLocales = ['en','nl'];
+    expect(parseInitialPayload({...page,document:{...document,unprefixedLocales}}).document.unprefixedLocales).toEqual(unprefixedLocales);
+    expect(() => parseInitialPayload({...page,document:{...document,unprefixedLocales:[1]}})).toThrow(PayloadError);
+  });
+
+  it('reads the configured locale parameter only from the document', () => {
+    expect(parseInitialPayload({...page,document:{...document,localeParameter:'culture'}}).document.localeParameter).toBe('culture');
+    expect(() => parseInitialPayload({...page,document:{...document,localeParameter:3}})).toThrow(PayloadError);
+  });
+
+  it('reads mount folders only from a document map of strings', () => {
+    const mountFolders = {help:'(site)/help'};
+    expect(parseInitialPayload({...page,document:{...document,mountFolders}}).document.mountFolders).toEqual(mountFolders);
+    expect(() => parseInitialPayload({...page,document:{...document,mountFolders:{help:3}}})).toThrow(PayloadError);
+  });
+
   it('requires the document section', () => {
     expect(() => parseInitialPayload(page)).toThrow(PayloadError);
     expect(parseInitialPayload({ ...page, document }).document.assets.scripts).toEqual(['/entry.js']);

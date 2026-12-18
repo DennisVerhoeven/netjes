@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Netjes.Tests.Endpoints;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Netjes.Tests.Routing;
 
@@ -45,12 +46,14 @@ public class SegmentFixtureTests
 
         var payload = app.Renderer.LastPayload;
         Assert.Equal(expected.Page, (string?)payload["page"]);
+        Assert.True(expected.PageKind != null || expected.Files.Contains(expected.Page) || packages.Count > 0);
         Assert.Equal(expected.Route, (string?)payload["route"]);
         Assert.Equal(expected.PageKind, (string?)payload["pageKind"]);
         Assert.Equal(expected.Status, (int?)payload["status"]);
         AssertSameJson("params", expected.Params, payload["params"]);
         AssertSameJson("segments", expected.Segments, payload["segments"]);
         AssertSameJson("mounts", expected.Mounts, payload["mounts"]);
+        AssertSameJson("document.mountFolders", expected.MountFolders, payload["document"]?["mountFolders"]);
     }
 
     private static void AssertSameJson(string what, JsonNode? expected, JsonNode? actual) =>
@@ -64,7 +67,7 @@ public class SegmentFixtureTests
         return JsonSerializer.Deserialize<SegmentCases>(File.ReadAllText(path), Web)!.Cases;
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -76,6 +79,51 @@ public class SegmentFixtureTests
 
         throw new InvalidOperationException("Repository root not found.");
     }
+
+    [Fact]
+    public async Task BrowserCandidatesMatchTheEndpointWinner()
+    {
+        var path = Path.Combine(RepoRoot(), "packages", "netjes", "test", "fixtures", "segments", "cases.json");
+        var guesses = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!["guesses"]!.AsArray();
+        foreach (var item in guesses)
+        {
+            var guess = item!.Deserialize<Guess>(Web)!;
+            await using var app = await TestApp.StartAsync(guess.Files.Where(f => f.StartsWith("app/", StringComparison.Ordinal)).ToArray(),
+                prepareRoot: root =>
+                {
+                    foreach (var name in (guess.MountFolders ?? []).Keys)
+                    {
+                        var prefix = name + "/app/";
+                        TestPagePackage.Install(root, guess.Files.Where(f => f.StartsWith(prefix, StringComparison.Ordinal))
+                            .Select(f => f[prefix.Length..]).ToArray(), name);
+                    }
+                },
+                map: a =>
+                {
+                    foreach (var (name, folder) in guess.MountFolders ?? [])
+                    {
+                        a.MapPagePackage(new PagePackage(name, typeof(TestPagePackage).Assembly), "/" + folder);
+                    }
+                },
+                services: s => s.AddNetjesLocalization(o =>
+                {
+                    o.SupportedCultures = ["en", "nl"];
+                    o.RouteParameter = guess.LocaleParameter ?? "lang";
+                    o.PrefixDefaultLocale = guess.PrefixDefaultLocale;
+                }),
+                configureApp: a => a.UseNetjesLocalization());
+            var payload = await app.GetDataJsonAsync(guess.Url);
+            Assert.Equal(guess.Page, (string?)payload["page"]);
+            if (guess.Locale != null) Assert.Equal(guess.Locale, (string?)payload["locale"]);
+            if (guess.Page == null) continue;
+            await app.GetDocumentAsync(guess.Url);
+            Assert.Equal(guess.LocaleParameter, (string?)app.Renderer.LastPayload["document"]?["localeParameter"]);
+            AssertSameJson("mounts", item!["mounts"], payload["mounts"]);
+        }
+    }
+
+    private sealed record Guess(string Url, string[] Files, string? Page, string? Locale,
+        string? LocaleParameter, Dictionary<string, string>? MountFolders, bool PrefixDefaultLocale = true);
 
     private sealed record SegmentCases(IReadOnlyList<SegmentCase> Cases);
 
@@ -91,7 +139,8 @@ public class SegmentFixtureTests
         int Status,
         JsonArray Segments,
         IReadOnlyList<PackageCase>? Packages,
-        JsonObject? Mounts);
+        JsonObject? Mounts,
+        JsonObject? MountFolders);
 
     /// <summary>A page package, installed with <paramref name="Files"/> in its <c>app</c> folder and mounted at <paramref name="Prefix"/>.</summary>
     private sealed record PackageCase(string Name, string Prefix, IReadOnlyList<string> Files);

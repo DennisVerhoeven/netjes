@@ -649,3 +649,47 @@ describe('the focus after a navigation', () => {
     expect(document.activeElement).toBe(menu);
   });
 });
+
+it.each(['success', 'failure', 'Back'])('keeps focus and announces only a committed page on %s', async outcome => {
+  const success = outcome === 'success';
+  vi.useFakeTimers();
+  try {
+    history.replaceState(null, '', '/');
+    const initial = payload('index','/');
+    const loader = createModuleLoader({
+      ...modules,
+      '/app/page.tsx': async () => ({default: () => <Link href="/about" prefetch="none">Go</Link>}),
+      '/app/about/loading.tsx': async () => ({default: () => <p>Waiting</p>}),
+    });
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    vi.spyOn(window, 'fetch').mockReturnValue(pending);
+    vi.spyOn(history,'go').mockImplementation(() => {});
+    const scroll = vi.spyOn(window,'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('scrollY', 310);
+    render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null}/>);
+    const previous = history.state;
+    const link = screen.getByText('Go');
+    link.focus();
+    act(() => link.click());
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    const busy = screen.getByText('Waiting').closest('[aria-busy="true"]');
+    expect(busy).toBeTruthy();
+    expect(document.activeElement).toBe(busy);
+    expect(announcer().textContent).toBe('');
+    expect(scroll).toHaveBeenCalledWith(0,0);
+    if (outcome === "Back") {
+      history.replaceState(previous, "", "/");
+      act(() => { window.dispatchEvent(new PopStateEvent("popstate", {state: previous})); });
+    }
+    await act(async () => finish(success ? Response.json(payload('about','/about')) : new Response('',{status:503})));
+    expect(announcer().textContent !== '').toBe(success);
+    if (success) expect(document.activeElement).toBe(document.body);
+    if (!success) expect(document.activeElement).toBe(link);
+    if (!success) expect(scroll).toHaveBeenLastCalledWith(0, 310);
+    expect(scroll).toHaveBeenCalledTimes(success ? 1 : 2);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

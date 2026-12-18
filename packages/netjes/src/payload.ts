@@ -181,6 +181,13 @@ export type DocumentInfo = {
   nonce?: string;
   /** Where `<WebVitals />` reports to, when the server collects web vitals. */
   vitalsEndpoint?: string;
+  instantLoading?: boolean;
+  /** The route parameter for localized pages, omitted for the default name lang. */
+  localeParameter?: string;
+  /** Accepted language prefixes when the first (default) language can omit its prefix. */
+  unprefixedLocales?: string[];
+  /** Mount folders relative to appDir for groups and parameters. An empty map confirms all mounts are literal. */
+  mountFolders?: Record<string, string>;
   /**
    * No sidecar was ready to render this document, so the server sent it without the page: the client entry renders
    * it instead of hydrating.
@@ -541,9 +548,32 @@ export function parseInitialPayload(value: unknown): InitialPayload {
     };
   }
   if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
+  if (document.unprefixedLocales != null) info.unprefixedLocales = strings(document.unprefixedLocales, 'document.unprefixedLocales');
+  if (document.localeParameter != null) info.localeParameter = string(document.localeParameter, 'document.localeParameter');
+  if (document.mountFolders != null) {
+    info.mountFolders = Object.fromEntries(
+      Object.entries(object(document.mountFolders, 'document.mountFolders')).map(([name, folder]) =>
+        [name, string(folder, `document.mountFolders.${name}`)]),
+    );
+  }
+  if (document.instantLoading === false) info.instantLoading = false;
   if (document.clientRender !== undefined && document.clientRender !== null) {
     if (typeof document.clientRender !== 'boolean') fail('document.clientRender must be a boolean');
     if (document.clientRender) info.clientRender = true;
   }
   return { ...pagePayload(json), document: info };
+}
+
+export function parseLayout(value: unknown) {
+  const json = object(value, 'layout');
+  return {
+    page: string(json.page, 'page'),
+    version: string(json.version, 'version'),
+    segments: segments(json.segments, 'segments'),
+    params: params(json.params),
+    context: {
+      ...(json.locale == null ? {} : { locale: languageTag(json.locale, 'locale') }),
+      ...(json.mounts == null ? {} : { mounts: mounts(json.mounts) }),
+    },
+  };
 }

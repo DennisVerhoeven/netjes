@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { createModuleLoader } from '../src/modules.ts';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Form, SubmitButton } from '../src/form.tsx';
 import { Image } from '../src/image.tsx';
-import { Link } from '../src/link.tsx';
+import { Link, useLinkStatus } from '../src/link.tsx';
+import { RouterProvider, useNavigationGuard } from '../src/router.tsx';
 import { mounted } from '../src/mounted.tsx';
 import { createTestApp } from '../src/testing.tsx';
 
@@ -185,4 +187,97 @@ describe('Link', () => {
     expect(button.current).toBe(screen.getByRole('button', { name: 'Search' }));
     expect(image.current).toBe(screen.getByRole('img', { name: 'Hero' }));
   });
+});
+
+it('only the clicked link waits for its guard, even with identical destinations', async () => {
+  let stay!: () => void;
+  let renders = 0;
+  function Guard() {
+    useNavigationGuard({when:true, onAttempt: attempt => { stay = attempt.stay; }});
+    return null;
+  }
+  function Label({name}: {name:string}) {
+    if (name === 'other') renders++;
+    return <span>{name}{useLinkStatus().pending ? ' waiting' : ''}</span>;
+  }
+  render(<><Guard/><Label name="outside"/>
+    <Link href="/same"><Label name="first"/></Link>
+    <Link href="/same"><Label name="second"/></Link>
+    <Link href="/other"><Label name="other"/></Link>
+  </>, {wrapper:createTestApp().Wrapper});
+  const before = renders;
+  fireEvent.click(screen.getByText('first'), {ctrlKey:true});
+  expect(screen.queryByText('first waiting')).toBeNull();
+  fireEvent.click(screen.getByText('first'));
+  expect(screen.getByText('first waiting')).toBeTruthy();
+  expect(screen.getByText('second')).toBeTruthy();
+  expect(screen.getByText('outside')).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByText('second')); });
+  expect(screen.getByText('first')).toBeTruthy();
+  expect(screen.getByText('second waiting')).toBeTruthy();
+  expect(renders).toBe(before);
+  await act(async () => { fireEvent.click(screen.getByText("other")); });
+  expect(screen.getByText("second")).toBeTruthy();
+  expect(screen.getByText("other waiting")).toBeTruthy();
+  await act(async () => stay());
+  expect(screen.getByText("other")).toBeTruthy();
+  expect(screen.getByText('second')).toBeTruthy();
+});
+
+it('clears only the pending link when the navigation fails', async () => {
+  let renders = 0;
+  function Other() {
+    renders++;
+    return <span>{useLinkStatus().pending ? 'Also sending' : 'Sibling'}</span>;
+  }
+  function Status() {
+    return <span>{useLinkStatus().pending ? 'Sending' : 'Ready'}</span>;
+  }
+  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{} };
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default: () => <><Link href="/down"><Status/></Link><Link href="/down"><Other/></Link></>}),
+  });
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const request = vi.spyOn(window, 'fetch').mockReturnValue(pending);
+  try {
+    render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null}/>);
+    const before = renders;
+    fireEvent.click(screen.getByText('Ready'));
+    expect(screen.getByText('Sending')).toBeTruthy();
+    expect(screen.getByText('Sibling')).toBeTruthy();
+    expect(renders).toBe(before);
+    await act(async () => finish(new Response('',{status:503})));
+    expect(screen.getByText('Ready')).toBeTruthy();
+    expect(renders).toBe(before);
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it('settles a superseded link before its unfinished prefetch answers', async () => {
+  function Label({name}: {name:string}) {
+    return <span>{name}{useLinkStatus().pending ? ' waiting' : ''}</span>;
+  }
+  const initial = {kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{}};
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default: () => <>
+      <Link href="/first"><Label name="first"/></Link>
+      <Link href="/second"><Label name="second"/></Link>
+    </>}),
+  });
+  const request = vi.spyOn(window, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+  try {
+    render(<RouterProvider initial={initial} initialModules={await loader.loadRoute(initial)} loader={loader} errorPage={null}/>);
+    fireEvent.mouseEnter(screen.getByText('first'));
+    expect(request).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText('first'));
+    expect(screen.getByText('first waiting')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('second waiting')).toBeTruthy();
+    expect(screen.queryByText('first waiting')).toBeNull();
+  } finally {
+    request.mockRestore();
+  }
 });

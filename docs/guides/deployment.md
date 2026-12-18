@@ -240,6 +240,8 @@ A cached page's entry is keyed on the host, the path and query string as sent, a
 - Name the query keys each cached page reads with `.CacheQueryKeys(...)`, so other query strings add no entries. See [caching](caching.md#query-strings-a-page-does-not-read).
 - Bound the store's size: `SizeLimit` for the in-memory store, the server's memory limit for Redis.
 
+For visitors with a tab open during a deploy, see [Upgrading](upgrading.md#visitors-during-a-deploy).
+
 ## Health checks
 
 `AddNetjes()` on the health checks builder adds a check of the Node processes:
@@ -421,6 +423,10 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 ```
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base. See [routing](routing.md).
+
+## Navigation response status
+
+Forward `X-Netjes-Parts` and honor `Cache-Control: no-store` on [navigation streams](rendering-and-streaming.md#navigations-in-parts). Once the first layout has gone out, access logs show HTTP 200 even if the final payload reports a 404 or a server error. Use application logs to investigate those failures.
 
 ## Streamed responses through proxies
 

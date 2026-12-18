@@ -23,6 +23,7 @@ Run what the change touches. Before a merge to `main`, run all of it.
 | TaskBoard end to end | `cd examples/TaskBoard && CI=1 npm run test:e2e` | Starts and removes a throwaway Postgres (8432, or `E2E_DB_PORT`). Runs every spec in Chromium. Runs the guard spec (`e2e/guard.spec.ts`: holding links, Back and Forward) in Firefox against the production server, and in WebKit against the development server. WebKit keeps no `Secure` cookie over plain http. |
 | Benchmark harness | `cd bench/netjes && npm test && npm run typecheck` | The load generator's tests and its JSDoc type check. `bench/netjes` is not a workspace, so the root commands leave it out. `BENCH_TEST_PORT_BASE` puts its test servers on fixed ports. |
 | Packages | `scripts/check-packages.sh` | Packs the packages, scaffolds an app and checks it, then checks a pnpm workspace. See "The package check". |
+| Existing app | `scripts/check-existing-app.sh` | Install from the guide, upgrade and return with a tab open. |
 | Script tests | `node --test scripts/test/*.test.mjs` | See "The script tests". `npm test` runs them too. |
 
 The golden files fail their tests when stale, and `UPDATE_GOLDEN=1` rewrites them. [AGENTS.md](../../../AGENTS.md#generated-files) lists them.
