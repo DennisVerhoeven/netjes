@@ -47,6 +47,14 @@ it('reads the language folder and a language in any case, and spells the languag
   expect(guess('/PT-br/store', {locale:'en', localeAlternates:{en:'/en','pt-BR':'/pt-BR'}})).toMatchObject({page:files[1], mounts:{pkg:'/pt-BR/shop'}});
 });
 
+it('declines an address with an empty segment or an escaped slash, which the server routes as it stands', () => {
+  const files = ['app/a/b/page.tsx', 'app/a/[...rest]/page.tsx'];
+  const page = (path: string) => guessSegments(new URL(path, location.href), files, {basePath:'/site'})?.page;
+  expect(page('/site/a/b')).toBe(files[0]);
+  expect(page('/site/a/b/')).toBe(files[0]);
+  for (const path of ['/site/a//b', '/site//a/b', '/site/a/b//', '/site/a%2Fb', '/site/a%2fb/c']) expect(page(path)).toBeUndefined();
+});
+
 for (const guess of guesses) it(`matches the endpoint for ${guess.url}`, () => {
   const result = guessSegments(new URL(guess.url, location.href), guess.files, {
     ...guess, unprefixedLocales: guess.prefixDefaultLocale === false ? ['en','nl'] : undefined,

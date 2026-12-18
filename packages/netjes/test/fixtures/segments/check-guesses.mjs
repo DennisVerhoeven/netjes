@@ -17,7 +17,8 @@ for (const line of readFileSync(0,'utf8').trim().split('\n')) {
     if (!result) { missed.push(label); continue; }
     deepStrictEqual([result.page,result.segments.map(s=>s.id)], [page,ids], label);
     // Without the list of languages the browser can't respell one that the address has in another case.
-    const spelled = (/** @type {unknown} */ value) => context.unprefixedLocales ? value : JSON.parse(JSON.stringify(value).toLowerCase());
+    const spelled = (/** @type {Record<string, string | null> | undefined} */ value) => context.unprefixedLocales ? value : Object.fromEntries(
+      Object.entries(value ?? {}).map(([name, mount]) => [name, mount && mount.replace(/^\/(en|nl)(?=\/|$)/i, language => language.toLowerCase())]));
     if (mounts) deepStrictEqual(spelled(result.mounts), spelled(mounts), label);
   }
 }

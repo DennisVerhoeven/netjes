@@ -38,7 +38,10 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
   if (context.mounts && !context.mountFolders) return;
   if (url.origin !== location.origin || (base && url.pathname !== base && !url.pathname.startsWith(base + '/'))) return;
   try {
-    const path = url.pathname.slice(base.length).split('/').filter(Boolean).map(decodeURIComponent);
+    const pathname = url.pathname.slice(base.length);
+    // The server routes an empty segment and an escaped slash as they stand. Splitting and decoding would lose both.
+    if (/\/\/|%2f/i.test(pathname)) return;
+    const path = pathname.split('/').filter(Boolean).map(decodeURIComponent);
     const key = JSON.stringify([context.appDir, context.mounts, context.mountFolders, context.packages]);
     let index = cache.get(files);
     if (index?.key !== key) {
