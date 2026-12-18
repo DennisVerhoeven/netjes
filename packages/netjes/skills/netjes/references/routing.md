@@ -255,6 +255,6 @@ Locale routing is a `[lang]` folder with `AddNetjesLocalization`, `UseNetjesLoca
 
 ## While a page loads
 
-The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. When the fallback appears the address changes. Back or a failed navigation restores the previous page. React Activity preserves typed text but stops effects while hidden and restarts them on return.
+The router guesses the first loading component below the shared layouts, falling back to the deepest shared folder's own. The server decides the page. A ready prefetch, a query change on the same path or a form post skips the preview. When the fallback appears the address changes. Back or a failed navigation restores the previous page. The covered page keeps typed text, guards and running effects. An open dialog prevents a preview. With instant loading enabled and a `loading.tsx` file, Netjes wraps pages and layouts in `div` elements with `display: contents`. Check direct-child CSS selectors and layouts that restrict which elements can appear inside them, such as tables.
 
 Use `const { pending } = useLinkStatus()` from `netjes` in a child of a `Link` for immediate feedback on that link. Set `InstantLoading = false` in `AddNetjes` to disable previews and streamed navigations. [Sending layouts first](caching-and-streaming.md#sending-layouts-first) is a separate choice per page.

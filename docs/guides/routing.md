@@ -627,11 +627,13 @@ When the promise resolves, the old page can still be on screen until React commi
 
 After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
 
-When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return.
+When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. The covered page stays mounted. Its navigation guards, timers, subscriptions and query polling continue. Covering and revealing it does not run effect cleanup or start effects again. The browser hides the covered content from screen readers, keyboard navigation and page search. An open dialog prevents the preview so it can keep focus.
+
+The loading component sees the requested path, search and incoming history state. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the destination commits.
 
 When cookies change, a page still on screen keeps its components, state and action result until the fresh page arrives. If a loading component already covers the page, the router discards the hidden page and any early layouts immediately. Back, Forward and a new navigation fetch the destination again. If the navigation fails, the router fetches the original page again. The loading component stays visible until the fresh page arrives. If that request also fails, the error page appears.
 
-With instant loading enabled and a `loading.tsx` file, React adds HTML comments around page and layout boundaries for hydration.
+With instant loading enabled and a `loading.tsx` file, Netjes wraps pages and layouts in `div` elements with `display: contents`. Check direct-child CSS selectors and layouts that restrict which elements can appear inside them, such as tables. Set `options.InstantLoading = false` to keep the original markup.
 
 A query change on the same path and a form post skip this feedback. Back and Forward can show it when the router needs the server. Set `options.InstantLoading = false` in `AddNetjes` to disable it app-wide.
 
