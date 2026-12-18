@@ -40,7 +40,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, PreviewContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, PreviewContext, DestinationContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -961,7 +961,7 @@ class Navigator {
   }
 
   private fallback(url: URL) {
-    if (!this.deps.instantLoading || url.pathname === this.current.url.pathname) return;
+    if (!this.deps.instantLoading || !this.deps.loader.hasLoading || url.pathname === this.current.url.pathname) return;
     const { loader } = this.deps;
     const target = loader.guess?.(url, this.current.payload);
     if (!target) return;
@@ -1675,7 +1675,7 @@ function applyScroll(intent: ScrollIntent): HTMLElement | null {
 }
 
 type View = { loaded: Loaded; id: number; scroll: ScrollIntent; focusedAtStart: Element | null; restored: boolean };
-type ViewValue = { payload: PagePayload; url: URL; returning?: boolean };
+type ViewValue = { payload: PagePayload; url: URL };
 
 /** What `useHistoryState` and `useHistoryRestore` read: the entry on screen, a way to write it, and the restores. */
 export type HistoryContextValue = {
@@ -1693,6 +1693,7 @@ export type HistoryContextValue = {
 
 const RouterContext = createContext<InternalRouter | null>(null);
 
+const RebaseContext = createContext(false);
 const NavigationContext = createContext<NavigationState>(IDLE);
 const HistoryContext = createContext<HistoryContextValue | null>(null);
 const GuardsContext = createContext<NavigationGuards | null>(null);
@@ -1987,8 +1988,7 @@ export function RouterProvider({
     };
   }, [navigator, actionListeners, guards]);
   const { payload, url } = view.loaded;
-  const returning = !!entries.landing;
-  const viewValue = useMemo<ViewValue>(() => ({ payload, url, returning }), [payload, url, returning]);
+  const viewValue = useMemo<ViewValue>(() => ({ payload, url }), [payload, url]);
   // <html lang> for the page on screen. The server wrote the first page's, and Document keeps it as written, so the
   // attribute changes only when the lang does: an app that sets it itself keeps its value until then (a page whose
   // loader gives a lang, or another locale), and a page without one after that has the root's. In the commit that
@@ -2040,7 +2040,7 @@ export function RouterProvider({
         <ViewContext value={viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={history}>
-              {content}
+              <RebaseContext value={navigation.state !== 'idle' || !!entries.landing}>{content}</RebaseContext>
             </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
@@ -2137,17 +2137,14 @@ export function useViewUrl() {
 
 // Native submissions and links opened in another tab resolve against the address bar, too.
 export function useViewHref(href: string | undefined) {
-  const { url: page, returning } = useView();
-  const navigation = useNavigation();
-  if ((navigation.state === 'idle' && !returning) || href?.startsWith('/')) return href;
-  const target = new URL(href ?? '', page);
-  return target.href;
+  if (href && /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return href;
+  const page = use(ViewContext);
+  return page && use(RebaseContext) ? new URL(href ?? '', page.url).href : href;
 }
 
 export function useInternalRouter(): InternalRouter {
   const router = useContext(RouterContext);
-  const view = useContext(ViewContext);
-  const destination = view?.pendingValues ? view.url : undefined;
+  const destination = useContext(DestinationContext)?.url;
   return useMemo<InternalRouter>(() => {
     if (!router) throw new Error('netjes: this hook must be used inside a Netjes page');
     if (!destination) return router;
@@ -2298,8 +2295,8 @@ export function useHistoryState<Schema extends StandardSchemaV1>(
 ): [StandardSchemaV1.InferOutput<Schema>, SetHistoryState<StandardSchemaV1.InferOutput<Schema>>];
 export function useHistoryState(name: string, initial: unknown, schema?: StandardSchemaV1): [unknown, SetHistoryState<unknown>] {
   const history = useHistory();
-  const view = useContext(ViewContext);
-  const pending = view?.pendingValues;
+  const view = useContext(DestinationContext);
+  const pending = view?.values;
   const values = pending ?? history.values;
   const lineage = history.lineage;
   const write = view?.write;

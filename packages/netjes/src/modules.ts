@@ -123,9 +123,10 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
   }
 
   let files: string[] | undefined;
+  let hasLoading: boolean | undefined;
   return {
     get hasLoading() {
-      return (files ??= Object.keys(modules)).some(file => /\/loading\.(tsx|jsx)$/.test(file));
+      return hasLoading ??= (files ??= Object.keys(modules)).some(file => /\/loading\.(tsx|jsx)$/.test(file));
     },
     guess: (url, payload) => guessSegments(url, files ??= Object.keys(modules), { ...payload, ...options }),
     load,

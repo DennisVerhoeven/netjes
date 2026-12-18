@@ -8,7 +8,8 @@ export type { ErrorPageProps } from './modules.ts';
 
 type WriteValue = (name: string, compute: (values: Readonly<Record<string, unknown>>) => unknown) => void;
 
-export const ViewContext = createContext<{ payload: PagePayload; url: URL; returning?: boolean; pendingValues?: Readonly<Record<string, unknown>>; write?: WriteValue } | null>(null);
+export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
+export const DestinationContext = createContext<Preview | null>(null);
 
 export type Preview = {
   write: WriteValue;
@@ -33,15 +34,20 @@ function layer(child: ReactElement, preview: Preview | null | undefined, depth: 
 // The address is known before any layout arrives. Only the server can supply route data.
 export function PreviewContext({ children, preview }: { children: ReactNode; preview: Preview | null | undefined }) {
   const parent = use(ViewContext);
-  if (!preview || !parent) return <ViewContext value={parent}>{children}</ViewContext>;
-  const { url, early, values } = preview;
-  const { shared, version, basePath } = parent.payload;
+  return <DestinationContext value={preview ?? null}>
+    <ViewContext value={preview && parent ? previewView(preview, parent.payload) : parent}>{children}</ViewContext>
+  </DestinationContext>;
+}
+
+function previewView(preview: Preview, parent: PagePayload) {
+  const { url, early } = preview;
+  const { shared, version, basePath } = parent;
   const payload: PagePayload = {
     kind: 'page', route: null, page: early?.page ?? null, url: url.pathname + url.search,
     version, basePath: basePath ?? '', shared, props: {}, status: 200,
     params: early?.params ?? {}, segments: early?.segments ?? [], ...early?.context,
   };
-  return <ViewContext value={{ url, payload, pendingValues: values, write: preview.write }}>{children}</ViewContext>;
+  return { url, payload };
 }
 
 // Keep the same component and context provider when a speculative layout becomes permanent.
