@@ -76,3 +76,75 @@ test('the same project opens as a document without JavaScript', async ({page,bro
     await context.close();
   }
 });
+
+async function holdVisit(page: Page, path: string) {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === path, async route => {
+    await held;
+    await route.fulfill({ status: 503, body: 'Unavailable' }).catch(() => {}); // Back may have aborted it.
+  });
+  return release;
+}
+
+const membersLink = (page: Page) =>
+  page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Members' });
+
+test('an edit after the click keeps the confirmation reachable', async ({ page }) => {
+  const { path, card } = await project(page);
+  await card.click();
+  await page.getByLabel('New task in Todo').fill('Review');
+  await page.getByRole('button', { name: 'Add task to Todo' }).click();
+  await page.getByRole('list', { name: 'Todo', exact: true }).getByRole('link', { name: 'Review' }).click();
+  const title = page.getByLabel('Title');
+  await expect(title).toHaveValue('Review');
+
+  const release = await holdVisit(page, path + '/settings');
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  const started = page.waitForRequest(request => new URL(request.url()).pathname === path + '/settings');
+  await membersLink(page).dispatchEvent('click');
+  await started;
+  await title.fill('Edited');
+  await page.clock.runFor(200);
+  await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
+  await page.clock.resume();
+  await page.getByRole('link', { name: '← Board' }).click();
+  const stay = page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing' });
+  await expect(stay).toBeVisible();
+  await stay.click();
+  await expect(stay).toBeHidden();
+  release();
+  await expect(title).toHaveValue('Edited');
+});
+
+test('a failed visit restores focus and selection in the draft', async ({ page }) => {
+  const { path, card } = await project(page);
+  await card.click();
+  const draft = page.getByLabel('New task in Todo');
+  await draft.fill('Half written');
+  await draft.evaluate((input: HTMLInputElement) => input.setSelectionRange(2, 7, 'backward'));
+  const release = await holdVisit(page, path + '/settings');
+  await membersLink(page).dispatchEvent('click');
+  await expect(page.locator('[data-netjes-loading]')).toBeVisible();
+  release();
+  await expect(draft).toBeFocused();
+  expect(await draft.evaluate((input: HTMLInputElement) =>
+    [input.selectionStart, input.selectionEnd, input.selectionDirection])).toEqual([2, 7, 'backward']);
+});
+
+test('rapid Back Forward Back during a slow visit leaves the matching page', async ({ page }) => {
+  const { path, card } = await project(page);
+  const release = await holdVisit(page, path);
+  await card.dispatchEvent('click');
+  await expect(page.locator('[data-netjes-loading]')).toBeVisible();
+  await page.goBack();
+  await page.goForward();
+  expect(new URL(page.url()).pathname).toBe(path);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(card).toBeVisible();
+  await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
+  release();
+});
