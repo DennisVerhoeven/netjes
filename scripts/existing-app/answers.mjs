@@ -28,4 +28,28 @@ const paths = JSON.parse(readFileSync('old-addresses.json', 'utf8'));
 for (const path of paths) await record(path);
 await record('POST /login');
 for (const path of paths) await record(path);
-console.log(JSON.stringify(answers, null, 2));
+const baseline = process.argv[3];
+if (!baseline) {
+  console.log(JSON.stringify(answers, null, 2));
+} else {
+  const expected = JSON.parse(readFileSync(baseline, 'utf8'));
+  const changes = JSON.parse(readFileSync(new URL(
+    '../../tests/fixtures/existing-app-netjes/expected-changes.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(changes), ['sniff', 'notFound']);
+  for (const key of Object.keys(expected)) {
+    assert.equal(expected[key].sniff, null);
+    expected[key].sniff = changes.sniff;
+  }
+  for (const state of ['in', 'out']) {
+    const key = state + ' ' + changes.notFound;
+    const actual = Reflect.get(answers, key);
+    assert.equal(expected[key].body, '');
+    assert.equal(expected[key].type, null);
+    assert.deepEqual(expected[key].cookies, []);
+    assert.match(actual.body, /"status":404/);
+    assert.equal(actual.cookies.length, 1);
+    assert.match(actual.cookies[0], /^\.AspNetCore\.Antiforgery\./);
+    Object.assign(expected[key], { body: actual.body, cookies: actual.cookies, type: 'text/html; charset=utf-8' });
+  }
+  assert.deepEqual(answers, expected);
+}

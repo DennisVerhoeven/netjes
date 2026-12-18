@@ -13,3 +13,20 @@ test('Depot starts without Netjes or a frontend', () => {
 test('unknown stages are usage errors', () => {
   assert.equal(spawnSync('scripts/check-existing-app.sh', ['--until', 'missing']).status, 2);
 });
+
+test('all eight steps are accounted for and the pipeline keeps every original line', async () => {
+  const { steps, insert } = await import('../existing-app/follow-guide.mjs');
+  const guide = readFileSync('docs/getting-started.md', 'utf8');
+  const files = steps(guide);
+  assert.equal(files.length, 13);
+  assert.throws(() => steps(guide.replace('## Next', '9. More\n## Next')));
+  assert.throws(() => steps(guide.replace('## Next', '   ```ts\n   extra\n   ```\n## Next')));
+  const original = readFileSync(depot + '/Program.cs', 'utf8');
+  const lines = insert(original, 'add').split('\n');
+  for (const line of original.split('\n')) {
+    const index = lines.indexOf(line);
+    assert.ok(index >= 0, line);
+    lines.splice(0, index + 1);
+  }
+  assert.match(insert(original, 'add'), /app\.UseNetjes\(\);/);
+});

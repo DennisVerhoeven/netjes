@@ -662,6 +662,8 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    ```css
    @import "tailwindcss";
    ```
+   Ignore `node_modules/`, `dist/`, `test-results/` and `playwright-report/` in Git. Keep the lockfile.
+
 6. For a minimal app, use this `Program.cs` (or add these services and middleware to your existing pipeline):
 
    ```csharp
@@ -675,6 +677,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    app.MapPages();
    app.Run();
    ```
+   Put `app.UseNetjes()` before `app.UseAuthentication()` and `app.UseAuthorization()`. It sets up routing. Leave an existing `UseAntiforgery()` after authorization. Keep nested test projects out of the web project with `<DefaultItemExcludes>$(DefaultItemExcludes);tests/**;e2e/**</DefaultItemExcludes>` in a property group.
+
+   The next step starts the app. Guard startup work that needs data files or a database with `if (app.GetNetjesCommand() is null)`. Keep route registration outside that guard. A `WebApplicationFactory` starts Node and Vite too. For server tests, use Development rendering mode and replace `ISsrRenderer` as in [the test project](guides/testing.md#the-test-project).
+
 7. Run `npx netjes generate`. It writes `generated/netjes.ts` from the C# types. In development the app also rewrites the file at startup when the C# types changed. Commit it.
 8. Start the dev server with `npm run dev` (the `netjes dev` script from step 2) or `npx netjes dev`. It runs the app with `dotnet watch` and Vite hot reloading on `http://localhost:5080`, unless `ASPNETCORE_URLS` says otherwise.
 

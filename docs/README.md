@@ -141,6 +141,7 @@ Each record states the decision, the alternatives and the consequences. [The dec
 - [0083 – Image sources are public and private endpoints transform their own files](decisions/0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md)
 - [0084 – Social images live on the route](decisions/0084-social-images-live-on-the-route.md)
 - [0085 – Social image ownership follows routing](decisions/0085-social-image-ownership-follows-routing.md)
+- [0086 – An app from before Netjes is checked from packages outside the solution](decisions/0086-an-app-from-before-netjes-is-checked-from-packages-outside-the-solution.md)
 - [0087 – The browser guesses a loading state, the server still owns routing](decisions/0087-the-browser-guesses-a-loading-state.md)
 - [0088 – A navigation's answer can come in parts](decisions/0088-a-navigations-answer-can-come-in-parts.md)
 

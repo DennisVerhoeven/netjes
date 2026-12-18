@@ -1,0 +1,9 @@
+{
+  "add": [
+    ["var parcels = new Dictionary<int, string>();", "if (app.GetNetjesCommand() is null)\n{"],
+    ["parcels.Add(1, File.ReadAllText(app.Configuration[\"Depot:DataFile\"]!).Trim());", "}"],
+    ["builder.Services.AddHealthChecks();", "builder.Services.AddNetjes();"],
+    ["var app = builder.Build();", "app.UseNetjes();"],
+    ["app.MapHealthChecks(\"/health\");", "app.MapPages();"]
+  ]
+}

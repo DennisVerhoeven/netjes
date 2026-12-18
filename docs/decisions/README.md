@@ -87,6 +87,7 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0083 – Image sources are public and private endpoints transform their own files](0083-image-sources-are-public-and-private-endpoints-transform-their-own-files.md): a public source resolves a version before the optimizer looks up the variant, and an app can resize a private file in its own permission-checked endpoint.
 - [0084 – Social images live on the route](0084-social-images-live-on-the-route.md): static and generated social images follow the route tree and merge before explicit page metadata. Generated images use the Node sidecar with an optional C# loader.
 - [0085 – Social image ownership follows routing](0085-social-image-ownership-follows-routing.md): generated images and static export use the live route winner, static image builds vary the page cache, and offline eligibility stays independent of image descriptions.
+- [0086 – An app from before Netjes is checked from packages outside the solution](0086-an-app-from-before-netjes-is-checked-from-packages-outside-the-solution.md): check the tutorial against a copy of Depot.
 - [0087 – The browser guesses a loading state, the server still owns routing](0087-the-browser-guesses-a-loading-state.md)
 - [0088 – A navigation's answer can come in parts](0088-a-navigations-answer-can-come-in-parts.md)
 

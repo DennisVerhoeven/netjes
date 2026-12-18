@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise an existing app outside the repository's SDK and test settings.
 set -euo pipefail
-stage=before
+stage=add
 from=0.0.7
 to=tree
 browser=true
@@ -18,7 +18,7 @@ while (($#)); do
   esac
   shift 2
 done
-[[ $stage == before ]] || exit 2
+[[ $stage == before || $stage == add ]] || exit 2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 helpers=$root/scripts/existing-app
@@ -38,7 +38,9 @@ cd "$work/app"
 data=$PWD/destination.txt
 
 test_app() {
-  Depot__DataFile=$data dotnet run --project tests/Depot.Tests -c Release >"$work/tests.log" 2>&1 ||
+  local hosting=
+  [[ ! -f tests/Depot.Tests/DepotHosting.cs ]] || hosting=Depot.Tests
+  ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=$hosting Depot__DataFile=$data dotnet run --project tests/Depot.Tests -c Release >"$work/tests.log" 2>&1 ||
     { tail -40 "$work/tests.log"; exit 1; }
   grep -E 'Total: +[1-9]' "$work/tests.log" || { tail -5 "$work/tests.log"; exit 1; }
 }
@@ -64,4 +66,56 @@ test_app
 publish before
 start before
 node "$helpers/answers.mjs" "$base" >"$work/before.json"
+stop
+[[ $stage != before ]] || exit 0
+
+overlay=$root/tests/fixtures/existing-app-netjes
+export Netjes__ViteDevPort=${CHECK_EXISTING_APP_VITE_PORT:-5392}
+dev=http://127.0.0.1:${CHECK_EXISTING_APP_DEV_PORT:-5391}
+version=$(node -p "require('$root/packages/netjes/package.json').version")
+feed=$work/feed
+dotnet pack "$root/src/Netjes" -c Release -o "$feed" -v quiet
+(cd "$root/packages/netjes" && npm pack --silent --pack-destination "$feed")
+cat >nuget.config <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local" value="$feed" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local"><package pattern="Netjes" /><package pattern="Netjes.*" /></packageSource>
+    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
+</configuration>
+XML
+rc=0
+node "$root/packages/netjes/bin/netjes.mjs" info >"$work/info" 2>&1 || rc=$?
+[[ $rc == 1 ]]
+awk '/^✗/ { n++; if (getline <= 0 || !/^  [^ ]/) exit 1 } END { if (!n) exit 1 }' "$work/info"
+
+check_app() {
+  npx netjes info | tee "$work/info"
+  grep -F "references Netjes $1, the version of the npm package" "$work/info"
+  grep -F "npm packages: netjes $1," "$work/info"
+  npx netjes generate --check
+  npm run typecheck
+  test_app
+}
+compare() {
+  node "$helpers/answers.mjs" "$base" "$work/before.json"
+}
+node "$helpers/follow-guide.mjs" add "$version" "$feed"
+cp "$overlay/testing/DepotHosting.cs" tests/Depot.Tests/
+check_app "$version"
+Depot__DataFile=$data ASPNETCORE_URLS=$dev setsid bash ../dev.sh >"$work/server.log" 2>&1 &
+pid=$!
+ready "$dev"
+curl -fs "$dev/" | grep -q 'Hello from Netjes'
+kill -- "-$pid"
+stop
+publish add
+start add
+compare
 stop
