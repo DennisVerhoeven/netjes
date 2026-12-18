@@ -10,7 +10,8 @@ test('Depot starts without Netjes or a frontend', () => {
     if (path.isFile()) assert.doesNotMatch(readFileSync(path.parentPath + '/' + path.name, 'utf8'), /netjes/i);
   }
 });
-test('unknown stages are usage errors', () => {
+// Windows can't start a shell script, and CI runs this check on Linux.
+test('unknown stages are usage errors', { skip: process.platform === 'win32' }, () => {
   assert.equal(spawnSync('scripts/check-existing-app.sh', ['--until', 'missing']).status, 2);
 });
 
