@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Form, SubmitButton } from '../src/form.tsx';
 import { Image } from '../src/image.tsx';
-import { Link } from '../src/link.tsx';
+import { Link, useLinkStatus } from '../src/link.tsx';
+import { useNavigationGuard } from "../src/router.tsx";
 import { mounted } from '../src/mounted.tsx';
 import { createTestApp } from '../src/testing.tsx';
 
@@ -185,4 +186,35 @@ describe('Link', () => {
     expect(button.current).toBe(screen.getByRole('button', { name: 'Search' }));
     expect(image.current).toBe(screen.getByRole('img', { name: 'Hero' }));
   });
+});
+
+it('only the clicked link waits for its guard, even with identical destinations', async () => {
+  let stay!: () => void;
+  let renders = 0;
+  function Guard() {
+    useNavigationGuard({when:true, onAttempt: attempt => { stay = attempt.stay; }});
+    return null;
+  }
+  function Label({name}: {name:string}) {
+    if (name === 'other') renders++;
+    return <span>{name}{useLinkStatus().pending ? ' waiting' : ''}</span>;
+  }
+  render(<><Guard/><Label name="outside"/>
+    <Link href="/same"><Label name="first"/></Link>
+    <Link href="/same"><Label name="second"/></Link>
+    <Link href="/other"><Label name="other"/></Link>
+  </>, {wrapper:createTestApp().Wrapper});
+  const before = renders;
+  fireEvent.click(screen.getByText('first'), {ctrlKey:true});
+  expect(screen.queryByText('first waiting')).toBeNull();
+  fireEvent.click(screen.getByText('first'));
+  expect(screen.getByText('first waiting')).toBeTruthy();
+  expect(screen.getByText('second')).toBeTruthy();
+  expect(screen.getByText('outside')).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByText('second')); });
+  expect(screen.getByText('first')).toBeTruthy();
+  expect(screen.getByText('second waiting')).toBeTruthy();
+  await act(async () => stay());
+  expect(screen.getByText('second')).toBeTruthy();
+  expect(renders).toBe(before);
 });

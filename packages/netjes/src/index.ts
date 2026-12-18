@@ -24,7 +24,7 @@ export {
   isRouteHref,
 } from './href.ts';
 export { Image, type ImageProps } from './image.tsx';
-export { Link, type LinkProps } from './link.tsx';
+export { Link, type LinkProps, useLinkStatus } from './link.tsx';
 export { useAlternateLocales, useLocale } from './locale.ts';
 export type { ErrorPageProps, LayoutProps } from './modules.ts';
 export {
