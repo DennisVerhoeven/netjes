@@ -4,7 +4,7 @@ import { createProject, register } from './helpers.ts';
 async function project(page: Page) {
   await register(page, 'Instant');
   const slug = await createProject(page, 'Fast board');
-  return { path: `/projects/${slug}`, card: page.getByRole('link', { name: /Fast board/ }) };
+  return { path: `/projects/${slug}`, card: page.getByRole('list', { name: 'Your projects' }).getByRole('link', { name: /Fast board/ }) };
 }
 
 test('the project layout arrives before its board', async ({page}) => {
