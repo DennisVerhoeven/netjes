@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -455,5 +457,87 @@ public class AnswerInPartsTestsMetadata
         using var response = await app.Client.SendAsync(Request(route), Ct);
         Assert.Equal(200, (int)response.StatusCode);
         Assert.Contains(status, measured);
+    }
+}
+
+public class AnswerInPartsTestsAccess
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static HttpRequestMessage Request()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Add(NetjesHeaders.Data, "1");
+        request.Headers.Add(NetjesHeaders.Parts, "1");
+        return request;
+    }
+
+    [Fact]
+    public async Task StreamTokenAuthorizesAFormPost()
+    {
+        await using var app = await TestApp.StartAsync(["app/layout.tsx","app/page.tsx"], map: a =>
+        {
+            a.MapLayoutLoader("/", () => Page.Props());
+            a.MapPageLoader("/", () => Page.Props()).AnswerInParts();
+            a.MapPageAction("/", () => Page.Props(new { Saved = true }));
+        });
+        using var response = await app.Client.SendAsync(Request(), Ct);
+        var lines = (await response.Content.ReadAsStringAsync(Ct)).Split('\n');
+        var token = JsonNode.Parse(lines[1])!["antiforgery"]!;
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/")
+        {
+            Content = new FormUrlEncodedContent([new((string)token["formFieldName"]!, (string)token["requestToken"]!)])
+        };
+        post.Headers.Add(NetjesHeaders.Data, "1");
+        post.Headers.Add("Cookie", string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0])));
+        using var result = await app.Client.SendAsync(post, Ct);
+        Assert.True((bool?)JsonNode.Parse(await result.Content.ReadAsStringAsync(Ct))!["props"]!["saved"]);
+    }
+
+    private static Task<TestApp> ProtectedApp(Action loaded) => TestApp.StartAsync(["app/layout.tsx","app/page.tsx"],
+        environment:"Testing", mode:NetjesMode.Development, services:s =>
+        {
+            s.AddAuthentication("Cookies").AddCookie("Cookies");
+            s.AddAuthorization();
+            s.AddOutputCache();
+        }, configureApp:a =>
+        {
+            a.UseAuthentication();
+            a.UseAuthorization();
+            a.UseOutputCache();
+        }, map:a =>
+        {
+            a.MapGet("/login/{name}", (HttpContext http, string name) =>
+                http.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, name)], "Cookies"))));
+            a.MapLayoutLoader("/", (ClaimsPrincipal user) => { loaded(); return Page.Props(new { Owner = user.Identity!.Name }); });
+            a.MapPageLoader("/", (ClaimsPrincipal user) => Page.Props(new { Reader = user.Identity!.Name }))
+                .RequireAuthorization().AnswerInParts();
+        });
+
+    [Fact]
+    public async Task ChallengePrecedesLayoutAndPage()
+    {
+        var loaded = false;
+        await using var app = await ProtectedApp(() => loaded = true);
+        using var response = await app.Client.SendAsync(Request(), Ct);
+        Assert.False(loaded);
+        Assert.NotEqual("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+        Assert.DoesNotContain("reader", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task EachIdentityReceivesOnlyItsOwnDataWithOutputCacheEnabled()
+    {
+        await using var app = await ProtectedApp(() => {});
+        foreach (var name in new[] { "Alice", "Bob" })
+        {
+            using var login = await app.Client.GetAsync("/login/" + name, Ct);
+            using var request = Request();
+            request.Headers.Add("Cookie", login.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+            using var response = await app.Client.SendAsync(request, Ct);
+            var lines = (await response.Content.ReadAsStringAsync(Ct)).Split('\n');
+            Assert.Equal(name, (string?)JsonNode.Parse(lines[0])!["segments"]![0]!["props"]!["owner"]);
+            Assert.Equal(name, (string?)JsonNode.Parse(lines[1])!["props"]!["reader"]);
+        }
     }
 }
