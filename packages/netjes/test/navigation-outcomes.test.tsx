@@ -35,6 +35,9 @@ function announced() {
 function stack(paths: string[], at: number) {
   const write = history.replaceState.bind(history);
   const items = paths.map((path,i) => ({ path, state: { __netjes: path, __netjesIndex:i } as Record<string,unknown> }));
+  // A fresh document has no router key until it starts.
+  delete items[at]!.state.__netjes;
+  vi.spyOn(history,'length','get').mockImplementation(() => items.length);
   const select = () => write(items[at]!.state,'',items[at]!.path);
   select();
   function move(delta = 0) {
@@ -84,6 +87,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   const original = back ? 2 : 1;
   const paths = back ? ['/first','/new','/old'] : forward ? ['/first','/old','/new'] : ['/first','/old'];
   if (ahead) paths.push('/first');
+  vi.spyOn(performance,'getEntriesByType').mockReturnValue([{type:'navigate'} as PerformanceNavigationTiming]);
   const entries = stack(cached ? paths.slice(0,2) : paths, cached && back ? 1 : original);
   vi.stubGlobal('navigation',{get canGoForward(){return entries.index < entries.items.length-1;}});
   let cookies!: () => void;

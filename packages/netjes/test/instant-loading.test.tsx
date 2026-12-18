@@ -22,6 +22,8 @@ afterEach(() => {
 
 async function setup(instantLoading = true, throws = false, editor?: React.ComponentType, Shared?: React.ComponentType, loadingPage?: Promise<{default: () => ReactNode}>, navigationType?: string) {
   vi.useFakeTimers();
+  // Each mount starts a new tab. jsdom otherwise accumulates the entries of all preceding tests.
+  if (!navigationType) vi.spyOn(history,'length','get').mockReturnValue(1);
   if (navigationType) vi.spyOn(performance,'getEntriesByType').mockReturnValue([{type:navigationType} as PerformanceNavigationTiming]);
   history.replaceState({custom:'kept'}, '', '/old');
   let router!: InternalRouter;
@@ -1191,4 +1193,17 @@ it.each(['reload','back_forward'])('preserves unknown Forward history after %s w
   expect(location.pathname).toBe('/old');
   await act(async () => response.resolve(new Response('',{status:503})));
   expect(location.pathname).toBe('/old');
+});
+
+it.each(['back_forward','reload','longer','full','replaced','navigate'])('checks the whole tab before pushing early (%s)', async kind => {
+  vi.stubGlobal('navigation', {canGoForward:false});
+  const length = vi.spyOn(history,'length','get').mockReturnValue(kind === 'full' ? 50 : 2);
+  const {router,response} = await setup(true,false,undefined,undefined,undefined,['back_forward','reload'].includes(kind) ? kind : 'navigate');
+  if (kind === 'longer') length.mockReturnValue(3);
+  if (kind === 'replaced') history.replaceState({}, '');
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(location.pathname).toBe(kind === 'navigate' ? '/new' : '/old');
+  await act(async () => response.resolve(new Response('',{status:503})));
 });

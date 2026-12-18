@@ -725,7 +725,7 @@ class Navigation {
       this.index = readIndex(window.history.state) ?? Math.max(window.history.length - 1, 0);
       this.shownIndex = this.index;
       const type = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
-      if (type !== 'reload' && type !== 'back_forward') this.lastIndex = this.index;
+      if ((type === 'navigate' || window.history.length === 1) && !readKey(window.history.state)) this.markEnd();
     }
   }
 
@@ -747,14 +747,20 @@ class Navigation {
     this.deps.setEntry({ lineage, values });
   }
 
-  // A push irreversibly drops every entry ahead. On older browsers only a fresh
-  // document or a push of our own tells us where history ends.
-  private lastIndex: number | undefined;
+  // The Navigation API only sees same-origin entries. Remember the whole tab's
+  // length at a known end. At the history limit another push can leave it unchanged.
+  private end?: { index: number | undefined; length: number };
   private deferredPush = false;
+
+  private markEnd() {
+    this.end = { index: this.index, length: window.history.length };
+  }
 
   private canPushEarly() {
     const navigation = (window as Window & { navigation?: { canGoForward: boolean } }).navigation;
-    return navigation ? !navigation.canGoForward : this.index !== undefined && this.index === this.lastIndex;
+    return !navigation?.canGoForward && this.end !== undefined && this.index === this.end.index &&
+      this.end.length < 50 && window.history.length === this.end.length &&
+      readKey(window.history.state) === this.currentKey && window.location.href === this.current.url.href;
   }
 
   private nextIndex(): number | undefined {
@@ -947,9 +953,10 @@ class Navigation {
     if (this.provisional === 'replace' && mode === 'push') this.finish({ kind: 'cancel' });
     if (!this.provisional && !this.saved) this.rememberScroll();
     const push = mode === 'push' && !this.provisional;
-    if (push) this.lastIndex = this.index = this.nextIndex();
+    if (push) this.index = this.nextIndex();
     const kept = mode === 'replace' ? window.history.state : null;
     window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', url.href);
+    if (push) this.markEnd();
     this.provisional = preview ? this.provisional ?? mode : null;
     this.betweenEntries = preview;
   }
