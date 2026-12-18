@@ -3,7 +3,7 @@ import './zod-jitless.ts';
 // Must come before any component module: installs the React Fast Refresh runtime before one runs (empty in builds).
 import '@vitejs/plugin-react/preamble';
 import { createRoot, hydrateRoot } from 'react-dom/client';
-import { pages } from 'virtual:netjes/pages';
+import { pages, appDir, packages } from 'virtual:netjes/pages';
 import { deferredRegistry, revivePayload } from './deferred.ts';
 import { type RouteModules, createModuleLoader } from './modules.ts';
 import { DATA_ELEMENT_ID, SHELL_END_ID, parseInitialPayload } from './payload.ts';
@@ -90,7 +90,7 @@ const parsed = revivePayload(parseInitialPayload(JSON.parse(dataJson)), deferred
 const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
 const stored = navigation?.serverTiming?.some(({ name }) => name === 'netjes-stored');
 const payload = stored ? parsed : withClockOffset(parsed, parsed.renderedAt);
-const loader = createModuleLoader(pages, { nameFailedImports: true });
+const loader = createModuleLoader(pages, { appDir, packages, nameFailedImports: true });
 
 /** How long the first page waits before it tries a module that failed to load once more. */
 const RETRY_DELAY_MS = 500;

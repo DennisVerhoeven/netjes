@@ -38,6 +38,7 @@ export function Root({ payload, modules, loader, dataJson }: RootProps) {
         <RootProviders info={payload.document}>
           <RouterProvider
             initial={payload}
+            instantLoading={payload.document.instantLoading !== false}
             initialModules={modules}
             loader={loader}
             errorPage={payload.document.errorPage}

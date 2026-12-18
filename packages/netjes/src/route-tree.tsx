@@ -1,4 +1,4 @@
-import { Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
@@ -6,7 +6,15 @@ import type { PageKind, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
+export type Preview = { depth: number; Loading: import("react").ComponentType };
+
+function layer(child: ReactElement, preview: Preview | null | undefined, depth: number) {
+  const active = preview?.depth === depth;
+  return <><Activity mode={active ? "hidden" : "visible"}>{child}</Activity>{active && <preview.Loading />}</>;
+}
+
 type RouteTreeProps = {
+  preview?: Preview | null;
   modules: RouteModules;
   /** The payload's segments, for their loader props; matched to `modules.segments` by position. */
   segments?: readonly SegmentRef[];
@@ -83,10 +91,11 @@ function serverError(props: Record<string, unknown>): ErrorPageProps['error'] {
  * layout > template > error boundary > Suspense (loading) > the next segment or the page. Layouts keep their state
  * while the page underneath changes; templates remount.
  */
-export function RouteTree({ modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
+export function RouteTree({ preview, modules, segments = [], props, params, status, pageKind, pageKey, retry, metadata, fileMetadata, localeAlternates, error }: RouteTreeProps): ReactElement {
   const Page = modules.page;
   const pageProps = pageKind === 'error' ? { ...props, error: error ?? serverError(props), reset: retry ?? (() => {}) } : props;
   let element: ReactElement = Page ? <Page key={pageKey} {...pageProps} /> : <BuiltInPage key={pageKey} status={status} props={props} />;
+  element = layer(element, preview, modules.segments.length);
   for (let i = modules.segments.length - 1; i >= 0; i--) {
     const { Layout, Template, Loading, Error: SegmentError, slots } = modules.segments[i]!;
     if (Loading) element = <Suspense fallback={<Loading />}>{element}</Suspense>;
@@ -108,6 +117,7 @@ export function RouteTree({ modules, segments = [], props, params, status, pageK
         </LayoutDepthContext>
       );
     }
+    element = layer(element, preview, i);
   }
   const head = use(HeadContext);
   const layoutsMetadata = metadataWithFiles(modules.segments, fileMetadata);

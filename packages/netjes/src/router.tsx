@@ -38,7 +38,7 @@ import {
   parseNavigationPayload,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -454,6 +454,8 @@ async function* readLines(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 }
 
 type NavigatorDeps = {
+  instantLoading: boolean;
+  preview(value: Preview | null): void;
   loader: ModuleLoader;
   version: string;
   /** `UsePathBase`'s base path ('' at the root): added to the root-relative hrefs the app navigates to. */
@@ -537,6 +539,41 @@ type Prefetch = { at: number; result: Promise<LoadResult>; controller: AbortCont
 
 /** Client-side navigation: fetches page payloads from the server, keeps history in sync, restores scroll. */
 class Navigator {
+  private provisional: 'push' | 'replace' | null = null;
+
+  private fallback(url: URL) {
+    if (!this.deps.instantLoading || url.pathname === this.current.url.pathname) return;
+    const { loader } = this.deps;
+    const target = loader.guess?.(url, this.current.payload);
+    if (!target) return;
+    const old = this.current.payload.segments;
+    let depth = 0;
+    while (depth < old.length && old[depth]?.id === target.segments[depth]?.id) depth++;
+    const file = target.segments.slice(depth).find(s => s.loading)?.loading ?? target.segments[depth - 1]?.loading;
+    if (!file) return;
+    return loader.load(file).then(Loading => ({ depth, Loading: Loading as Preview['Loading'] }), () => undefined);
+  }
+
+  private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
+    const loading = this.fallback(url);
+    if (!loading) return;
+    return setTimeout(async () => {
+      const preview = await loading;
+      if (!preview || signal.aborted || this.active?.controller.signal !== signal) return;
+      if (options.history !== 'none') {
+        if (!this.provisional) {
+          this.rememberScroll();
+          this.provisional = options.history === 'push' ? 'push' : 'replace';
+          if (this.provisional === 'push') this.index = this.nextIndex();
+          this.betweenEntries = true;
+          window.history[this.provisional === 'push' ? 'pushState' : 'replaceState'](
+            entryState(createKey(), this.index, NO_VALUES, null), '', url.href);
+        } else window.history.replaceState(window.history.state, '', url.href);
+      }
+      this.deps.preview(preview);
+    }, 100);
+  }
+
   private active: ActiveNavigation | null = null;
   private readonly prefetched = new Map<string, Prefetch>();
   private readonly entries = new Map<string, Loaded>();
@@ -860,6 +897,7 @@ class Navigator {
     const now = Date.now();
     for (const [key, entry] of this.prefetched) if (now - entry.at >= PREFETCH_TTL_MS) this.prefetched.delete(key);
     if (this.prefetched.has(url.href)) return;
+    void this.fallback(url);
     this.startPrefetch(url);
   }
 
@@ -886,6 +924,7 @@ class Navigator {
   }
 
   private onPopState(event: PopStateEvent) {
+    this.provisional = null;
     const index = readIndex(event.state);
     const puttingBack = this.puttingBack;
     this.puttingBack = null;
@@ -998,6 +1037,8 @@ class Navigator {
     };
     this.active = navigation;
     this.deps.setPending({ state: options.pending, location: withoutBasePath(url.pathname, this.deps.basePath) + url.search });
+    const timer = request.method === 'GET' && options.pending === 'loading'
+      ? this.showWhileWaiting(url, options, controller.signal) : undefined;
     let committed = false;
     let failure: NavigationError | undefined;
     // The request a failure belongs to. Once a form post is answered with a redirect, the post went through: from there
@@ -1071,13 +1112,15 @@ class Navigator {
       if (history === 'none') {
         if (!options.key) window.history.replaceState(entryState(key, this.index, values, window.history.state), '');
       } else {
-        this.rememberScroll();
+        if (!this.provisional) this.rememberScroll();
         key = createKey();
         const kept = history === 'replace' ? window.history.state : null;
-        this.index = history === 'push' ? this.nextIndex() : this.index;
-        window.history[history === 'push' ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', shown.url.href);
+        const push = history === 'push' && !this.provisional;
+        this.index = push ? this.nextIndex() : this.index;
+        window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', shown.url.href);
       }
 
+      this.provisional = null;
       this.currentIsStale = navigation.stale;
       this.setCurrent(key, shown, values, carries);
       this.forgetToken();
@@ -1107,8 +1150,18 @@ class Navigator {
       console.error('netjes: navigation failed, loading the page from the server instead', error);
       this.hard(at.url, options.letThrough);
     } finally {
+      clearTimeout(timer);
       if (this.active === navigation) {
         this.active = null;
+        if (!committed) {
+          this.deps.preview(null);
+          if (this.provisional === 'push' && failure) this.keepPage(url, request, { ...options, history: 'none' });
+          if (this.provisional === 'replace') {
+            window.history.replaceState(entryState(this.currentKey, this.index, this.values, null), '', this.current.url.href);
+            this.betweenEntries = false;
+          }
+          this.provisional = null;
+        }
         if (!committed) this.deps.setPending(failure ? { state: 'idle', error: failure } : IDLE);
       }
     }
@@ -1364,6 +1417,7 @@ const HistoryContext = createContext<HistoryContextValue | null>(null);
 const GuardsContext = createContext<NavigationGuards | null>(null);
 
 export type RouterProviderProps = {
+  instantLoading?: boolean;
   initial: PagePayload;
   initialModules: RouteModules;
   loader: ModuleLoader;
@@ -1409,6 +1463,7 @@ function defaultDownload(file: Blob, name: string) {
 }
 
 export function RouterProvider({
+  instantLoading = true,
   initial,
   initialModules,
   loader,
@@ -1430,6 +1485,7 @@ export function RouterProvider({
     focusedAtStart: null,
     restored: false,
   }));
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [navigation, setNavigation] = useState<NavigationState>(IDLE);
   const [guards] = useState(() => new NavigationGuards());
   const [navigator] = useState(() => {
@@ -1438,6 +1494,8 @@ export function RouterProvider({
     return new Navigator(
       {
         loader,
+        instantLoading,
+        preview: setPreview,
         version: initial.version,
         basePath: initial.basePath ?? '',
         hardNavigate: (href, letThrough) => {
@@ -1449,6 +1507,7 @@ export function RouterProvider({
         setPending: setNavigation,
         commit: (loaded, scroll, focusedAtStart, { lineage, values, restored }) =>
           startTransition(() => {
+            setPreview(null);
             setView((previous) => ({ loaded, id: previous.id + 1, scroll, focusedAtStart, restored }));
             setNavigation(IDLE);
             // In the same transition as the page: the page that leaves never renders with the next entry's values.
@@ -1619,6 +1678,7 @@ export function RouterProvider({
           fallback={(error) => <ErrorFallback error={error} errorPage={errorPage} loader={loader} payload={view.loaded.payload} />}
         >
           <RouteTree
+            preview={preview}
             modules={view.loaded.modules}
             segments={view.loaded.payload.segments}
             props={view.loaded.payload.props}
@@ -1634,7 +1694,7 @@ export function RouterProvider({
         </ErrorBoundary>
       </Shell>
     ),
-    [Shell, view, errorPage, loader, router],
+    [Shell, view, errorPage, loader, router, preview],
   );
 
   return (

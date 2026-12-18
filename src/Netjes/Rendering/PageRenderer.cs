@@ -675,7 +675,8 @@ internal sealed class PageRenderer(
                     context.Options.CollectWebVitals ? UnderBasePath(http, WebVitalsEndpoint.Path) : null,
                     clientRender,
                     metadataFiles.HeadFor(http),
-                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/')));
+                    context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
+                    context.Options.InstantLoading ? null : false));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
         // server to check tokens, and must not bake one into every visitor's HTML.
         payload = payload with { Antiforgery = context.Command is { Name: "export" } ? null : AntiforgeryFor(http) };

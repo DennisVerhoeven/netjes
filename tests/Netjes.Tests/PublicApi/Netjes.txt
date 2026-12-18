@@ -120,6 +120,7 @@ public sealed class Netjes.NetjesOptions
   public TimeSpan DraftModeDuration { get; set; }
   public Netjes.NetjesImageOptions Images { get; set; }
   public bool? IncludeErrorDetails { get; set; }
+  public bool InstantLoading { get; set; }
   public string Lang { get; set; }
   public Netjes.NetjesMode? Mode { get; set; }
   public System.Collections.Generic.IReadOnlyList<string> NoReloadCookies { get; set; }

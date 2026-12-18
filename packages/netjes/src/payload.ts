@@ -185,6 +185,7 @@ export type DocumentInfo = {
    * No sidecar was ready to render this document, so the server sent it without the page: the client entry renders
    * it instead of hydrating.
    */
+  instantLoading?: boolean;
   clientRender?: boolean;
   /** The links to the app's metadata files, which the document writes in its head. */
   head?: DocumentHead;
@@ -541,6 +542,7 @@ export function parseInitialPayload(value: unknown): InitialPayload {
     };
   }
   if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
+  if (document.instantLoading === false) info.instantLoading = false;
   if (document.clientRender !== undefined && document.clientRender !== null) {
     if (typeof document.clientRender !== 'boolean') fail('document.clientRender must be a boolean');
     if (document.clientRender) info.clientRender = true;

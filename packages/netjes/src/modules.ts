@@ -1,3 +1,4 @@
+import { guessSegments } from './route-guess.ts';
 import type { ComponentType, ReactNode } from 'react';
 import type { Metadata, Viewport } from './metadata.tsx';
 import type { Params, SegmentRef } from './payload.ts';
@@ -42,6 +43,7 @@ export type ModuleMap = Record<string, () => Promise<unknown>>;
 export type RouteModules = { page: PageComponent | null; segments: LoadedSegment[]; pageMetadata?: Metadata; pageViewport?: Viewport };
 
 export type ModuleLoader = {
+  guess?(url: URL, payload: import('./payload.ts').PagePayload): ReturnType<typeof guessSegments>;
   load(file: string): Promise<ComponentType<never>>;
   /** A loaded module's `export const metadata`, if any. */
   metadataOf(file: string): Metadata | undefined;
@@ -75,6 +77,8 @@ export class ModuleLoadError extends Error {
 }
 
 export type ModuleLoaderOptions = {
+  appDir?: string;
+  packages?: readonly { name: string; pages: string }[];
   /**
    * Reject a failed import with a {@link ModuleLoadError} that names the app's file. The client entry turns it on. The
    * server leaves it off: an import that fails there is the app's code (a syntax error, a bad import, a module that
@@ -117,7 +121,9 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
     return loading;
   }
 
+  let files: string[] | undefined;
   return {
+    guess: (url, payload) => guessSegments(url, files ??= Object.keys(modules), { ...payload, ...options }),
     load,
     metadataOf: (file) => metadata.get(file),
     viewportOf: (file) => viewports.get(file),

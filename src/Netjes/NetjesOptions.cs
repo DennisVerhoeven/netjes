@@ -15,6 +15,9 @@ public enum NetjesMode
 /// <summary>Configures Netjes. Binds from the <c>Netjes</c> configuration section, e.g. <c>Netjes__Mode=Production</c>.</summary>
 public sealed class NetjesOptions
 {
+    /// <summary>Show a matching loading component while a client navigation waits for its page. Defaults to true.</summary>
+    public bool InstantLoading { get; set; } = true;
+
     /// <summary>Directory holding package.json, vite.config and the app directory. Relative to the content root. Default: the content root.</summary>
     public string? Root { get; set; }
 
