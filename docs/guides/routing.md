@@ -629,6 +629,8 @@ After a click the router gives the answer 100 ms. A ready prefetch can go straig
 
 When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
 
+With instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, layouts that inspect the type or props of `children` can find a React wrapper around the page or nested layout even before a click, so pass the information they need through context or set `NetjesOptions.InstantLoading = false` to restore the previous element structure.
+
 React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation can therefore clean up effects earlier than before. Make subscriptions safe to restart and avoid treating effect cleanup as proof that the user left. Query observers reconnect under the query client’s usual refetch rules. The browser hides the covered content from screen readers, keyboard navigation and page search.
 
 A call to `router.replace()` keeps the page visible until the answer arrives, while a click on `<Link replace>` can show a preview. The router skips a loading state or early layout that would hide a focused text field, select or editable area unless the reader submitted its own form. On React 19.2 the router also protects fields in shared layouts because it cannot tell which elements the preview would hide.
