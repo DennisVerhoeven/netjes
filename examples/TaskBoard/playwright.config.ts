@@ -39,6 +39,7 @@ export default defineConfig({
       env: {
         ASPNETCORE_ENVIRONMENT: 'Development',
         ASPNETCORE_URLS: DEV_URL,
+        BoardBrowserTests: 'true',
         Netjes__ViteDevPort: String(VITE_PORT),
         ConnectionStrings__TaskBoard: database('taskboard_e2e_dev'),
         ...authLimits,
@@ -52,6 +53,7 @@ export default defineConfig({
       env: {
         ASPNETCORE_ENVIRONMENT: 'Production',
         ASPNETCORE_URLS: PROD_URL,
+        BoardBrowserTests: 'true',
         ConnectionStrings__TaskBoard: database('taskboard_e2e_prod'),
         ...authLimits,
       },

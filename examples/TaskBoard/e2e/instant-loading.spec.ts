@@ -8,32 +8,15 @@ async function project(page: Page) {
 }
 
 test('the project layout arrives before its board', async ({page}) => {
-  const {path,card} = await project(page);
-  // Pass through the real response up to the last layout. Hold the page line until the heading is visible.
-  await page.evaluate(path => {
-    const original = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await original(...args);
-      if (new URL(response.url).pathname !== path || !response.body) return response;
-      const release = new Promise<void>(resolve => window.addEventListener('show-board', () => resolve(), {once:true}));
-      const lines = (await response.text()).trim().split('\n');
-      const body = new ReadableStream({
-        async start(controller) {
-          for (const line of lines) {
-            if (JSON.parse(line).kind !== 'layout') await release;
-            controller.enqueue(new TextEncoder().encode(line + '\n'));
-          }
-          controller.close();
-        },
-      });
-      return new Response(body, {headers:response.headers});
-    };
-  }, path);
+  const {card} = await project(page);
+  const gate = crypto.randomUUID();
+  await page.setExtraHTTPHeaders({ 'X-Board-Gate': gate });
   await card.click();
   await expect(page.getByRole('heading', {name:'Fast board',level:1})).toBeVisible();
   await expect(page.locator('[data-netjes-loading]')).toBeVisible();
   await expect(page.getByLabel('New task in Todo')).toHaveCount(0);
-  await page.evaluate(() => window.dispatchEvent(new Event('show-board')));
+  const released = await page.request.post('/_test/release-board', {headers:{'X-Board-Gate': gate}});
+  expect(released.ok()).toBe(true);
   await expect(page.getByLabel('New task in Todo')).toBeVisible();
 });
 
@@ -48,9 +31,7 @@ test('a whole response can set cookies and a failed visit restores the task draf
   await page.route(url => url.pathname === path + '/settings', async route => {
     await held;
     if (fail) return route.fulfill({status:503,body:'Unavailable'});
-    const response = await route.fetch();
-    expect(response.headers()['content-type']).toContain('application/json');
-    await route.fulfill({response, headers:{...response.headers(),'set-cookie':'visited=yes; Path=/'}});
+    await route.continue();
   });
   const members = page.getByRole('navigation',{name:'Project',exact:true}).getByRole('link',{name:'Members'});
   await members.dispatchEvent('click');
@@ -60,8 +41,10 @@ test('a whole response can set cookies and a failed visit restores the task draf
   await expect(draft).toHaveValue('Half written');
   await expect(page).toHaveURL(new RegExp(path+'$'));
   fail = false;
+  const whole = page.waitForResponse(response => new URL(response.url()).pathname === path + '/settings');
   await members.dispatchEvent('click');
   await expect(page.getByRole('list',{name:'Members'})).toBeVisible();
+  expect((await whole).headers()['content-type']).toContain('application/json');
   expect((await page.context().cookies()).some(c => c.name === 'visited')).toBe(true);
 });
 

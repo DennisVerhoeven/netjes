@@ -24,7 +24,8 @@ public static class MembersEndpoints
 
     public static void MapMembers(this IEndpointRouteBuilder app)
     {
-        app.MapPageLoader("/projects/[id]/settings", async (string id, ClaimsPrincipal user, TaskBoardDb db, CancellationToken cancellationToken) =>
+        var testing = app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue<bool>("BoardBrowserTests");
+        app.MapPageLoader("/projects/[id]/settings", async (HttpContext http, string id, ClaimsPrincipal user, TaskBoardDb db, CancellationToken cancellationToken) =>
         {
             var access = await db.AccessAsync(id, user.UserId(), cancellationToken);
             if (access is null)
@@ -42,6 +43,7 @@ public static class MembersEndpoints
                 .OrderBy(m => m.JoinedAt)
                 .Select(m => new { m.UserId, m.User.Name, m.User.Email, m.Role, m.JoinedAt })
                 .ToListAsync(cancellationToken);
+            if (testing) http.Response.Cookies.Append("visited", "yes", new CookieOptions { HttpOnly = true, Path = "/" });
             return Page.Props(new MembersProps(
                     [.. members.Select(m => new MemberRow(m.UserId, m.Name, m.Email, m.Role, m.JoinedAt))],
                     access.IsOwner))
