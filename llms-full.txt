@@ -172,7 +172,7 @@ The three are released together under one version. An app uses the same version 
 
 ## Status
 
-Netjes is at 0.0.7. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.8. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
 
 Not supported:
 
@@ -220,7 +220,7 @@ npx netjes new my-app --package-manager npm
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.7 packages)
+Created MyApp in my-app (using the Netjes 0.0.8 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -748,7 +748,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 Add Netjes to an existing ASP.NET Core project in these steps:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.7`. The package adds build targets that:
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.8`. The package adds build targets that:
 
    - add `using Netjes` when `ImplicitUsings` is on;
    - keep `node_modules`, `dist` and Playwright's output folders out of the build;
@@ -772,10 +772,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.7 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.7/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.8 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.8/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.7 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
+   npm install netjes@0.0.8 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
    npm install -D 'vite@^8.3.5' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
      'vitest@^5.0.5' 'jsdom@^30.1.3' '@testing-library/react@^16.3.3' '@testing-library/dom@^10.4.2' '@testing-library/user-event@^14.6.8'
    ```
@@ -883,7 +883,7 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 7. Run `npx netjes generate`. It writes `generated/netjes.ts` from the C# types. In development the app also rewrites the file at startup when the C# types changed. Commit it.
 8. Start the dev server with `npm run dev` (the `netjes dev` script from step 2) or `npx netjes dev`. It runs the app with `dotnet watch` and Vite hot reloading on `http://localhost:5080`, unless `ASPNETCORE_URLS` says otherwise.
 
-Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.7 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
+Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.8 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
 See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) to keep existing routes, sign-in and tests.
 See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) to move both packages to another version.
@@ -11751,13 +11751,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.7 in /home/me/my-shop
+netjes 0.0.8 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.7, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.7, the version of the npm package
+✓ npm packages: netjes 0.0.8, vite 8.3.5, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.8, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages
@@ -12151,7 +12151,7 @@ npm run dev          # http://localhost:5080
 ## Add it to a project
 
 ```bash
-npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
+npm install netjes@0.0.8 react react-dom zod @tanstack/react-query
 npm install -D vite tailwindcss @tailwindcss/vite
 ```
 
@@ -12228,11 +12228,11 @@ The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.7 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.8 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.7
-npm install netjes@0.0.7 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.8
+npm install netjes@0.0.8 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp
@@ -12303,7 +12303,7 @@ Image processing for the [Netjes](https://www.nuget.org/packages/Netjes) `<Image
 ## Install
 
 ```bash
-dotnet add package Netjes.Images.SkiaSharp --version 0.0.7
+dotnet add package Netjes.Images.SkiaSharp --version 0.0.8
 ```
 
 ```csharp
@@ -12339,7 +12339,7 @@ Restrict `Netjes:Images:RemoteHosts` to hosts you trust and leave `AllowSvg` off
 
 ## Versions
 
-Use the same version as `Netjes` (0.0.7 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
+Use the same version as `Netjes` (0.0.8 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/SKILL.md -->
 
@@ -13595,6 +13595,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-18
+
 ### Changed
 
 - Upgrade React and React DOM together to 19.2 or newer in the 19.x series. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same HTML elements. React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives.
@@ -13903,7 +13905,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.4...v0.0.5
