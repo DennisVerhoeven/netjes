@@ -50,6 +50,7 @@ export const SECTIONS = [
     title: 'Guides',
     // In the order of the guides in the docs index, which is the order an app is built; scripts/test/docs.test.mjs checks it.
     entries: [
+      { path: 'docs/guides/existing-apps.md' },
       { path: 'docs/guides/routing.md' },
       { path: 'docs/guides/data-loading.md' },
       { path: 'docs/guides/actions-and-forms.md' },
@@ -64,6 +65,7 @@ export const SECTIONS = [
       { path: 'docs/guides/security.md' },
       { path: 'docs/guides/testing.md' },
       { path: 'docs/guides/deployment.md' },
+      { path: 'docs/guides/upgrading.md' },
       { path: 'docs/guides/coding-agents.md' },
       { glob: 'docs/guides' },
     ],
