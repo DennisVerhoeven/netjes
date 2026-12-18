@@ -154,9 +154,9 @@ stop
 [[ $stage != page ]] || exit 0
 stale() {
   local rc=0
-  npx netjes generate --check >"$work/stale" 2>&1 || rc=$?
+  npx netjes generate --check >"$work/stale.log" 2>&1 || rc=$?
   [[ $rc == 1 ]]
-  grep -i 'instructions' "$work/stale"
+  grep -i 'instructions' "$work/stale.log"
   npx netjes info | grep 'generated/netjes.ts is older'
 }
 missing_node() {
