@@ -53,3 +53,25 @@ test("TaskBoard's shortcuts page renders inside the package's (center) layout", 
   expect(await isMarked(page)).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('the account navigation stays visible while help loads inside the marketing group', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('html[data-netjes-hydrated]')).toBeAttached();
+  const account = page.getByRole('navigation', {name:'Account'});
+  const header = await account.evaluateHandle(node => node);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/help', async route => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await account.getByRole('link', {name:'Help'}).click();
+    await expect(page.getByText('Loading help…')).toBeVisible();
+    await expect(account).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', {name:'How can we help?'})).toBeVisible();
+  expect(await account.evaluate((node, before) => node === before, header)).toBe(true);
+});
