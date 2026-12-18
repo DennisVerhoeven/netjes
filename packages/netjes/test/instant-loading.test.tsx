@@ -132,13 +132,14 @@ it('a ready prefetch commits without showing the fallback', async () => {
 
 async function visiblePreview() {
   const app = await setup();
+  const before = history.state;
   const push = vi.spyOn(history,'pushState');
   act(() => { void app.router.push('/new'); });
   await tick(100);
   expect(screen.getByText('Loading')).toBeTruthy();
   expect(location.pathname).toBe('/new');
   const other = {...app.initial, page:'app/other/page.tsx', url:'/other', route:'/other'};
-  return {...app, other, push};
+  return {...app, other, push, before};
 }
 
 it('follows a redirect after showing the preview', async () => {
@@ -194,11 +195,33 @@ it('restarts on changed cookies during the preview without another history entry
   expect(push).toHaveBeenCalledOnce();
 });
 
-it('hands another build to the browser after the preview', async () => {
-  const {response,other,hard} = await visiblePreview();
+function landOnDraft(state: unknown) {
+  history.replaceState(state,'','/old');
+  window.dispatchEvent(new PopStateEvent('popstate',{state}));
+}
+
+it('hands another build to the browser from the draft entry after the preview', async () => {
+  const {response,other,hard,before} = await visiblePreview();
+  const go = vi.spyOn(history,'go').mockImplementation(() => {});
   await act(async () => response.resolve(Response.json({...other,version:'2'})));
+  expect(go).toHaveBeenCalledWith(-1);
+  expect(hard).not.toHaveBeenCalled();
+  await act(async () => landOnDraft(before));
   expect(hard).toHaveBeenCalledWith(new URL('/other',location.href).href);
   expect(screen.queryByText('Loading')).toBeNull();
+});
+
+it('lets a newer click cancel the document handoff while Back lands', async () => {
+  const {router,other,hard,before} = await visiblePreview();
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...other,version:'2'}));
+  await act(async () => { void router.push('/other'); });
+  expect(hard).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(other));
+  await act(async () => { void router.push('/other?again'); });
+  await act(async () => landOnDraft(before));
+  expect(hard).not.toHaveBeenCalled();
+  expect(screen.getByText('Other')).toBeTruthy();
 });
 
 it('warms the loading module on intent before the page responds', async () => {
@@ -330,9 +353,12 @@ for (const first of ['push','replace'] as const) {
       vi.spyOn(history,'go').mockImplementation(() => {});
       await act(async () => response.resolve(new Response('',{status:503})));
     } else if (next === 'handoff') {
+      vi.spyOn(history,'go').mockImplementation(() => {});
       await act(async () => response.resolve(Response.json({...initial,version:'other',url:'/document'})));
+      if (first === 'push') await act(async () => landOnDraft(before));
       expect(hard).toHaveBeenCalledOnce();
-      expect(location.pathname).toBe('/document');
+      expect(hard).toHaveBeenCalledWith(new URL('/document',location.href).href);
+      expect(location.pathname).toBe(first === 'push' ? '/old' : '/document');
     } else if (next === 'Back') {
       history.replaceState(before,'','/old');
       act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state:before})); });

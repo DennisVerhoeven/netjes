@@ -1431,6 +1431,13 @@ class Navigator {
       // dropped them already, and started those in flight over.
       if (request.method === 'POST' && !navigation.changedCookies) this.prefetched.clear();
       if ('hard' in result) {
+        // Start a new document from the draft's entry. Replacing a provisional
+        // push leaves both entries tied to this document and loses form state on Back.
+        if (!result.documentMayStay && this.navigation.provisional === 'push') {
+          this.navigation.finish({ kind: 'return' });
+          if (this.navigation.landing) await waitForEntry();
+          if (controller.signal.aborted) return navigation.restarted;
+        }
         // A download can leave this document in place without firing any further event.
         this.hard(result.hard, options.letThrough, result.documentMayStay);
         committed = this.coveredPageIsStale && !result.documentMayStay;

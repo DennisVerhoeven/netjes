@@ -293,7 +293,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   const rollback = cancel || ['attachment','failure','broken'].includes(end);
   const handed = end === 'build' || end === 'broken' && !preview;
   const slot = original + (back ? -1 : forward || start === 'push' && preview && !ahead ? 1 : 0);
-  const index = aheadForward ? original+1 : handed ? slot : rollback ? original : end === 'Back' ? slot-1 :
+  const index = aheadForward ? original+1 : handed ? (start === 'push' ? original : slot) : rollback ? original : end === 'Back' ? slot-1 :
     end === 'superseded' ? (preview && !ahead && start === 'push' ? slot : slot+1) :
     start === 'push' ? original+1 : slot;
   const length = end === 'superseded' ? index+1 :
