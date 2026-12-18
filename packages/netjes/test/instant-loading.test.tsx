@@ -165,9 +165,14 @@ it('a guard can refuse a second click while the original preview is visible', as
 
 it('restarts on changed cookies during the preview without another history entry', async () => {
   const {changed,other,push,answer} = await visiblePreview();
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json(other));
+  let fresh!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { fresh = resolve; }));
   await act(async () => { changed(); });
   await act(async () => answer());
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(screen.queryByLabelText('draft')).toBeNull();
+  expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+  await act(async () => fresh(Response.json(other)));
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(screen.getByText('Other')).toBeTruthy();
   expect(push).toHaveBeenCalledOnce();
@@ -358,20 +363,15 @@ it.each(['interception','parallel slot'])('settles a preview with a server-selec
   }
 });
 
-it.each(['a page', 'another build'])('discards a stale POST returning %s before it can change history', async kind => {
-  const {router, initial, changed, response, hard} = await setup();
-  const push = vi.spyOn(history, 'pushState');
-  act(() => { void router.submit(new URL('/new', location.href), {body: new FormData(), contentType: null}); });
+it('keeps the visible page and its draft through a cookie change without a preview', async () => {
+  const {initial, changed, response} = await setup();
+  const draft = screen.getByLabelText('draft');
+  fireEvent.change(draft, {target: {value: 'typed'}});
   act(() => { changed(); });
-  expect(screen.queryByLabelText('draft')).toBeNull();
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...initial, page:'app/other/page.tsx'}));
-  await act(async () => response.resolve(Response.json({
-    ...initial, version: kind === 'a page' ? '1' : '2', route:'/new', url:'/new', page:'app/new/page.tsx',
-  })));
-  expect(push).not.toHaveBeenCalled();
-  expect(hard).not.toHaveBeenCalled();
-  expect(screen.getByText('Other')).toBeTruthy();
-  expect(location.pathname).toBe('/old');
+  expect(screen.getByLabelText('draft')).toBe(draft);
+  await act(async () => response.resolve(Response.json(initial)));
+  expect(screen.getByLabelText('draft')).toBe(draft);
+  expect((draft as HTMLInputElement).value).toBe('typed');
 });
 
 it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure', 'Forward after Back'])(

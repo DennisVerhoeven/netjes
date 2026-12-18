@@ -507,7 +507,7 @@ type NavigatorDeps = {
   instantLoading: boolean;
   preview(value: Preview | null): void;
   discardLayouts(): void;
-  invalidate(): void;
+  invalidateCoveredPage(): boolean;
   loader: ModuleLoader;
   version: string;
   /** `UsePathBase`'s base path ('' at the root): added to the root-relative hrefs the app navigates to. */
@@ -685,6 +685,7 @@ class Navigator {
   private betweenEntries = false;
   /** The page on screen is from before cookies changed: kept for no history entry until one comes from the server. */
   private currentIsStale = false;
+  private coveredPageIsStale = false;
   /**
    * The place in the tab's history (`INDEX_KEY`) of the entry on screen, or of the entry Back or Forward went to while
    * its page loads, or undefined on an entry the router did not make (one an app or a library pushed itself), whose
@@ -804,7 +805,7 @@ class Navigator {
       return;
     }
 
-    if (!this.currentIsStale && url.hash && samePage(url, this.current.url)) {
+    if (!this.coveredPageIsStale && url.hash && samePage(url, this.current.url)) {
       // Same document, different fragment: no fetch, just history and scroll. It supersedes any pending navigation.
       this.cancelActive();
       const key = createKey();
@@ -942,12 +943,12 @@ class Navigator {
    * After cookies changed (signing in or out, like Next.js's rule for cookies set by an action): the pages kept for
    * back and forward, and prefetched ones, show the app as it was before, so they are loaded from the server again.
    * Requests still on their way went out with the old cookies: a navigation and the prefetches in flight start over.
-   * A form post (`from`, when its own response said so) is never sent twice. Remove the old page immediately. If another
-   * request changed cookies during a post, discard its answer and refresh the current page.
+   * A form post (`from`, when its own response said so) is never sent twice. Keep the page on screen until refreshed,
+   * but never reveal a page hidden underneath a loading component before the change.
    */
   private forgetPagesBeforeCookieChange(from?: ActiveNavigation) {
     this.currentIsStale = true;
-    this.deps.invalidate();
+    this.coveredPageIsStale ||= this.deps.invalidateCoveredPage();
     this.entries.clear();
     const loading = [...this.prefetched].filter(([, prefetch]) => prefetch.loading);
     this.prefetched.clear();
@@ -1041,7 +1042,7 @@ class Navigator {
     const saved = this.scrollPositions.get(key);
     const scroll: ScrollIntent = saved ? { kind: 'restore', ...saved } : url.hash ? { kind: 'hash', hash: url.hash } : TOP;
     const cached = this.entries.get(key);
-    const known = cached && samePage(cached.url, url) ? cached : !this.currentIsStale && samePage(url, this.current.url) ? this.current : null;
+    const known = cached && samePage(cached.url, url) ? cached : !this.coveredPageIsStale && samePage(url, this.current.url) ? this.current : null;
     // A fragment the browser moved to itself keeps the page, and so its values, as a fragment link does; the entry
     // starts with none of its own. Back or Forward shows the values of the entry it went to.
     const values = fragment ? withCarried(this.values, readValues(event.state)) : readValues(event.state);
@@ -1121,7 +1122,7 @@ class Navigator {
     };
     this.active = navigation;
     this.deps.setPending({ state: options.pending, location: withoutBasePath(url.pathname, this.deps.basePath) + url.search });
-    const timer = request.method === 'GET' && options.pending === 'loading'
+    const timer = (!this.currentIsStale || this.coveredPageIsStale) && request.method === 'GET' && options.pending === 'loading'
       ? this.showWhileWaiting(url, options, controller.signal) : undefined;
     let committed = false;
     let failure: NavigationError | undefined;
@@ -1150,7 +1151,7 @@ class Navigator {
         }));
       // Superseded by another navigation, or started over because cookies changed: then it ends with the new attempt.
       if (controller.signal.aborted) return navigation.restarted;
-      if (navigation.stale) return this.refresh();
+      if (navigation.stale && this.coveredPageIsStale) return this.refresh();
       // A post may have changed what other pages show; do not serve them from before it. One that changed cookies has
       // dropped them already, and started those in flight over.
       if (request.method === 'POST' && !navigation.changedCookies) this.prefetched.clear();
@@ -1176,6 +1177,7 @@ class Navigator {
             ? `netjes: the form submission failed with status ${result.failed}`
             : `netjes: loading ${at.url.pathname}${at.url.search} failed with status ${result.failed}, keeping the page`,
         );
+        if (this.coveredPageIsStale && !options.refresh && options.history !== 'none') return this.recoverCoveredPage();
         if (!this.keepPage(at.url, at.request, options)) return;
         failure = this.failure(at.url, at.request, options, result.failed);
         return;
@@ -1183,18 +1185,18 @@ class Navigator {
 
       const base = under ? await under.catch(() => null) : null;
       const shown =
-        !this.currentIsStale && options.reuseSegments && request.method === 'GET'
+        !this.coveredPageIsStale && options.reuseSegments && request.method === 'GET'
           ? await this.intercepted(result)
           : base && isLoaded(base)
             ? await this.intercepted(result, base)
             : result;
       if (controller.signal.aborted) return navigation.restarted;
-      if (navigation.stale) return this.refresh();
+      if (navigation.stale && this.coveredPageIsStale) return this.refresh();
       const previous = this.current.url;
       const history = options.history === 'auto' ? (samePage(shown.url, previous) ? 'replace' : 'push') : options.history;
       // Back or Forward: the entry's own values. Else the page's values go with it while it stays on screen (a refresh,
       // another query or fragment), as its React state does; another page starts over. The values carried go on top.
-      const carries = !this.currentIsStale && history !== 'none' && pageKeyOf(shown) === pageKeyOf(this.current);
+      const carries = !this.coveredPageIsStale && history !== 'none' && pageKeyOf(shown) === pageKeyOf(this.current);
       const values = history === 'none' ? (options.entryValues ?? NO_VALUES) : withCarried(carries ? this.values : NO_VALUES, options.historyState);
       let key = options.key ?? createKey();
       if (history === 'none') {
@@ -1204,7 +1206,8 @@ class Navigator {
         this.commitEntry(shown.url, history, key, values);
       }
 
-      this.currentIsStale = false;
+      this.currentIsStale = navigation.stale;
+      this.coveredPageIsStale = false;
       this.setCurrent(key, shown, values, carries);
       this.forgetToken();
       committed = true;
@@ -1225,6 +1228,7 @@ class Navigator {
         if (controller.signal.aborted) return navigation.restarted;
         if (!redirects) {
           console.error(`netjes: no answer for ${at.url.pathname}${at.url.search}, keeping the page`, error.cause);
+          if (this.coveredPageIsStale && !options.refresh && options.history !== 'none') return this.recoverCoveredPage();
           if (!this.keepPage(at.url, at.request, options)) return;
           failure = this.failure(at.url, at.request, options, null);
           return;
@@ -1245,6 +1249,15 @@ class Navigator {
     }
   }
 
+  private recoverCoveredPage() {
+    this.undoPreview();
+    // The browser may still be stepping back. Fetch the original entry without writing into the one it is leaving.
+    return this.go(this.current.url, { method: 'GET' }, {
+      history: 'none', key: this.currentKey, scroll: NONE, pending: 'loading',
+      usePrefetch: false, reuseSegments: false, refresh: true,
+    });
+  }
+
   /**
    * Keeps the page on screen after a navigation failed. Back or Forward has moved the browser to the entry it went to
    * already: the router steps back to the entry of the page on screen, so the address is the page's again, and a
@@ -1254,7 +1267,7 @@ class Navigator {
    * instead and returns false.
    */
   private keepPage(url: URL, request: PageRequest, options: GoOptions): boolean {
-    if (request.method !== 'GET' || options.history !== 'none') return true;
+    if (this.coveredPageIsStale || request.method !== 'GET' || options.history !== 'none') return true;
     const now = this.index;
     const back = this.shownIndex;
     if (now === undefined || back === undefined || now === back) {
@@ -1586,6 +1599,8 @@ export function RouterProvider({
   }));
   const [invalidated, setInvalidated] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const covered = useRef(false);
+  useLayoutEffect(() => { covered.current = preview !== null; }, [preview]);
   const [navigation, setNavigation] = useState<NavigationState>(IDLE);
   const [guards] = useState(() => new NavigationGuards());
   const [navigator] = useState(() => {
@@ -1596,7 +1611,11 @@ export function RouterProvider({
         loader,
         instantLoading,
         preview: setPreview,
-        invalidate: () => setInvalidated(true),
+        invalidateCoveredPage: () => {
+          if (!covered.current) return false;
+          setInvalidated(true);
+          return true;
+        },
         discardLayouts: () => setPreview(current => {
           if (!current?.early) return current;
           const { early, ...fallback } = current;
@@ -1680,7 +1699,7 @@ export function RouterProvider({
           const movedOn = navigator.page !== page || navigator.navigating;
           if (!movedOn && response.redirect) await navigator.navigate(response.redirect, 'push', { redirected: true });
           else if (!movedOn && response.revalidate) await navigator.refresh();
-          // After signing in or out (an action that set or deleted a cookie), refresh the invalidated page. That is the action's page
+          // After signing in or out (an action that set or deleted a cookie), refresh the page on screen. That is the action's page
           // when it neither redirected nor revalidated, or redirected to a fragment of itself (which loads nothing),
           // or one the user moved on to that loaded with the old cookies while the action ran. A navigation still on
           // its way has started over already. A redirect that left the page as it was went to another site (to sign
@@ -1733,7 +1752,7 @@ export function RouterProvider({
     const focused = document.activeElement;
     if (region && (!focused || focused === document.body || focused.closest('[style*="display: none"], [hidden]'))) focusElement(region);
     if (top) applyScroll(TOP);
-  }, [preview, view]);
+  }, [preview, view, invalidated]);
 
   useLayoutEffect(() => {
     if (view.id === 0) return;
@@ -1832,8 +1851,10 @@ export function RouterProvider({
 
   const content = !invalidated ? page
     : navigation.state === 'idle' && navigation.error
-      ? <div role="alert">Could not load the page. <button onClick={() => void router.refresh()}>Try again</button></div>
-      : <div aria-busy="true">Waiting</div>;
+      ? <ErrorFallback error={new Error('Could not load the page')} errorPage={errorPage} loader={loader} payload={payload} />
+      : <div data-netjes-loading="" aria-busy="true" tabIndex={-1}>
+          <ErrorBoundary resetKey={preview} fallback={() => null}>{preview && <preview.Loading />}</ErrorBoundary>
+        </div>;
 
   return (
     <RouterContext value={router}>

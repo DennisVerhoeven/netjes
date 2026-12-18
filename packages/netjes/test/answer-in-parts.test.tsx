@@ -49,7 +49,7 @@ async function setup(mode: 'direct' | 'prefetch' | 'whole' = 'direct') {
   expect(fetcher.mock.calls[0]?.[1].headers['X-Netjes-Parts']).toBe('1');
   expect(screen.getByText('Waiting')).toBeTruthy();
   if (mode === 'direct') await send({...page,kind:'layout'});
-  return {page,send,stream,fetcher,state,notify};
+  return {page,send,stream,fetcher,state,notify,router};
 }
 
 it('keeps the early layout mounted when the page arrives', async () => {
@@ -154,17 +154,25 @@ it('rolls back a stream that errors after the first layout', async () => {
 });
 
 for (const identity of ['signed out','another account']) {
-  it.each(['Back','Forward','failure'])('never restores stale content on %s after ' + identity, async end => {
-    const {notify,fetcher,page,state,send} = await setup();
+  it.each(['Back','Forward','failure','supersession'])('never restores stale content on %s after ' + identity, async end => {
+    const {notify,fetcher,page,state,send,router} = await setup();
     const destination = history.state;
     let resolve!: (response:Response) => void;
     const pending = new Promise<Response>(done => { resolve = done; });
     fetcher.mockImplementation(() => pending.then(response => response.clone()));
+    let fail!: (response:Response) => void;
+    if (end === 'failure') fetcher.mockImplementationOnce(() => new Promise(resolve => { fail = resolve; }));
     act(() => notify());
     expect(fetcher).toHaveBeenCalledTimes(2);
     if (end === 'failure') {
-      fetcher.mockResolvedValueOnce(new Response('',{status:503}));
-      await act(async () => notify());
+      await act(async () => fail(new Response('',{status:503})));
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(new URL(fetcher.mock.calls[2]![0], location.href).pathname).toBe('/');
+      history.replaceState(state,'','/');
+      act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
+    } else if (end === 'supersession') {
+      act(() => { void router.push('/new/sub'); });
+      expect(fetcher).toHaveBeenCalledTimes(3);
     } else {
       history.replaceState(state,'','/');
       act(() => { window.dispatchEvent(new PopStateEvent('popstate',{state})); });
@@ -179,11 +187,13 @@ for (const identity of ['signed out','another account']) {
     expect(screen.queryByText('Home')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByText('Done')).toBeNull();
-    if (end !== 'failure') {
-      await act(async () => resolve(Response.json({...page, page:'app/fresh/page.tsx', url:location.pathname, props:{name:identity}, segments:[]})));
-      expect(screen.getByText(identity)).toBeTruthy();
-      expect(screen.queryByText('Home')).toBeNull();
-    }
+    expect(screen.getByText('Waiting')).toBeTruthy();
+    expect(document.activeElement?.hasAttribute('aria-busy')).toBe(true);
+    const url = end === 'supersession' ? '/new/sub' : location.pathname;
+    await act(async () => resolve(Response.json({...page, page:'app/fresh/page.tsx', url, props:{name:identity}, segments:[]})));
+    expect(screen.getByText(identity)).toBeTruthy();
+    expect(location.pathname).toBe(url);
+    expect(screen.queryByText('Home')).toBeNull();
   });
 }
 
@@ -229,4 +239,13 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   expect(screen.getByText('Waiting')).toBeTruthy();
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n')));
   expect(screen.getByText(path + ' 7 7')).toBeTruthy();
+});
+
+it('shows the error page if reloading the covered page also fails', async () => {
+  const {notify,fetcher} = await setup();
+  fetcher.mockImplementation(() => Promise.resolve(new Response('', {status:503})));
+  await act(async () => notify());
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('Something went wrong')).toBeTruthy();
+  expect(screen.queryByText('Home')).toBeNull();
 });
