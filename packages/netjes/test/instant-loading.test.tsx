@@ -21,6 +21,7 @@ async function setup(instantLoading = true, throws = false) {
   });
   const held = vi.fn();
   const hard = vi.fn();
+  const showDocument = vi.fn();
   const loading = vi.fn(async () => ({ default: () => { if (throws) throw new Error('fallback failed'); return <p>Loading</p>; } }));
   const changed = () => channel.onmessage?.(new MessageEvent('message', {data:'cookies-changed'}));
   const loader = createModuleLoader({
@@ -48,9 +49,9 @@ async function setup(instantLoading = true, throws = false) {
   const promise = new Promise<Response>(done => { resolve = done; });
   const response = {promise, resolve};
   vi.stubGlobal('fetch', vi.fn(() => response.promise.then(value => value.clone())));
-  render(<RouterProvider hardNavigate={hard} instantLoading={instantLoading} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  render(<RouterProvider showDocument={showDocument} hardNavigate={hard} instantLoading={instantLoading} loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
   const answer = () => response.resolve(Response.json({...initial, page:'app/new/page.tsx', url:'/new', route:'/new'}));
-  return { router, response, answer, changed, held, hard, initial, loading };
+  return { router, response, answer, changed, held, hard, showDocument, initial, loading };
 }
 
 async function tick(ms: number) {
@@ -425,3 +426,19 @@ it.each(['success', 'redirect', 'notFound', 'error', 'cookie change', 'failure',
     expect(announcement()).toBe(failed ? '' : target);
   },
 );
+
+it.each(['push', 'replace'] as const)('settles a %s preview before displaying a form response document', async first => {
+  const {router, showDocument} = await setup();
+  const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+  const push = vi.spyOn(history, 'pushState');
+  act(() => { void router[first]('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('<p>Sent</p>', {headers: {'Content-Type': 'text/html'}}));
+  const destination = new URL('/sent', location.href);
+  await act(() => router.submit(destination, {body: new FormData(), contentType: null}));
+  expect(showDocument).toHaveBeenCalledWith('<p>Sent</p>', destination.href);
+  expect(location.pathname).toBe('/sent');
+  expect(push).toHaveBeenCalledOnce();
+  expect(go).not.toHaveBeenCalled();
+});

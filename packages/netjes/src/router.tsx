@@ -1161,6 +1161,7 @@ class Navigator {
       if ('document' in result) {
         // The tab belongs to that document: another tab's sign-in or sign-out must not load a page into it.
         this.stopListeningToOtherTabs();
+        this.commitEntry(new URL(result.url), 'push', createKey(), NO_VALUES);
         this.deps.showDocument(result.document, result.url);
         return;
       }
@@ -1541,8 +1542,7 @@ function PassThrough({ children }: { children: ReactNode }) {
 const defaultHardNavigate = (href: string) => window.location.assign(href);
 
 /** Shows an HTML response to a form post the way the browser would have after a native submission. */
-function defaultShowDocument(html: string, url: string) {
-  window.history.pushState(null, '', url);
+function defaultShowDocument(html: string) {
   document.open();
   document.write(html);
   document.close();
