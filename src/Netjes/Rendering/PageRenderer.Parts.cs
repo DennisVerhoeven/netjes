@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Netjes.Routing;
 
 namespace Netjes.Rendering;
@@ -57,7 +58,8 @@ internal sealed partial class PageRenderer
         try
         {
             line = JsonSerializer.Serialize(new { kind = "layout", version = assets.Version, page = route.File,
-                segments, @params = ParamsFor(http, route) }, jsonOptions.Value.SerializerOptions);
+                segments, @params = ParamsFor(http, route), mounts = MountsFor(http),
+                locale = http.RequestServices.GetService<LocalizationMarker>() is null ? null : System.Globalization.CultureInfo.CurrentUICulture.Name }, jsonOptions.Value.SerializerOptions);
         }
         finally
         {

@@ -557,5 +557,9 @@ export function parseLayout(value: unknown) {
     version: string(json.version, 'version'),
     segments: segments(json.segments, 'segments'),
     params: params(json.params),
+    context: {
+      ...(json.locale == null ? {} : { locale: languageTag(json.locale, 'locale') }),
+      ...(json.mounts == null ? {} : { mounts: mounts(json.mounts) }),
+    },
   };
 }

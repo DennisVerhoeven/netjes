@@ -9,7 +9,7 @@ export type { ErrorPageProps } from './modules.ts';
 export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
 
 export type Preview = {
-  early?: { modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; url: URL; page: string };
+  early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; url: URL; page: string };
   depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
@@ -30,7 +30,7 @@ function Branch({ children, hidden, early }: { children: ReactNode; hidden?: boo
   const parent = use(ViewContext);
   const view = early && parent ? {
     url: early.url,
-    payload: { ...parent.payload, page: early.page, url: early.key, params: early.params, segments: early.segments },
+    payload: { ...parent.payload, ...early.context, page: early.page, url: early.key, params: early.params, segments: early.segments },
   } : parent;
   return <Activity mode={hidden ? 'hidden' : 'visible'}>
     <ViewContext value={view}>

@@ -83,6 +83,28 @@ public class AnswerInPartsTests
     }
 
     [Fact]
+    public async Task LayoutLineCarriesDestinationCultureAndMount()
+    {
+        await using var app = await TestApp.StartAsync(["app/layout.tsx", "app/[lang]/about/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["app/page.tsx"]),
+            services: s => s.AddNetjesLocalization(o => o.SupportedCultures = ["en", "nl"]),
+            configureApp: a => a.UseNetjesLocalization(),
+            map: a =>
+            {
+                a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help");
+                a.MapLayoutLoader("/", () => Page.Props());
+                a.MapPageLoader("/[lang]/about", () => Page.Props()).AnswerInParts();
+            });
+        using var request = Request();
+        request.RequestUri = new Uri("/nl/about", UriKind.Relative);
+        using var response = await app.Client.SendAsync(request, Ct);
+        var line = JsonNode.Parse((await response.Content.ReadAsStringAsync(Ct)).Split('\n')[0])!;
+        Assert.Equal("layout", (string?)line["kind"]);
+        Assert.Equal("nl", (string?)line["locale"]);
+        Assert.Equal("/nl/help", (string?)line["mounts"]![TestPagePackage.Name]);
+    }
+
+    [Fact]
     public async Task LayoutReachesProxyBeforePageFinishes()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

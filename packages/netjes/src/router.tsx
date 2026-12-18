@@ -655,7 +655,7 @@ class Navigator {
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
           if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
-          this.deps.preview({ ...base, Loading, early: { modules, segments, params: line.params, key: url.pathname, url, page: line.page } });
+          this.deps.preview({ ...base, Loading, early: { context: line.context, modules, segments, params: line.params, key: url.pathname, url, page: line.page } });
         }, () => {});
       };
       if (progress.latest) progress.show(progress.latest);

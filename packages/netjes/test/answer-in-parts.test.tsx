@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useLocale } from '../src/locale.ts';
+import { parseLayout } from '../src/payload.ts';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, useParams, usePathname, type Router } from '../src/router.tsx';
+import { RouterProvider, useRouter, usePagePayload, useParams, usePathname, type Router } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -217,10 +219,10 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   const folder = prefix ? 'pkg/app' : 'app';
   const path = locale + prefix + '/7';
   vi.useFakeTimers();
-  history.replaceState(null,'',base + locale + '/');
+  history.replaceState(null,'',base + '/en/');
   let router!: Router;
   function Layout({params,children}: {params:{id:string};children:ReactNode}) {
-    return <section><strong>{usePathname()} {String(useParams().id)} {params.id}</strong>{children}</section>;
+    return <section><strong>{usePathname()} {String(useParams().id)} {params.id} {useLocale()} {usePagePayload().mounts?.docs}</strong>{children}</section>;
   }
   const loader = createModuleLoader({
     '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
@@ -228,8 +230,8 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
     [`/${folder}/[id]/loading.tsx`]: async () => ({default: () => <p>Waiting</p>}),
     [`/${folder}/[id]/layout.tsx`]: async () => ({default: Layout}),
   });
-  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:locale.slice(1),...prefix ? {mounts:{pkg:prefix}} : {},url:base + locale + '/',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
-  const page = {...initial,page:folder + '/[id]/page.tsx',url:base + path,params:{id:'7'},segments:[{id:'app' + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
+  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:base,locale:'en',localeAlternates:{nl:'/nl/'},mounts:{docs:'/en/docs',...prefix ? {pkg:prefix} : {}},url:base + '/en/',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
+  const page = {...initial,locale:'nl',mounts:{...initial.mounts,docs:'/nl/docs'},page:folder + '/[id]/page.tsx',url:base + path,params:{id:'7'},segments:[{id:'app' + prefix + '/[id]',layout:folder + '/[id]/layout.tsx'}]};
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})));
@@ -238,7 +240,7 @@ it.each(['mount', 'locale', 'base path', 'combined'])('exposes destination conte
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(screen.getByText('Waiting')).toBeTruthy();
   await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n')));
-  expect(screen.getByText(path + ' 7 7')).toBeTruthy();
+  expect(screen.getByText(path + ' 7 7 nl /nl/docs')).toBeTruthy();
 });
 
 it('shows the error page if reloading the covered page also fails', async () => {
@@ -248,4 +250,8 @@ it('shows the error page if reloading the covered page also fails', async () => 
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(screen.getByText('Something went wrong')).toBeTruthy();
   expect(screen.queryByText('Home')).toBeNull();
+});
+
+it.each([{locale: 42}, {mounts: {pkg:'//outside'}}])('rejects invalid layout context %j', fields => {
+  expect(() => parseLayout({page:'app/page.tsx', params:{}, segments:[], version:'1', ...fields})).toThrow();
 });
