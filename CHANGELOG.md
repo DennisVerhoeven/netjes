@@ -4,6 +4,16 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade React and React DOM together to 19.2 or newer in the 19.x series. Client navigation now uses React Activity to keep the previous page mounted while hidden. Its effects clean up and run again if it returns.
+- Apps with a `loading.tsx` get [loading feedback](docs/guides/routing.md#while-a-page-loads) automatically after 100 ms. The address changes when the fallback appears. Set `NetjesOptions.InstantLoading = false` to keep the previous behavior.
+
+### Added
+
+- `useLinkStatus()` reports whether the enclosing link is waiting for its navigation.
+- A page loader can opt in to [sending layouts first](docs/guides/data-loading.md#sending-layouts-first) with `.AnswerInParts()`. Check header and cookie writes before opting in. Other pages keep their loader order and response format.
+
 ## [0.0.7] - 2026-12-12
 
 ### Added

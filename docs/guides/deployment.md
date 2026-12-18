@@ -422,6 +422,10 @@ export default defineConfig({ plugins: [netjes({ basePath: '/docs' })] });
 
 Links, forms, redirects and `router.push` take paths as if the app were at the root, and Netjes adds the base. See [routing](routing.md).
 
+## Navigation response status
+
+Forward `X-Netjes-Parts` and honor `Cache-Control: no-store` on [navigation streams](rendering-and-streaming.md#navigations-in-parts). Once the first layout has gone out, access logs show HTTP 200 even if the final payload reports a 404 or a server error. Use application logs to investigate those failures.
+
 ## Streamed responses through proxies
 
 A streamed document sends its shell before its slow parts. A client navigation's payload sends each `Page.Defer` value as it completes. A server-sent event stream sends each event as it happens. A proxy that holds a response until it ends undoes all three, so Netjes tells proxies not to buffer them. See [ADR 0080](../decisions/0080-streamed-responses-tell-proxies-not-to-buffer-them-and-an-event-stream-is-never-output-cached.md):

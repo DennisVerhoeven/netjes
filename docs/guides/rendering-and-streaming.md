@@ -84,6 +84,12 @@ The check reports:
 
 A process that stopped answering counts as restarting from the moment it is taken out. The template's Docker health check calls `/healthz`. See [deployment](deployment.md#health-checks).
 
+## Navigations in parts
+
+A [loading component](routing.md#while-a-page-loads) works with an ordinary page response. To show a new layout while its page loader is still running, [opt in on that page](data-loading.md#sending-layouts-first). The router advertises support with `X-Netjes-Parts: 1` when it anticipates a fallback, including on an intent prefetch.
+
+The server sends newline-delimited JSON. Each layout line carries the branch loaded so far. The router mounts new layouts around the fallback and preserves their state when the page arrives. A layout with deferred props waits for the page payload, which owns the deferred values. A redirect or a boundary can finish the navigation instead. If the stream ends before a final answer, the router restores the previous page.
+
 ## Streamed documents
 
 A document streams. The sidecar sends the shell as soon as it is ready, with a fallback in place of each Suspense boundary that is still waiting. It sends each boundary's content as it becomes ready. The browser hydrates the shell while the rest arrives, so the page is interactive before its slow parts are there. A page with an external `beforeInteractive` script hydrates once that script has loaded or failed. See [Metadata](metadata.md#code-that-runs-before-the-first-paint).

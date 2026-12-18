@@ -240,13 +240,26 @@ A layout loader must not depend on anything its key does not hold: the query str
 
 `SegmentKeySecret` is random per process unless you set it (at least 32 bytes). Instances behind a load balancer then reject each other's keys and load layouts in full, so set the same secret on every instance ([Deployment](deployment.md)).
 
+### Sending layouts first
+
+```csharp
+app.MapPageLoader("/articles", (ArticleStore store) => Page.Props(new { Items = store.Recent() }))
+    .AnswerInParts();
+```
+
+On an eligible client request the layout loaders run one after another, outermost first, then the page loader. Each layout must check access to its own data before returning it. A layout that refuses access stops the chain before the page loader runs. Keep the page's checks too. Documents, cached pages and requests without the parts header keep the usual order.
+
+Before opting in, finish all header work before the first layout line. Check the page loader, inner layout loaders and middleware. A loader that checks `Response.HasStarted` can silently skip a cookie. A middleware callback registered with `OnStarting` can run before the loader supplies the value it needs. Neither case gives the server a write to detect. Leave such pages on whole responses.
+
+When the server detects a late write, it asks the browser to fetch the page once more without parts. The loader can run twice, so keep reads safe to repeat. That server instance remembers the pattern and sends whole responses thereafter. Development logs identify the route and the write.
+
 ### Access checks belong in the page loader too
 
 Put checks that must see every change in authorization conventions, which run on every request, or in the page loader. A layout loader cannot, for three reasons:
 
 - It is skipped while its key holds. A change the key does not hold, such as a membership revoked in the database, goes unseen until the user or the route values change.
 - It sees only its own URL's route values, so it cannot check a deeper value, such as the task in `/projects/[id]/tasks/[taskId]`. Reading that value through `HttpContext` or a self-binding type is not caught at startup, and the check is skipped on navigations within the section.
-- A page's loader runs before its layouts' loaders. A layout that returns `Forbidden` keeps the page's props from the browser, but the page loader has already done its work.
+- For a whole response the page's loader runs before its layouts' loaders. A layout that returns `Forbidden` keeps the page's props from the browser, but the page loader has already done its work.
 
 TaskBoard checks membership in the project layout and again in each page loader below it:
 

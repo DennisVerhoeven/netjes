@@ -47,7 +47,7 @@ A folder can hold these files next to its `page.tsx`:
 |---|---|
 | `layout.tsx` | Wraps every page in and below the folder. It stays mounted while the user navigates between those pages, so its state survives. |
 | `template.tsx` | Like a layout, but mounted again on every navigation to another path. |
-| `loading.tsx` | The Suspense fallback while a page below waits for deferred values or code. |
+| `loading.tsx` | The [navigation fallback](#while-a-page-loads) and the Suspense fallback for deferred values or code. |
 | `error.tsx` | The error boundary for the pages below the folder's layout. |
 | `not-found.tsx` | Rendered when the loader of a page in or below the folder returns `Page.NotFound()`. The root one also renders for unknown URLs, except below a [page package's](#page-packages) mount, which renders its own. |
 | `forbidden.tsx` | Rendered for `Page.Forbidden()` and for an empty 403 from authorization. |
@@ -622,6 +622,29 @@ router.forward();
 - The router refused the URL.
 
 When the promise resolves, the old page can still be on screen until React commits the new one. Inside a transition of the app's own, such as a form action, that happens only when the transition ends. See [ADR 0034](../decisions/0034-navigation-promises-resolve-when-react-has-the-page.md). To run code on the new page, put it in an effect of that page, or in an effect that depends on `usePathname()` and `useSearchParams()`. A link to a fragment moves the focus to its element without any code.
+
+### While a page loads
+
+After a click the router gives the answer 100 ms. A ready prefetch can go straight to the page. Otherwise the router looks for the first `loading.tsx` below the layouts the two pages share, moving toward the target page. Failing that it tries the deepest shared folder's own. The component takes no props. Keep it safe for any visitor because the browser guesses from file names before it knows which page the server will return.
+
+When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. The busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text. React Activity stops effects while hidden and starts them again on return.
+
+A query change on the same path and a form post skip this feedback. Back and Forward can show it when the router needs the server. Set `options.InstantLoading = false` in `AddNetjes` to disable it app-wide.
+
+Even without a loading file, a child of a link can give immediate feedback.
+
+```tsx
+import { Link, useLinkStatus } from 'netjes';
+
+function Label() {
+  const { pending } = useLinkStatus();
+  return <span>{pending ? 'Opening…' : 'Articles'}</span>;
+}
+
+export function ArticlesLink() {
+  return <Link href="/articles"><Label /></Link>;
+}
+```
 
 ### Navigation state
 

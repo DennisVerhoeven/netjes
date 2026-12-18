@@ -119,6 +119,14 @@ After a navigation to another page, the router announces the page in a live regi
 
 See [Links](../guides/routing.md#links) and [Focus and announcements](../guides/routing.md#focus-and-announcements).
 
+#### `useLinkStatus`
+
+```ts
+function useLinkStatus(): { pending: boolean };
+```
+
+Inside a `Link`, `pending` is true from the click through any navigation guard until the navigation finishes or is cancelled. Two links to the same URL are independent. Outside a link it is false. A modified click that opens a new tab leaves it false. See [While a page loads](../guides/routing.md#while-a-page-loads).
+
 #### `useRouter`
 
 ```ts

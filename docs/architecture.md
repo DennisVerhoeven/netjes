@@ -181,6 +181,8 @@ sequenceDiagram
 
 One endpoint serves both. The `X-Netjes-Data` header selects JSON over HTML, and responses carry `Vary: X-Netjes-Data, X-Netjes-Segments`.
 
+For a likely loading state the router also sends `X-Netjes-Parts: 1`. After 100 ms it can hide the old subtree with Activity and show the fallback under shared layouts. On [opted-in pages](decisions/0088-a-navigations-answer-can-come-in-parts.md) the endpoint filter runs layout loaders before the page loader. The first layout commits headers including the antiforgery cookie, no-store and Vary including the parts header. Later layouts extend the branch. The final payload decides the page and status. A detected late header write requests a whole response and disables streaming for that pattern.
+
 Redirects come back as `{ kind: "redirect" }` payloads, which the router follows. For the URL a redirect or a server action's redirect sent it to, the router sends `X-Netjes-Redirected: 1`. `RedirectTargets`, the middleware right after routing in `UseNetjes`, lets such a request go on to a page only. If routing chose another endpoint (a file, a minimal API, `Page.Render` from one), the not-found fallback or nothing, it does not run the endpoint. It answers `{ kind: "document" }`, kept out of every cache. The router then loads the URL as a document, where the endpoint runs once.
 
 The router loads a full page when:
@@ -630,7 +632,7 @@ The output cache keys a payload by which of the page's layout loaders the client
 
 These rules hold however a page is output-cached. See [Output caching](#output-caching). A loader that returns `NotFound`/`Forbidden`/`Unauthorized`, or throws, renders the nearest boundary file above the failing segment.
 
-The client never matches routes itself. It asks the server for every navigation and gets the page module path in the payload. See [ADR 0002](decisions/0002-server-owns-routing.md).
+The client [guesses only a loading state](decisions/0087-the-browser-guesses-a-loading-state.md) from module names. It asks the server for every navigation and gets the page module path in the payload. See [ADR 0002](decisions/0002-server-owns-routing.md).
 
 ## The payload
 

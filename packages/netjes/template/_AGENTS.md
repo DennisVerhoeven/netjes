@@ -83,6 +83,8 @@ A page without a loader is a plain default export and gets empty props. Forms ca
   - A reload or closing the tab gets the browser's own question.
   - The page draws the question. `proceed()` always works.
   - A redirect that answers a post, a server action or `router.refresh()` is not held, for example to the sign-in page after the session expired. Keep a draft in `sessionStorage` where the changes must outlast it.
+- A matching `loading.tsx` appears automatically after 100 ms on client navigation. Keep it safe for anyone. Use `useLinkStatus()` inside a Link for immediate feedback. Only opt a page into `.AnswerInParts()` if all header work finishes before the first layout returns.
+
 - A failed navigation keeps the page on screen and sets `useNavigation().error` (`kind`, `status`, `location`). It happens when a navigation or `router.refresh()` gets no answer while online, and on a server error (5xx) that is no page.
   - Offline, an answer below 500 that is no page, and a redirect `fetch` cannot follow still load the URL as a document.
   - Nothing shows the error until the app does. Show it in the app's shell (`app/layout.tsx`), with Try again (`router.refresh()`) for `kind: 'refresh'`. Leave `kind: 'submit'` to the form.

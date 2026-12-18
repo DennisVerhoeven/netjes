@@ -50,6 +50,10 @@ netjes({ packages: ['@acme/help-center'] })
 
 See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/page-packages.md).
 
+## Navigation feedback
+
+React and React DOM 19.2 or later in the 19.x series are required. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
+
 ## Entry points
 
 | Import | What it holds |

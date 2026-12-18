@@ -26,13 +26,14 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - [Static](guides/metadata.md#social-image-files) and [generated](guides/metadata.md#generated-social-images) social images beside routes (`opengraph-image`, `twitter-image`), with optional C# loaders and cache tags.
   - The .NET 10.0.16 runtime and SDK 10.0.405 update.
 
+- **Instant loading.** [Loading components](guides/routing.md#while-a-page-loads) appear during client navigation. Pages can opt in to sending layout data before the page.
+
 ## Next
 
 - **Apps without Node in production.** An option to render every page in the browser, so an app runs on .NET alone. It uses the client-rendered document Netjes already serves while no Node process is ready.
   - Kept: loaders, actions, typed props and client navigation.
   - Lost: HTML for crawlers and link previews, the metadata in that HTML, forms that work before the JavaScript loads, and caching of documents. A client-rendered document goes out `no-store`. Data payloads can still be cached.
   - It revisits [ADR 0001](decisions/0001-react-renders-in-node-sidecars.md), which chose server rendering, so it starts with a new decision record.
-- **Instant loading.** On a client navigation, show the target's `loading.tsx` at once inside the layouts it shares with the current page. Then stream in the layout loaders' props and the page as they are ready, instead of waiting for the whole payload.
 - **Caching depth.**
   - Stale-while-revalidate for cached pages, and cache profiles.
   - Revalidation by route pattern or layout.
