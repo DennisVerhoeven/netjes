@@ -2,27 +2,48 @@ import { Activity, Component, type ReactElement, type ReactNode, Suspense, creat
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
-import type { PageKind, Params, SegmentRef } from './payload.ts';
+import type { PageKind, PagePayload, Params, SegmentRef } from './payload.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
+export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
+
 export type Preview = {
-  early?: { modules: RouteModules; segments: SegmentRef[]; params: Params; key: string };
+  early?: { modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; url: URL; page: string };
   depth: number; Loading: import("react").ComponentType; focus?: Element | null; top?: boolean };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
+  if (preview === undefined) return child;
   const active = preview?.depth === depth;
   const early = active && preview.early;
   const branch = active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
   const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
   return <>
-    <Activity key={id} mode={active ? 'hidden' : 'visible'}>{child}</Activity>
-    {early ? <Activity key={early.segments[0]!.id} mode="visible">{next}</Activity> : next}
+    <Branch key={id} hidden={active}>{child}</Branch>
+    {early ? <Branch key={early.segments[0]!.id} early={early}>{next}</Branch> :
+      next && <ErrorBoundary resetKey={preview} fallback={() => null}>{next}</ErrorBoundary>}
   </>;
 }
 
+// Keep the same component and context provider when a speculative layout becomes permanent.
+function Branch({ children, hidden, early }: { children: ReactNode; hidden?: boolean; early?: Preview['early'] }) {
+  const parent = use(ViewContext);
+  const view = early && parent ? {
+    url: early.url,
+    payload: { ...parent.payload, page: early.page, url: early.key, params: early.params, segments: early.segments },
+  } : parent;
+  return <Activity mode={hidden ? 'hidden' : 'visible'}>
+    <ViewContext value={view}>
+      <ErrorBoundary resetKey={early} fallback={error => {
+        if (early) return null;
+        throw error;
+      }}>{children}</ErrorBoundary>
+    </ViewContext>
+  </Activity>;
+}
+
 type RouteTreeProps = {
-  preview?: Preview | null;
+  preview?: Preview | null | undefined;
   modules: RouteModules;
   /** The payload's segments, for their loader props; matched to `modules.segments` by position. */
   segments?: readonly SegmentRef[];

@@ -10,7 +10,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(instantLoading = true) {
+async function setup(instantLoading = true, throws = false) {
   vi.useFakeTimers();
   history.replaceState({custom:'kept'}, '', '/old');
   let router!: InternalRouter;
@@ -21,7 +21,7 @@ async function setup(instantLoading = true) {
   });
   const held = vi.fn();
   const hard = vi.fn();
-  const loading = vi.fn(async () => ({ default: () => <p>Loading</p> }));
+  const loading = vi.fn(async () => ({ default: () => { if (throws) throw new Error('fallback failed'); return <p>Loading</p>; } }));
   const changed = () => channel.onmessage?.(new MessageEvent('message', {data:'cookies-changed'}));
   const loader = createModuleLoader({
     '/app/layout.tsx': async () => ({ default: ({children}: {children: ReactNode}) => {
@@ -247,4 +247,28 @@ it('a slow replacement restores the previous address and entry on failure', asyn
   expect(push).not.toHaveBeenCalled();
   expect(history.state).toEqual(state);
   expect(location.pathname).toBe('/old');
+});
+
+it('keeps the draft when the speculative component throws and the server fails', async () => {
+  const {router,response} = await setup(true,true);
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  const draft = screen.getByLabelText('draft');
+  fireEvent.change(draft,{target:{value:'kept'}});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  await act(async () => response.resolve(new Response('',{status:503})));
+  expect(screen.getByLabelText('draft')).toBe(draft);
+  expect((draft as HTMLInputElement).value).toBe('kept');
+});
+
+it('leaves a visible shared editable field focused during and after a preview', async () => {
+  const {router,answer} = await setup();
+  const field = screen.getByLabelText('layout');
+  field.focus();
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(document.activeElement).toBe(field);
+  await act(async () => answer());
+  expect(document.activeElement).toBe(field);
 });

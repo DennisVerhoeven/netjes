@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createModuleLoader } from '../src/modules.ts';
-import { RouterProvider, useRouter, type Router } from '../src/router.tsx';
+import { RouterProvider, useRouter, useParams, usePathname, type Router } from '../src/router.tsx';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -198,4 +198,30 @@ it.each(['redirect','whole'])('removes early data before waiting for a %s', asyn
   fetcher.mockReturnValue(new Promise<Response>(() => {}));
   await send({kind,location:'/other',version:'1'});
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('exposes mounted destination parameters and pathname during a preview under a base path and locale', async () => {
+  vi.useFakeTimers();
+  history.replaceState(null,'','/site/nl');
+  let router!: Router;
+  function Layout({params,children}: {params:{id:string};children:ReactNode}) {
+    return <section><strong>{usePathname()} {String(useParams().id)} {params.id}</strong>{children}</section>;
+  }
+  const loader = createModuleLoader({
+    '/app/page.tsx': async () => ({default: () => { router = useRouter(); return <p>Home</p>; }}),
+    '/pkg/app/[id]/page.tsx': async () => ({default: () => <p>Done</p>}),
+    '/pkg/app/[id]/loading.tsx': async () => ({default: () => <p>Waiting</p>}),
+    '/pkg/app/[id]/layout.tsx': async () => ({default: Layout}),
+  });
+  const initial = {kind:'page' as const,page:'app/page.tsx',basePath:'/site',locale:'nl',mounts:{pkg:'/help'},url:'/site/nl',route:'/',segments:[],props:{},params:{},status:200,version:'1',shared:{}};
+  const page = {...initial,page:'pkg/app/[id]/page.tsx',url:'/site/nl/help/7',params:{id:'7'},segments:[{id:'app/help/[id]',layout:'pkg/app/[id]/layout.tsx'}]};
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({start(controller){stream=controller;}});
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(body,{headers:{'Content-Type':'application/x-ndjson'}})));
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  act(() => { void router.push('/nl/help/7'); });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  await act(async () => stream.enqueue(new TextEncoder().encode(JSON.stringify({...page,kind:'layout'})+'\n')));
+  expect(screen.getByText('/nl/help/7 7 7')).toBeTruthy();
 });

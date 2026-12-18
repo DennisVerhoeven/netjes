@@ -39,7 +39,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -631,7 +631,7 @@ class Navigator {
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
           if (signal.aborted || this.active?.controller.signal !== signal || progress.latest !== line) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;
-          this.deps.preview({ ...base, Loading, early: { modules, segments, params: line.params, key: url.pathname } });
+          this.deps.preview({ ...base, Loading, early: { modules, segments, params: line.params, key: url.pathname, url, page: line.page } });
         }, () => {});
       };
       if (progress.latest) progress.show(progress.latest);
@@ -1490,7 +1490,7 @@ export type HistoryContextValue = {
 };
 
 const RouterContext = createContext<InternalRouter | null>(null);
-const ViewContext = createContext<ViewValue | null>(null);
+
 const NavigationContext = createContext<NavigationState>(IDLE);
 const HistoryContext = createContext<HistoryContextValue | null>(null);
 const GuardsContext = createContext<NavigationGuards | null>(null);
@@ -1710,7 +1710,8 @@ export function RouterProvider({
     const top = !!preview.top;
     beforePreview.current = { view, focus: preview.focus ?? null, x: window.scrollX, y: window.scrollY, top };
     const region = document.querySelector<HTMLElement>('[data-netjes-loading]');
-    if (region) focusElement(region);
+    const focused = document.activeElement;
+    if (region && (!focused || focused === document.body || focused.closest('[style*="display: none"], [hidden]'))) focusElement(region);
     if (top) applyScroll(TOP);
   }, [preview, view]);
 
@@ -1790,7 +1791,7 @@ export function RouterProvider({
           fallback={(error) => <ErrorFallback error={error} errorPage={errorPage} loader={loader} payload={view.loaded.payload} />}
         >
           <RouteTree
-            preview={preview}
+            preview={instantLoading && loader.hasLoading ? preview : undefined}
             modules={view.loaded.modules}
             segments={view.loaded.payload.segments}
             props={view.loaded.payload.props}
@@ -1806,7 +1807,7 @@ export function RouterProvider({
         </ErrorBoundary>
       </Shell>
     ),
-    [Shell, view, errorPage, loader, router, preview],
+    [Shell, view, errorPage, loader, router, preview, instantLoading],
   );
 
   if (invalidated) {

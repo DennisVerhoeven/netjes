@@ -43,6 +43,7 @@ export type ModuleMap = Record<string, () => Promise<unknown>>;
 export type RouteModules = { page: PageComponent | null; segments: LoadedSegment[]; pageMetadata?: Metadata; pageViewport?: Viewport };
 
 export type ModuleLoader = {
+  readonly hasLoading?: boolean;
   guess?(url: URL, payload: import('./payload.ts').PagePayload): ReturnType<typeof guessSegments>;
   load(file: string): Promise<ComponentType<never>>;
   /** A loaded module's `export const metadata`, if any. */
@@ -123,6 +124,9 @@ export function createModuleLoader(modules: ModuleMap, options: ModuleLoaderOpti
 
   let files: string[] | undefined;
   return {
+    get hasLoading() {
+      return (files ??= Object.keys(modules)).some(file => /\/loading\.(tsx|jsx)$/.test(file));
+    },
     guess: (url, payload) => guessSegments(url, files ??= Object.keys(modules), { ...payload, ...options }),
     load,
     metadataOf: (file) => metadata.get(file),
