@@ -151,3 +151,47 @@ test('rapid Back Forward Back during a slow visit leaves the matching page', asy
   await expect(page.locator('[data-netjes-loading]')).toHaveCount(0);
   release();
 });
+
+async function scrollPage(page: Page, y: number) {
+  await page.evaluate(async top => {
+    const scrolled = new Promise<void>(resolve => window.addEventListener('scroll', () => resolve(), { once: true }));
+    window.scrollTo(0, top);
+    await scrolled;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, y);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+}
+
+for (const outcome of ['arrival', 'failure']) {
+  test(`a slow ${outcome} preserves the scroll position of each entry`, async ({ page }) => {
+    const { path, card } = await project(page);
+    await page.addStyleTag({ content: 'body { min-height: 4000px }' });
+    await scrollPage(page, 1800);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(url => url.pathname === path, async route => {
+      await held;
+      if (outcome === 'failure') await route.fulfill({ status: 503 });
+      else await route.continue();
+    });
+    await card.dispatchEvent('click');
+    await expect(page.locator('[data-netjes-loading]')).toBeVisible();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    release();
+    const board = page.getByLabel('New task in Todo');
+    if (outcome === 'arrival') {
+      await expect(board).toBeVisible();
+      await scrollPage(page, 950);
+      await page.goBack();
+    }
+    await expect(card).toBeVisible();
+    await expect(page).toHaveURL(/\/projects$/);
+    expect(await page.evaluate(() => window.scrollY)).toBe(1800);
+    if (outcome === 'arrival') {
+      await page.goForward();
+      await expect(board).toBeVisible();
+      expect(await page.evaluate(() => window.scrollY)).toBe(950);
+    }
+  });
+}
