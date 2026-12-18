@@ -785,3 +785,49 @@ it('skips the preview if a shared layout starts holding during the delay', async
   await act(async () => answer());
   expect(screen.getByText('Done')).toBeTruthy();
 });
+
+it('leaves a native popover visible when it opens during the delay', async () => {
+  const {router, answer} = await setup();
+  act(() => { void router.push('/new'); });
+  const popover = document.createElement('div');
+  // Simulate the top layer in a DOM without the Popover API.
+  vi.stubGlobal('CSS', {...globalThis.CSS, supports: () => true});
+  const select = document.querySelector.bind(document);
+  vi.spyOn(document, 'querySelector').mockImplementation(selector =>
+    selector === ':popover-open' ? popover : select(selector));
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it('leaves a pending form action visible if it starts during the delay', async () => {
+  const save = serverAction<FormData, string>('draft.save');
+  function Editor() {
+    const [, submit, pending] = useAction(save);
+    return <form aria-label="edit" action={submit}>{pending && <p>Saving</p>}</form>;
+  }
+  const {router, answer} = await setup(true, false, Editor);
+  act(() => { void router.push('/new'); });
+  let finish!: (value:Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => { fireEvent.submit(screen.getByRole('form')); });
+  await tick(100);
+  expect.soft(screen.queryByText('Loading')).toBeNull();
+  expect.soft(screen.getByText('Saving').style.display).toBe('');
+  await act(async () => finish(Response.json({kind:'action',ok:true,status:200,result:'saved',revalidate:false})));
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+});
+
+it('keeps a focused file input visible when the reader starts choosing a file', async () => {
+  const {router, answer} = await setup(true, false, () => <input type="file" aria-label="attachment"/>);
+  act(() => { void router.push('/new'); });
+  const input = screen.getByLabelText('attachment');
+  input.focus();
+  await tick(100);
+  expect(screen.queryByText('Loading')).toBeNull();
+  expect(document.activeElement).toBe(input);
+  await act(async () => answer());
+  expect(screen.getByText('Done')).toBeTruthy();
+});

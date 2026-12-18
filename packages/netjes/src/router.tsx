@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { actionRequest, expectActionClient, fetchAction, setActionClient } from './actions.tsx';
+import { type ActionClient, actionRequest, expectActionClient, fetchAction, setActionClient } from './actions.tsx';
 import { deferredRegistry, revivePayload } from './deferred.ts';
 import type { EncodedForm } from './form-data.ts';
 import type { Href } from './href.ts';
@@ -629,8 +629,25 @@ class Navigator {
     return loader.load(file).then(Loading => ({ depth, Loading: Loading as Preview['Loading'] }), () => undefined);
   }
 
+  private readonly pendingForms = new Set<{ page: Loaded }>();
+
+  trackFormActions(client: ActionClient): ActionClient {
+    return {
+      ...client,
+      invoke: (name, url, input) => {
+        if (!(input instanceof FormData)) return client.invoke(name, url, input);
+        const submission = { page: this.current };
+        this.pendingForms.add(submission);
+        return client.invoke(name, url, input).finally(() => this.pendingForms.delete(submission));
+      },
+    };
+  }
+
   private canPreview() {
-    return !this.deps.guards.holding && !document.querySelector('dialog[open]');
+    if (this.deps.guards.holding || document.querySelector('dialog[open], input[type="file"]:focus')) return false;
+    if (globalThis.CSS?.supports?.('selector(:popover-open)') && document.querySelector(':popover-open')) return false;
+    for (const form of this.pendingForms) if (form.page === this.current) return false;
+    return true;
   }
 
   private showWhileWaiting(url: URL, options: GoOptions, signal: AbortSignal) {
@@ -1696,7 +1713,7 @@ export function RouterProvider({
   const [actionListeners] = useState(() => new Set<ActionListener>());
   useEffect(
     () =>
-      setActionClient({
+      setActionClient(navigator.trackFormActions({
         tokenField: () => navigator.page.payload.antiforgery?.formFieldName ?? '__RequestVerificationToken',
         async invoke(name, url, input) {
           const page = navigator.page;
@@ -1740,7 +1757,7 @@ export function RouterProvider({
           }
           return response;
         },
-      }),
+      })),
     [navigator, actionListeners],
   );
   // Directly after the registration above, and in a passive effect, never a layout one: React runs a component's
