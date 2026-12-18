@@ -20,8 +20,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(instantLoading = true, throws = false, editor?: React.ComponentType, Shared?: React.ComponentType, loadingPage?: Promise<{default: () => ReactNode}>) {
+async function setup(instantLoading = true, throws = false, editor?: React.ComponentType, Shared?: React.ComponentType, loadingPage?: Promise<{default: () => ReactNode}>, navigationType?: string) {
   vi.useFakeTimers();
+  if (navigationType) vi.spyOn(performance,'getEntriesByType').mockReturnValue([{type:navigationType} as PerformanceNavigationTiming]);
   history.replaceState({custom:'kept'}, '', '/old');
   let router!: InternalRouter;
   let channel!: BroadcastChannel;
@@ -44,7 +45,7 @@ async function setup(instantLoading = true, throws = false, editor?: React.Compo
         if (attempt.to === '/held') { held(); attempt.stay(); }
         else attempt.proceed();
       }});
-      return <main>{Shared && <Shared/>}<button onClick={() => arm(true)}>Protect</button>{navigation.state === "idle" && navigation.error && <p>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
+      return <main>{Shared && <Shared/>}<button onClick={() => arm(true)}>Protect</button>{navigation.state === "idle" && navigation.error && <p data-status={String(navigation.error.status)}>Failed</p>}<input aria-label="layout"/>{children}{modal}</main>;
     }}),
     '/app/old/page.tsx': async () => ({ default: editor ?? (() => <input aria-label="draft"/>) }),
     '/app/new/loading.tsx': loading,
@@ -1165,5 +1166,29 @@ it('ignores a loading module resolved after a different visit took over', async 
   act(() => { void router.push('/other'); });
   await act(async () => resolve({default: () => <p>Late preview</p>}));
   expect(screen.queryByText('Late preview')).toBeNull();
+  expect(location.pathname).toBe('/old');
+});
+
+it.each(['application/x-ndjson','application/json'])('handles unreadable %s according to whether the draft was covered', async type => {
+  const {router,response,hard} = await setup();
+  vi.spyOn(history,'go').mockImplementation(() => {});
+  const draft = screen.getByLabelText('draft');
+  fireEvent.change(draft,{target:{value:'work'}});
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  await act(async () => response.resolve(new Response('{"kind":',{headers:{'Content-Type':type}})));
+  expect(hard).not.toHaveBeenCalled();
+  expect(screen.getByText('Failed').getAttribute('data-status')).toBe('null');
+  expect(screen.getByLabelText('draft')).toBe(draft);
+});
+
+it.each(['reload','back_forward'])('preserves unknown Forward history after %s without Navigation API', async type => {
+  vi.stubGlobal('navigation', undefined);
+  const {router,response} = await setup(true,false,undefined,undefined,undefined,type);
+  act(() => { void router.push('/new'); });
+  await tick(100);
+  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(location.pathname).toBe('/old');
+  await act(async () => response.resolve(new Response('',{status:503})));
   expect(location.pathname).toBe('/old');
 });

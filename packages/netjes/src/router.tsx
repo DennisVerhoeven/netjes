@@ -436,8 +436,7 @@ async function fetchPayload(url: URL, request: PageRequest, signal: AbortSignal,
       }
     } catch (error) {
       await lines.return();
-      if (signal.aborted || request.method !== 'GET') throw error;
-      return { failed: 502 };
+      throw error;
     }
     void (async () => {
       try {
@@ -646,6 +645,7 @@ class Navigation {
       this.lineage++;
       this.pending.set(this.currentKey, NO_VALUES);
       this.values = NO_VALUES;
+      if (this.deferredPush) this.restoreEntry();
     }
     this.entries.clear();
   }
@@ -724,6 +724,8 @@ class Navigation {
       // place that is off (the browser keeps 50 entries or so) changes nothing.
       this.index = readIndex(window.history.state) ?? Math.max(window.history.length - 1, 0);
       this.shownIndex = this.index;
+      const type = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+      if (type !== 'reload' && type !== 'back_forward') this.lastIndex = this.index;
     }
   }
 
@@ -743,6 +745,16 @@ class Navigation {
     else window.history.replaceState(entryState(this.currentKey, this.index, values, window.history.state), '');
     this.values = values;
     this.deps.setEntry({ lineage, values });
+  }
+
+  // A push irreversibly drops every entry ahead. On older browsers only a fresh
+  // document or a push of our own tells us where history ends.
+  private lastIndex: number | undefined;
+  private deferredPush = false;
+
+  private canPushEarly() {
+    const navigation = (window as Window & { navigation?: { canGoForward: boolean } }).navigation;
+    return navigation ? !navigation.canGoForward : this.index !== undefined && this.index === this.lastIndex;
   }
 
   private nextIndex(): number | undefined {
@@ -774,6 +786,11 @@ class Navigation {
 
   traverse(event: PopStateEvent) {
     const index = readIndex(event.state);
+    if (this.deferredPush && this.index !== undefined && index !== undefined && index < this.index) {
+      this.deferredPush = false;
+      this.step(this.index, this.index - index);
+      return 'cancel';
+    }
     const visited = readKey(event.state);
     const pending = visited && this.pending.get(visited);
     if (visited && pending) {
@@ -829,7 +846,10 @@ class Navigation {
     // A traversal already moved the browser. A provisional push there could truncate the entry
     // we still need if the replacement request fails.
     if ((!this.betweenEntries || this.provisional) && (options.history === 'push' || options.history === 'replace')) {
-      this.write(url, options.history, createKey(), NO_VALUES, true);
+      this.deferredPush = options.history === 'push' && !this.provisional && !this.canPushEarly();
+      if (this.deferredPush) {
+        if (!this.saved) this.rememberScroll();
+      } else this.write(url, options.history, createKey(), NO_VALUES, true);
     }
     const focus = document.activeElement === document.body ? options.focusedAtStart ?? document.body : document.activeElement;
 
@@ -877,6 +897,7 @@ class Navigation {
   finish(end: PageEnd): PageCommit;
   finish(end: End): void;
   finish(end: End): PageCommit | void {
+    this.deferredPush = false;
     switch (end.kind) {
       case 'restore': return this.show(end.key, end.loaded, end.values, end.carries);
       case 'traversed': this.provisional = null; return;
@@ -926,7 +947,7 @@ class Navigation {
     if (this.provisional === 'replace' && mode === 'push') this.finish({ kind: 'cancel' });
     if (!this.provisional && !this.saved) this.rememberScroll();
     const push = mode === 'push' && !this.provisional;
-    if (push) this.index = this.nextIndex();
+    if (push) this.lastIndex = this.index = this.nextIndex();
     const kept = mode === 'replace' ? window.history.state : null;
     window.history[push ? 'pushState' : 'replaceState'](entryState(key, this.index, values, kept), '', url.href);
     this.provisional = preview ? this.provisional ?? mode : null;
@@ -1048,11 +1069,11 @@ class Navigator {
 
     let frame = 0;
     const onScroll = () => {
-      if (frame || this.navigation.betweenEntries) return;
+      if (frame || this.navigation.saved || this.navigation.betweenEntries) return;
       const key = this.navigation.currentKey;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!this.navigation.betweenEntries && key === this.navigation.currentKey) this.navigation.rememberScroll();
+        if (!this.navigation.saved && !this.navigation.betweenEntries && key === this.navigation.currentKey) this.navigation.rememberScroll();
       });
     };
     const onPopState = (event: PopStateEvent) => this.onPopState(event);
@@ -1300,6 +1321,12 @@ class Navigator {
   private onPopState(event: PopStateEvent) {
     const traversal = this.navigation.traverse(event);
     if (!traversal) return;
+    if (traversal === 'cancel') {
+      this.cancelActive();
+      if (this.coveredPageIsStale) void this.refresh();
+      else this.deps.preview(null);
+      return;
+    }
     const { key, url, scroll, values, fragment, letThrough } = traversal;
     const cached = this.navigation.entries.get(key);
     const known = cached && samePage(cached.url, url) ? cached : !this.navigation.currentIsStale && samePage(url, this.current.url) ? this.current : null;
@@ -1444,7 +1471,7 @@ class Navigator {
     } catch (error) {
       if (this.navigation.landing) await waitForEntry();
       if (controller.signal.aborted) return navigation.restarted;
-      if (this.coveredPageIsStale) return failed(null);
+      if (this.coveredPageIsStale || (this.navigation.saved && !(error instanceof NoAnswer))) return failed(null);
       if (at.request.method === 'POST') {
         // Never turn a failed submission into a GET: keep the page, and what the user typed, as it is.
         console.error('netjes: the form could not be submitted', error);
@@ -2040,7 +2067,7 @@ export function RouterProvider({
         <ViewContext value={viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={history}>
-              <RebaseContext value={entries.betweenEntries}>{content}</RebaseContext>
+              <RebaseContext value={!!preview || entries.betweenEntries}>{content}</RebaseContext>
             </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}

@@ -55,3 +55,17 @@ it.each(['page', 'download', 'failure'])('limits updates to consumers of the cha
     vi.restoreAllMocks();
   }
 });
+
+it.each(['application/x-ndjson','application/json'])('loads a document for unreadable %s without loading files', async type => {
+  const initial = { kind:'page' as const, page:'app/page.tsx', url:'/', route:'/', segments:[], status:200, version:'1', props:{}, shared:{}, params:{} };
+  let router!: hooks.Router;
+  function Page() { router = hooks.useRouter(); return null; }
+  const loader = createModuleLoader({'/app/page.tsx': async () => ({default:Page})});
+  const hard = vi.fn();
+  const request = vi.spyOn(window,'fetch').mockResolvedValue(new Response('{"kind":',{headers:{'Content-Type':type}}));
+  try {
+    render(<hooks.RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null} hardNavigate={hard}/>);
+    await act(() => router.push('/next'));
+    expect(hard).toHaveBeenCalledExactlyOnceWith(location.origin + '/next');
+  } finally { request.mockRestore(); }
+});

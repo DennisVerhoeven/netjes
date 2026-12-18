@@ -75,7 +75,7 @@ function edit(id:string) {
 const followUps = ['push','replace','hash','refresh','post','effect','back','forward','write'] as const;
 type Follow = typeof followUps[number] | 'retry push' | 'retry replace' | 'late edit' | 'carried' | 'failed back' | 'hash then push' | 'twice' | 'answered' | 'invalid redirect' | 'handoff';
 type Moment = 'before' | 'pending' | 'landed';
-async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false) {
+async function exercise(start:Start, stage:Stage, end:End, native:boolean, changed = false, follow?: Follow, moment?: Moment, title = false, ahead = false) {
   vi.useFakeTimers();
   const cached = start.startsWith('cached');
   const back = start.endsWith('back');
@@ -83,7 +83,9 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   const refresh = start === 'refresh';
   const original = back ? 2 : 1;
   const paths = back ? ['/first','/new','/old'] : forward ? ['/first','/old','/new'] : ['/first','/old'];
+  if (ahead) paths.push('/first');
   const entries = stack(cached ? paths.slice(0,2) : paths, cached && back ? 1 : original);
+  vi.stubGlobal('navigation',{get canGoForward(){return entries.index < entries.items.length-1;}});
   let cookies!: () => void;
   vi.stubGlobal('BroadcastChannel',class {
     onmessage?: (event:MessageEvent) => void;
@@ -155,6 +157,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     edit('early');
   }
   if (!cached) {
+    if (ahead) expect.soft(location.pathname).toBe('/old');
     expect(!!document.querySelector('[data-netjes-loading]')).toBe(preview);
     expect.soft(document.title,'waiting title').toBe(title ? 'Loading' : '/old');
     expect.soft(announced(),'silent while waiting').toBe('');
@@ -171,7 +174,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     if (follow === 'retry push' || follow === 'retry replace') {
       fetcher.mockResolvedValueOnce(new Response(body(),{headers:{'Content-Type':'application/x-ndjson'}}));
       act(() => {
-        if (follow === 'retry push') void router.push('/new?retry');
+        if (follow === 'retry push') void router.push(ahead ? '/new' : '/new?retry');
         else void router.replace('/new?retry',{source:'link'});
       });
       await act(() => vi.advanceTimersByTimeAsync(100));
@@ -210,7 +213,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
         return;
       }
       switch(end) {
-        case 'Back': entries.move(-1); break;
+        case 'Back': entries.move(ahead && follow === 'forward' ? 1 : -1); break;
         case 'superseded': await router.push('/other'); break;
         case 'cookies': account='Bob'; cookies(); break;
         case 'broken': stream.close(); break;
@@ -281,11 +284,13 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
     }
   }
 
-  const rollback = ['attachment','failure','broken'].includes(end);
-  const handed = end === 'build';
-  const slot = original + (back ? -1 : forward || start === 'push' && preview ? 1 : 0);
-  const index = rollback ? original : end === 'Back' ? slot-1 : handed ? slot :
-    end === 'superseded' ? (preview && start === 'push' ? slot : slot+1) :
+  const aheadForward = ahead && follow === 'forward';
+  const cancel = ahead && preview && end === 'Back' && !aheadForward;
+  const rollback = cancel || ['attachment','failure','broken'].includes(end);
+  const handed = end === 'build' || end === 'broken' && !preview;
+  const slot = original + (back ? -1 : forward || start === 'push' && preview && !ahead ? 1 : 0);
+  const index = aheadForward ? original+1 : handed ? slot : rollback ? original : end === 'Back' ? slot-1 :
+    end === 'superseded' ? (preview && !ahead && start === 'push' ? slot : slot+1) :
     start === 'push' ? original+1 : slot;
   const length = end === 'superseded' ? index+1 :
     start === 'push' && (preview || !rollback && end !== 'Back' && !handed) ? original+2 : paths.length;
@@ -306,6 +311,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   }
   expect.soft(entries.index,'position').toBe(index);
   expect.soft(entries.items.length,'length').toBe(length);
+  if (ahead && (rollback || handed)) expect(entries.items.at(-1)?.path).toBe('/first');
   if (changed && rollback && preview) {
     if (end === 'attachment') expect(download).toHaveBeenCalledWith(expect.anything(), 'a.txt');
     expect(history.state.__netjesState?.old).toBeUndefined();
@@ -325,7 +331,7 @@ async function exercise(start:Start, stage:Stage, end:End, native:boolean, chang
   }
   checkPage(expected);
   const kept = expected === '/old' && !((changed || end === 'cookies') && preview);
-  const compatible = !changed && stage === 'early' && (end === 'page' || end === 'whole');
+  const compatible = follow !== 'retry push' && !changed && stage === 'early' && (end === 'page' || end === 'whole');
   const sharedKept = !((changed || end === 'cookies') && preview);
   expect.soft(input('sharedText').value,'shared draft').toBe(sharedKept ? 'draft' : '');
   if (kept) {
@@ -436,3 +442,17 @@ it('leaves a failed provisional replace by an effect without a spurious entry', 
   exercise('replace','early','failure',true,false,'effect','pending'));
 it('takes a fragment link while returning from an attachment on Forward', () =>
   exercise('forward','early','attachment',true,false,'hash','pending'));
+
+const aheadCases = possible.filter(row => row.start === 'push');
+it.each(aheadCases)('Forward entry / $stage / $end', ({start,stage,end}) =>
+  exercise(start,stage,end,false,false,undefined,undefined,false,true));
+
+it.each(aheadCases.filter(row => row.stage !== 'before' && ['failure','broken','attachment','page'].includes(row.end)))(
+  'Forward entry after an account switch / $stage / $end', ({start,stage,end}) =>
+    exercise(start,stage,end,false,true,undefined,undefined,false,true));
+
+it('keeps outgoing scroll on Back after two slow clicks with an entry ahead', () =>
+  exercise('push','early','page',false,false,'retry push',undefined,false,true));
+
+it.each(['loading','early'] as const)('Forward during a deferred %s push opens the existing entry', stage =>
+  exercise('push',stage,'Back',false,false,'forward',undefined,false,true));
