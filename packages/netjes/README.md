@@ -52,7 +52,7 @@ See [Page packages](https://github.com/DennisVerhoeven/netjes/blob/main/docs/gui
 
 ## Navigation feedback
 
-React and React DOM 19.2 or later in the 19.x series are required. With instant loading enabled and a `loading.tsx` file, Netjes wraps pages and layouts in `div` elements with `display: contents`. Check direct-child CSS selectors and layouts that restrict which elements can appear inside them, such as tables. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
+React and React DOM 19.2 or later in the 19.x series are required. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements. A matching `loading.tsx` appears after 100 ms during client navigation. Use `useLinkStatus()` inside a `Link` to show which link was clicked. The server sends whole pages unless a loader opts in with `.AnswerInParts()`.
 
 ## Entry points
 
