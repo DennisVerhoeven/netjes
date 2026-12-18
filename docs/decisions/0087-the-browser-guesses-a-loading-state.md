@@ -16,9 +16,11 @@ Always request the original URL. Only the server chooses the page, runs authoriz
 
 Use React Activity to keep page state and DOM nodes through a [failed navigation](0071-a-navigation-that-fails-keeps-the-page-and-a-redirect-to-no-page-loads-a-document.md). A wrapper element would change direct-child selectors and could break list or table markup during hydration. With instant loading enabled and a `loading.tsx` file, React adds HTML comments for hydration and keeps the same page and layout elements.
 
-React Activity cleans up effects when the preview hides a page and runs them again if the page returns. The router keeps navigation guards and the unload warning active while the page is hidden. A successful navigation cleans up the old page’s effects at cover time. A subscription may therefore stop before the destination arrives. On return, query observers follow the query client’s refetch rules. A script callback or a Web Vital already delivered to that component is not replayed.
+React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation cleans up the old page’s effects at cover time. A subscription may therefore stop before the destination arrives. On return, query observers follow the query client’s refetch rules. A script callback or a Web Vital already delivered to that component is not replayed.
 
-The router holds each guard’s last connected callback in registration order. A layout effect reconnects the same registration on reveal. Insertion cleanup releases it when React removes the component. Choosing to stay in a covered guard cancels the navigation and restores the page. Skip previews for open dialogs and restore focus to the last focused field unless the user has focused something else.
+A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. A reader can edit during the delay, so check for guards just before showing the fallback and again before showing an early layout. Include guards in shared layouts. Keeping the page visible lets the reader answer a confirmation where the app renders it. A guard inside an Activity the app hides unregisters through its usual effect cleanup.
+
+Skip the preview for open dialogs and native popovers, a focused file input or a pending form action on the page. Restore focus to the last focused field unless the user has focused something else.
 
 A preview gets the requested URL and incoming history values. Only server-supplied layout data can supply parameters, mounts and locale. Keep alternate URLs empty until the page arrives. Leave the committed title and announcement alone while waiting.
 

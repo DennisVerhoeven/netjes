@@ -629,7 +629,11 @@ After a click the router gives the answer 100 ms. A ready prefetch can go straig
 
 When the fallback appears, the address changes and Back can return to the previous page. The shared layouts stay visible. Unless you are typing in a shared layout, the busy region takes focus and the router announces the page only when it arrives. A failed navigation restores the old address, scroll position, focus and typed text.
 
-React Activity cleans up effects when the preview hides a page and runs them again if the page returns. The router keeps navigation guards and the unload warning active while the page is hidden. Choosing to stay in a covered page’s guard restores that page. A successful navigation can therefore clean up effects earlier than before. Make subscriptions safe to restart and avoid treating effect cleanup as proof that the user left. Query observers reconnect under the query client’s usual refetch rules. The browser hides the covered content from screen readers, keyboard navigation and page search. An open dialog prevents the preview so it can keep focus.
+React Activity cleans up effects when the preview hides a page and runs them again if the page returns. A successful navigation can therefore clean up effects earlier than before. Make subscriptions safe to restart and avoid treating effect cleanup as proof that the user left. Query observers reconnect under the query client’s usual refetch rules. The browser hides the covered content from screen readers, keyboard navigation and page search.
+
+A page with unsaved changes protected by `useNavigationGuard` stays on screen until the next page arrives. The router checks just before showing the preview and again before showing an early layout. A guard in a shared layout also prevents the preview. If you edit after clicking a link, you can still answer a confirmation for a later click. The first request can still finish.
+
+An open dialog or native popover, a focused file input or a pending Netjes form action also keeps the page visible. Use a navigation guard for work the router cannot see, such as a custom upload.
 
 The loading component sees the requested path, search and incoming history state. Early layouts get their parameters, locale and mounts from the server. Alternate language links wait for the full page. The current title stays until the destination commits.
 
