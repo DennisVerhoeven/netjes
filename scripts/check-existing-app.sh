@@ -193,7 +193,15 @@ stop
 [[ $stage != failures ]] || exit 0
 
 # Install each build in a clean directory, carrying only application sources forward.
-from=${from:-$(npm view netjes version)}
+# Until the next release the tree has the last release's version, and maybe its browser code. An open tab can only notice
+# an update between two different builds, so start from the newest release of another version.
+if [[ -z $from ]]; then
+  own=$to
+  [[ $own != tree ]] || own=$version
+  from=$(npm view netjes versions --json | node -p \
+    'JSON.parse(require("node:fs").readFileSync(0, "utf8")).filter(v => /^\d+\.\d+\.\d+$/.test(v) && v !== process.argv[1]).at(-1)' "$own")
+fi
+echo "update from $from to $to"
 [[ $from =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 [[ $to == tree || $to =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 mv "$work/nuget.config" "$work/tree.config"

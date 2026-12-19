@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Security
+
+- `netjes new` asks for Vite 8.3.7 or later. Up to 8.3.6, anyone who could reach a running Vite dev server over the network could run code on that machine ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)). In an app you already have, run `npm update vite`. An app in production doesn't run the dev server.
+
 ## [0.0.9] - 2026-12-19
 
 ### Fixed
