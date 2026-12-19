@@ -1,4 +1,4 @@
-import { Activity, Component, type ReactElement, type ReactNode, Suspense, createContext, use } from 'react';
+import { Activity, Component, type ReactElement, type ReactNode, type RefObject, Suspense, createContext, use, useEffect, useLayoutEffect, useRef } from 'react';
 import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
@@ -10,6 +10,38 @@ type WriteValue = (name: string, compute: (values: Readonly<Record<string, unkno
 
 export const ViewContext = createContext<{ payload: PagePayload; url: URL } | null>(null);
 export const DestinationContext = createContext<Preview | null>(null);
+
+/**
+ * Tells the router that a part of the page is still to hydrate, and gives back the call that says it has. React hydrates
+ * each Activity in a pass of its own, after the effects of what is around it, the router's included.
+ */
+export const HydratingContext = createContext<() => Done>(() => () => {});
+
+/** Says that a part has hydrated, or that it was removed before it had, when an error page took its place. */
+type Done = (removed?: boolean) => void;
+
+/** Counts this component's content as a part in the commit that shows it, so before the router's effects. */
+function usePart(): RefObject<Done | null> {
+  const hydrating = use(HydratingContext);
+  const done = useRef<Done | null>(null);
+  useLayoutEffect(() => {
+    const part = hydrating();
+    done.current = part;
+    return () => part(true);
+  }, [hydrating]);
+  return done;
+}
+
+/** What shows in place of content that threw: a part until its own effects have run. */
+function Replacement({ children }: { children: ReactNode }): ReactNode {
+  return <Hydrated done={usePart()}>{children}</Hydrated>;
+}
+
+/** The content of a part. In an Activity its effect runs in the pass that hydrates it, after those of the content. */
+function Hydrated({ done, children }: { done: RefObject<Done | null>; children: ReactNode }): ReactNode {
+  useEffect(() => done.current?.(), [done]);
+  return children;
+}
 
 export type Preview = {
   mounts?: PagePayload['mounts'];
@@ -55,13 +87,16 @@ function previewView(preview: Preview, parent: PagePayload) {
 // Keep the same component and context provider when a speculative layout becomes permanent.
 function Branch({ children, hidden, preview }: { children: ReactNode; hidden?: boolean; preview?: Preview }) {
   const early = preview?.early;
+  const done = usePart();
   return <Activity mode={hidden ? 'hidden' : 'visible'}>
-    <PreviewContext preview={preview}>
-      <ErrorBoundary resetKey={early} fallback={error => {
-        if (early) return null;
-        throw error;
-      }}>{children}</ErrorBoundary>
-    </PreviewContext>
+    <Hydrated done={done}>
+      <PreviewContext preview={preview}>
+        <ErrorBoundary resetKey={early} fallback={error => {
+          if (early) return null;
+          throw error;
+        }}>{children}</ErrorBoundary>
+      </PreviewContext>
+    </Hydrated>
   </Activity>;
 }
 
@@ -114,7 +149,7 @@ export class ErrorBoundary extends Component<BoundaryProps, { error: unknown; fa
   private readonly reset = () => this.setState({ error: null, failed: false });
 
   override render() {
-    return this.state.failed ? this.props.fallback(this.state.error, this.reset) : this.props.children;
+    return this.state.failed ? <Replacement>{this.props.fallback(this.state.error, this.reset)}</Replacement> : this.props.children;
   }
 }
 

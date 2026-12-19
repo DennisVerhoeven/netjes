@@ -4,6 +4,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Fixed
+
+- `data-netjes-hydrated` waits for the page again. In 0.0.8, with instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, the mark appeared on `<html>` before React had hydrated the layouts and the page. A test that pressed a key or clicked right after it could run before the page listened. The mark still does not wait for content inside a `loading.tsx` or another Suspense boundary.
+
 ## [0.0.8] - 2026-12-18
 
 ### Changed

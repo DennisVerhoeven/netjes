@@ -40,7 +40,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, PreviewContext, DestinationContext, ViewContext, ErrorBoundary, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, PreviewContext, DestinationContext, ViewContext, ErrorBoundary, HydratingContext, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -1954,11 +1954,33 @@ export function RouterProvider({
   // Directly after the registration above, and in a passive effect, never a layout one: React runs a component's
   // effects in order, a commit's layout effects before any passive one, and the mark must not show while server
   // action calls still wait for the router.
-  useEffect(() => {
-    const html = document.documentElement;
-    html.setAttribute(HYDRATED_ATTRIBUTE, '');
-    return () => html.removeAttribute(HYDRATED_ATTRIBUTE);
+  // With a loading.tsx in the app, the layouts and the page hydrate after these effects, and the mark waits for them
+  // (Branch in route-tree.tsx). Once it is there it stays, also while the parts of another page arrive.
+  const running = useRef({ router: false, hydrating: 0 });
+  const mark = useCallback(() => {
+    if (running.current.router && running.current.hydrating === 0) document.documentElement.setAttribute(HYDRATED_ATTRIBUTE, '');
   }, []);
+  const hydrating = useCallback(() => {
+    let waiting = true;
+    running.current.hydrating++;
+    return (removed = false) => {
+      if (!waiting) return;
+      waiting = false;
+      running.current.hydrating--;
+      // StrictMode takes every effect off and puts it back in one go, so a part that is removed may be back at once.
+      if (removed) queueMicrotask(mark);
+      else mark();
+    };
+  }, [mark]);
+  useEffect(() => {
+    const now = running.current;
+    now.router = true;
+    mark();
+    return () => {
+      now.router = false;
+      document.documentElement.removeAttribute(HYDRATED_ATTRIBUTE);
+    };
+  }, [mark]);
   // After the effects of the page that Back or Forward put back, which subscribe as it mounts: a parent's effects run
   // after its children's.
   useEffect(() => {
@@ -2104,7 +2126,7 @@ export function RouterProvider({
         <ViewContext value={viewValue}>
           <NavigationContext value={navigation}>
             <HistoryContext value={history}>
-              <RebaseContext value={!!preview || entries.betweenEntries}>{content}</RebaseContext>
+              <RebaseContext value={!!preview || entries.betweenEntries}><HydratingContext value={hydrating}>{content}</HydratingContext></RebaseContext>
             </HistoryContext>
           {/* Outside the app's shell and error boundaries, which cannot remove it, and after them, so it reads what the
               new page has set. */}
