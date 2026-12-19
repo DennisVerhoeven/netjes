@@ -577,7 +577,7 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 
    ```bash
    npm install netjes@0.0.9 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
-   npm install -D 'vite@^8.3.5' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
+   npm install -D 'vite@^8.3.7' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
      'vitest@^5.0.5' 'jsdom@^30.1.3' '@testing-library/react@^16.3.3' '@testing-library/dom@^10.4.2' '@testing-library/user-event@^14.6.8'
    ```
 3. Add a `vite.config.ts`:

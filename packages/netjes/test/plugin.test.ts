@@ -52,10 +52,10 @@ function mergedTest(plugin: Plugin, config: UserConfig) {
 async function loadVirtual(plugin: Plugin, id: string) {
   const resolveHook = plugin.resolveId;
   const resolve = typeof resolveHook === 'function' ? resolveHook : resolveHook?.handler;
-  const resolved = await resolve?.call({} as never, id, undefined, { attributes: {}, isEntry: false });
+  const resolved = await resolve?.call({} as never, id, undefined, { attributes: {}, isEntry: false } as never);
   const loadHook = plugin.load;
   const load = typeof loadHook === 'function' ? loadHook : loadHook?.handler;
-  return String(await load?.call({} as never, String(resolved)));
+  return String(await load?.call({} as never, String(resolved), {} as never));
 }
 
 describe('the page module map', () => {
@@ -1136,9 +1136,9 @@ describe('vite build with page packages', () => {
     await app.write('node_modules/@netjes-test/old/package.json', JSON.stringify({ name: '@netjes-test/old', version: '2.0.0', peerDependencies: { netjes: '^0.0.4 <0.0.4' }, netjes: {} }));
     await app.write('node_modules/@netjes-test/old/app/page.tsx', 'export default function Old() { return null; }\n');
 
-    await expect(buildWith([INSTALLED, '@netjes-test/old'])).rejects.toThrow(
-      new Error(`netjes: @netjes-test/old 2.0.0 supports Netjes ^0.0.4 <0.0.4; this app runs Netjes ${NETJES}`),
-    );
+    await expect(buildWith([INSTALLED, '@netjes-test/old'])).rejects.toMatchObject({
+      message: `netjes: @netjes-test/old 2.0.0 supports Netjes ^0.0.4 <0.0.4; this app runs Netjes ${NETJES}`,
+    });
   });
 
   it('names the linked page package and the tsconfig in its extends chain that needs a dependency', async () => {
