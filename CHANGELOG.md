@@ -4,6 +4,8 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-19
+
 ### Fixed
 
 - `data-netjes-hydrated` waits for the page again. In 0.0.8, with instant loading enabled and a `loading.tsx` or `loading.jsx` anywhere in the app, the mark appeared on `<html>` before React had hydrated the layouts and the page. A test that pressed a key or clicked right after it could run before the page listened. The mark still does not wait for content inside a `loading.tsx` or another Suspense boundary.
@@ -318,7 +320,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.5...v0.0.6
