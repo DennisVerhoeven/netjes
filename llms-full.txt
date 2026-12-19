@@ -8122,7 +8122,7 @@ Keep the Data Protection key ring, application name, cookie scheme and authentic
 
 Check database and configuration compatibility before restoring the previous deployment. To rebuild with an earlier version, repeat the commands with that version and undo any source changes it cannot read. Restore the matching lockfile and run `npm ci` to reproduce the original dependencies. Run the checks again.
 
-On Linux, `scripts/check-existing-app.sh` goes from the newest release to a local pack and back. Use `--from 0.0.6 --to 0.0.7` for the two published versions. Depot checks that its project file, npm manifest and generated types return to their original contents. That result applies to this app and these version pairs.
+On Linux, `scripts/check-existing-app.sh` goes from the newest release of another version to a local pack and back. Use `--from 0.0.6 --to 0.0.7` for the two published versions. Depot checks that its project file, npm manifest and generated types return to their original contents. That result applies to this app and these version pairs.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/coding-agents.md -->
 
