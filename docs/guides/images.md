@@ -120,6 +120,7 @@ Netjes resolves metadata on every request, including a server cache hit, to chec
 - When either deadline expires, the optimizer answers 504 unless the client already disconnected.
 - Source cleanup is handed off before the optimizer writes a fresh image or error, and as a cached response starts. A slow reader does not keep a slot busy.
 - Remaining source work and scope disposal finish in the background, without holding the request or the output-cache lock. They keep the source slot and cancellation token until disposal finishes.
+- If a client disconnects during image preparation, another request waiting for the same image gets its own turn. If all source slots and queue places are still taken, the optimizer answers 503 with `Retry-After`.
 - Slow storage never takes a processing slot.
 
 The server cache key and ETag include the source namespace, store partition, path, revision, transform and processing policy. Host aliases and ports do not make new variants.

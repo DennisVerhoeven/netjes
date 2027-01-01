@@ -1006,6 +1006,7 @@ So the only duplicate entries for one image are a `GET` and a `HEAD`. The output
 - `MaxConcurrency` images are processed at once. Each pool lets `MaxQueue` requests wait, then answers 503.
 - Local reads take a processing slot, after a matching `If-None-Match` has been answered.
 - Remote fetches take slots of their own (`MaxRemoteFetches`) and keep them until the image is processed. A slow host cannot starve local images, and buffered sources stay bounded.
+- The output cache shares work on a miss. If the client that started it disconnects during image preparation, the handler ends that request with an uncacheable 499. Waiting requests can then fetch the image under their own cancellation tokens and the usual slot limits.
 - The response has an `ETag`, `Vary: Accept` and a sandboxing CSP. Only local files and remote images get a long-lived `Cache-Control`.
 
 See [ADR 0008](decisions/0008-pluggable-image-processing.md).
