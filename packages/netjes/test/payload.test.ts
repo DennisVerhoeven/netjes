@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PayloadError, parseInitialPayload, parseNavigationPayload } from '../src/payload.ts';
+import { PayloadError, parseInitialPayload, parseLayout, parseNavigationPayload } from '../src/payload.ts';
 
 const page = {
   kind: 'page',
@@ -80,6 +80,36 @@ describe('parseNavigationPayload', () => {
     [42],
   ])('rejects the mount URL %j', (url) => {
     expect(() => parseNavigationPayload({ ...page, mounts: { '@acme/help-center': url } })).toThrow(PayloadError);
+  });
+
+  it('keeps the second prefix of a package that has one, and its paths', () => {
+    const placements = {
+      '@acme/help-center': { url: '/acme/office', paths: ['/people', '/settings'], except: ['/people/join'] },
+      '@acme/status': { url: null, paths: ['/log'], except: [] },
+    };
+    expect(parseNavigationPayload({ ...page, placements })).toEqual({ ...page, placements });
+    expect(parseNavigationPayload(page)).not.toHaveProperty('placements');
+    const layout = { page: 'app/page.tsx', version: '1', segments: [], params: {} };
+    expect(parseLayout({ ...layout, placements }).context).toEqual({ placements });
+    expect(parseLayout(layout).context).toEqual({});
+  });
+
+  // (security) As a mount's URL.
+  it.each([
+    [['/office']],
+    [{ help: '/office' }],
+    [{ help: { url: '//evil.example', paths: ['/people'], except: [] } }],
+    [{ help: { url: 'javascript:alert(1)', paths: ['/people'], except: [] } }],
+    [{ help: { url: '/%2e%2e/office', paths: ['/people'], except: [] } }],
+    [{ help: { paths: ['/people'], except: [] } }],
+    [{ help: { url: '/office', except: [] } }],
+    [{ help: { url: '/office', paths: '/people', except: [] } }],
+    [{ help: { url: '/office', paths: ['people'], except: [] } }],
+    [{ help: { url: '/office', paths: ['/people/'], except: [] } }],
+    [{ help: { url: '/office', paths: ['/people'], except: [3] } }],
+    [{ help: { url: '/office', paths: ['/people'] } }],
+  ])('rejects the placements %j', (placements) => {
+    expect(() => parseNavigationPayload({ ...page, placements })).toThrow(PayloadError);
   });
 
   it("keeps the page loader's lang and each layout loader's", () => {
@@ -174,6 +204,8 @@ describe('parseInitialPayload', () => {
     const mountFolders = {help:'(site)/help'};
     expect(parseInitialPayload({...page,document:{...document,mountFolders}}).document.mountFolders).toEqual(mountFolders);
     expect(() => parseInitialPayload({...page,document:{...document,mountFolders:{help:3}}})).toThrow(PayloadError);
+    expect(parseInitialPayload({...page,document:{...document,placementFolders:mountFolders}}).document.placementFolders).toEqual(mountFolders);
+    expect(() => parseInitialPayload({...page,document:{...document,placementFolders:{help:3}}})).toThrow(PayloadError);
   });
 
   it('requires the document section', () => {

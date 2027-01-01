@@ -142,6 +142,117 @@ describe('mounted', () => {
     expect(() => render(link, { wrapper: createTestApp().Wrapper })).toThrow(`netjes: the page package '${NAME}' is not mounted`);
   });
 
+  describe('with some of the pages at a second prefix', () => {
+    const placed = (url: string | null = '/office') => ({
+      placements: { [NAME]: { url, paths: ['/people', '/settings'], except: ['/people/join'] } },
+    });
+    const app = (url = '/desk', options: Parameters<typeof createTestApp>[0] = {}) =>
+      createTestApp({ url, mounts: { [NAME]: '/desk' }, ...placed(), ...options });
+
+    it.each([
+      ['/', '/desk'],
+      ['/articles/x', '/desk/articles/x'],
+      ['/people', '/office/people'],
+      ['/people/42?tab=roles#top', '/office/people/42?tab=roles#top'],
+      ['/people?next=/desk', '/office/people?next=/desk'],
+      ['/People/42', '/office/People/42'],
+      ['/p%65ople/42', '/office/p%65ople/42'],
+      ['/people/join', '/desk/people/join'],
+      ['/people/join/now', '/desk/people/join/now'],
+      ['/people/joined', '/office/people/joined'],
+      ['/peoples', '/desk/peoples'],
+      ['/people%2F42', '/desk/people%2F42'],
+      ['?page=2', '?page=2'],
+      ['#top', '#top'],
+    ])('links %s to %s, whichever prefix the page on screen is at', (href, expected) => {
+      for (const url of ['/desk/articles', '/office/people/42', '/about']) {
+        const { unmount } = render(<help.Link href={href}>x</help.Link>, { wrapper: app(url).Wrapper });
+        expect(screen.getByRole('link', { name: 'x' }).getAttribute('href'), url).toBe(expected);
+        unmount();
+      }
+    });
+
+    it('sends forms, buttons, the router and a plain href to the prefix that has the path, each once', async () => {
+      function Page() {
+        const router = help.useRouter();
+        return (
+          <>
+            <a href={help.useHref('/people/export')}>Export</a>
+            <help.Form method="post" action="/people/invite">
+              <button type="submit">Invite</button>
+              <help.SubmitButton formAction="/articles/new">Write</help.SubmitButton>
+              <help.SubmitButton formAction="/settings">Save</help.SubmitButton>
+            </help.Form>
+            <button type="button" onClick={() => void router.push('/people/42')}>push</button>
+            <button type="button" onClick={() => void router.replace('/articles')}>replace</button>
+          </>
+        );
+      }
+      const test = app('/office/people');
+      render(<Page />, { wrapper: test.Wrapper });
+
+      expect(screen.getByRole('link', { name: 'Export' }).getAttribute('href')).toBe('/office/people/export');
+      expect(screen.getByRole('button', { name: 'Invite' }).closest('form')?.getAttribute('action')).toBe('/office/people/invite');
+      for (const name of ['Invite', 'Write', 'Save', 'push', 'replace']) await userEvent.click(screen.getByRole('button', { name }));
+      expect(test.navigations.map((n) => (n.type === 'submit' ? new URL(n.action).pathname : 'href' in n ? n.href : n.type))).toEqual([
+        '/office/people/invite', '/desk/articles/new', '/office/settings', '/office/people/42', '/desk/articles',
+      ]);
+    });
+
+    it.each([
+      ['/desk', '/office', '/desk/articles', '/articles'],
+      ['/desk', '/office', '/office/people/42', '/people/42'],
+      ['/desk', '/office', '/Office/People', '/People'],
+      ['/desk', '/office', '/desk/people/join', '/people/join'],
+      // The app's own pages where the package's are not: their whole path.
+      ['/desk', '/office', '/desk/people/42', '/desk/people/42'],
+      ['/desk', '/office', '/office/articles', '/office/articles'],
+      ['/desk', '/office', '/office', '/office'],
+      ['/desk', '/desk/office', '/desk/office/people', '/people'],
+      ['/desk', '/desk/office', '/desk/office/articles', '/office/articles'],
+      ['/office/desk', '/office', '/office/desk/articles', '/articles'],
+      ['/office/desk', '/office', '/office/people', '/people'],
+      ['/office/desk', '/office', '/office/desk/people', '/office/desk/people'],
+      ['/', '/office', '/office/people', '/people'],
+      ['/', '/office', '/articles', '/articles'],
+      ['/desk', '/', '/people', '/people'],
+      ['/desk', null, '/desk/articles', '/articles'],
+      ['/desk', null, '/acme/office/people', '/acme/office/people'],
+      [null, '/office', '/office/people', '/people'],
+    ])('mounted at %s and %s, gives the path of %s as %s', (mount, second, url, expected) => {
+      function Path() {
+        return <p>{help.usePathname()}</p>;
+      }
+      render(<Path />, { wrapper: createTestApp({ url, mounts: { [NAME]: mount }, ...placed(second) }).Wrapper });
+
+      expect(screen.getByText(expected)).toBeDefined();
+    });
+
+    it('needs a value only for the prefix it links below', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const options = { mounts: { [NAME]: '/desk' }, ...placed(null) };
+
+      render(<help.Link href="/articles">Articles</help.Link>, { wrapper: createTestApp(options).Wrapper });
+      expect(screen.getByRole('link', { name: 'Articles' }).getAttribute('href')).toBe('/desk/articles');
+      expect(() => render(<help.Link href="/people">People</help.Link>, { wrapper: createTestApp(options).Wrapper })).toThrow(
+        `netjes: '${NAME}' is mounted at a prefix with a value, and this page has none for it`,
+      );
+    });
+
+    it('keeps the router the same while the prefixes are', () => {
+      const routers = new Set<unknown>();
+      function Router() {
+        routers.add(help.useRouter());
+        return null;
+      }
+      const { Wrapper } = app();
+      const { rerender } = render(<Wrapper><Router /></Wrapper>);
+      rerender(<Wrapper><Router /></Wrapper>);
+
+      expect(routers.size).toBe(1);
+    });
+  });
+
   // (security) A mounted href is a path below the mount. One that names another host or a scheme, or climbs out of the
   // mount with a dot segment (also encoded, or after a backslash, which browsers read as a slash), is refused rather
   // than put below the mount, where a mount at the root would leave it as it is.

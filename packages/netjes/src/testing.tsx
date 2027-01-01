@@ -4,7 +4,7 @@
 import { type DefaultOptions, QueryClient, QueryClientProvider, hydrate } from '@tanstack/react-query';
 import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { type ActionClient, type ActionState, setActionClient } from './actions.tsx';
-import type { AntiforgeryToken, PagePayload, Params } from './payload.ts';
+import type { AntiforgeryToken, PagePayload, Params, Placement } from './payload.ts';
 import { PublicConfigProvider } from './public-config.tsx';
 import { dehydratedStateOf, mergeOptions } from './query.tsx';
 import { NavigationGuards } from './navigation-guard.ts';
@@ -34,6 +34,12 @@ export type TestAppOptions = {
    * of the package's generated file go below it.
    */
   mounts?: Record<string, string | null>;
+  /**
+   * The pages a package has at a second prefix, by npm name, as the server sends them:
+   * `{ '@acme/help-center': { url: '/office', paths: ['/people'], except: ['/people/join'] } }`. The package is in
+   * `mounts` too.
+   */
+  placements?: Record<string, Placement>;
   /** Seeded into the QueryClient the way `PageResult.WithQuery` seeds it, as of now. */
   queries?: ReadonlyArray<{ key: readonly unknown[]; data: unknown }>;
   /**
@@ -234,6 +240,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
         ...(options.draftMode ? { draftMode: true } : {}),
         ...(options.locale ? { locale: options.locale } : {}),
         ...(options.mounts ? { mounts: options.mounts } : {}),
+        ...(options.placements ? { placements: options.placements } : {}),
         ...(options.pageActionState && route !== null
           ? {
               actionState: {

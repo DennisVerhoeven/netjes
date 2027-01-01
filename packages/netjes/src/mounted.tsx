@@ -2,7 +2,8 @@ import { type ReactNode, useMemo } from 'react';
 import { Form, type FormAction, type FormProps, SubmitButton, type SubmitButtonProps } from './form.tsx';
 import { type Href, isHrefShape } from './href.ts';
 import { Link, type LinkProps } from './link.tsx';
-import { isDotSegment } from './payload.ts';
+import { isDotSegment, type Placement } from './payload.ts';
+import { comparable, covers } from './placement.ts';
 import { type NavigateOptions, type Router, useHref, usePagePayload, usePathname, useRouter } from './router.tsx';
 
 /** The props of a page package's `<Link>`: those of the core `<Link>`, with an href below the package's mount. */
@@ -25,7 +26,10 @@ export type MountedRouter<THref extends string = string> = Omit<Router, 'push' |
 
 /** What {@link mounted} returns: the links, forms and router hooks of one page package. */
 export type Mounted<THref extends string = string> = {
-  /** A `<Link>` whose href is below the mount: `/articles` goes to `/help/articles` for a package mounted at `/help`. */
+  /**
+   * A `<Link>` whose href is below the mount: `/articles` goes to `/help/articles` for a package mounted at `/help`. An
+   * app can put some of the package's pages at a second prefix: a link to one of those goes there, here and in all below.
+   */
   Link: (props: MountedLinkProps<THref>) => ReactNode;
   /** A `<Form>` whose URL `action` is below the mount. Without one it posts to the page on screen, as the core `<Form>`. */
   Form: (props: MountedFormProps<THref>) => ReactNode;
@@ -45,50 +49,62 @@ export type Mounted<THref extends string = string> = {
   useHref: (href: string) => string;
 };
 
-/** The package's URL for the page on screen, from the payload: null when the page has no value for the prefix. */
-function useMountOrNull(name: string): string | null {
-  const mounts = usePagePayload().mounts;
-  const mount = mounts && Object.hasOwn(mounts, name) ? mounts[name] : undefined;
-  if (mount === undefined) {
+/** Where the app has a package: its URL for the page on screen, null without a value for the prefix, and its second prefix. */
+type Mount = { url: string | null; placement?: Placement | undefined };
+
+/** The package's mount for the page on screen, from the payload. */
+function useMountOrNull(name: string): Mount {
+  const { mounts, placements } = usePagePayload();
+  const url = mounts && Object.hasOwn(mounts, name) ? mounts[name] : undefined;
+  if (url === undefined) {
     throw new Error(`netjes: the page package '${name}' is not mounted: map it with app.MapPagePackage(...) before app.MapPages()`);
   }
-  return mount;
+  return { url, placement: placements && Object.hasOwn(placements, name) ? placements[name] : undefined };
 }
 
-/** The package's URL for the page on screen; throws when the page has none. */
-function useMount(name: string): string {
+/** The package's mount for the page on screen; throws when the page has no URL for it. */
+function useMount(name: string): Mount {
   const mount = useMountOrNull(name);
-  if (mount === null) throw new Error(`netjes: '${name}' is mounted at a prefix with a value, and this page has none for it`);
+  if (!mount.placement) urlOf(mount.url, name);
   return mount;
 }
 
-/**
- * A segment as routing compares it: decoded where it can be, as the server decodes a path, which leaves `%2F` as it is
- * (so `a%2Fb` and `a%252Fb` hold the same value), in any case.
- */
-function comparable(segment: string): string {
-  try {
-    return decodeURIComponent(segment.replace(/%2F/gi, '%252F')).toLowerCase();
-  } catch {
-    return segment.toLowerCase();
-  }
+function urlOf(url: string | null, name: string): string {
+  if (url === null) throw new Error(`netjes: '${name}' is mounted at a prefix with a value, and this page has none for it`);
+  return url;
 }
 
-/** `pathname` without the mount in front, `/` for the mount itself; the whole path when it is not below the mount. */
-function belowMount(pathname: string, mount: string | null): string {
-  if (mount === null || mount === '/') return pathname;
-  const prefix = mount.split('/').slice(1);
+/** `pathname` without `prefix` in front, `/` for the prefix itself; null when it is not below the prefix. */
+function below(pathname: string, prefix: string | null): string | null {
+  if (prefix === null) return null;
+  if (prefix === '/') return pathname;
+  const folders = prefix.split('/').slice(1);
   const segments = pathname.split('/').slice(1);
-  if (segments.length < prefix.length || prefix.some((segment, i) => comparable(segment) !== comparable(segments[i] ?? ''))) return pathname;
-  const rest = segments.slice(prefix.length).join('/');
-  return rest === '' ? '/' : `/${rest}`;
+  if (segments.length < folders.length || folders.some((segment, i) => comparable(segment) !== comparable(segments[i] ?? ''))) return null;
+  return `/${segments.slice(folders.length).join('/')}`;
 }
 
 /**
- * `href` below `mount`: a path gets the mount in front, and a link within the page on screen (`?…`, `#…`) passes
- * through. Anything else throws, as does a path with a dot segment, which would climb out of the mount.
+ * The package's path of `pathname`; the whole path when it is not below the mount. With a second prefix, the path is
+ * below the one that has it: the app can have pages of its own at the other.
  */
-function underMount(href: string, mount: string, name: string): string {
+function belowMount(pathname: string, { url, placement }: Mount): string {
+  if (!placement) return below(pathname, url) ?? pathname;
+  const depth = (prefix: string | null) => prefix?.split('/').filter(Boolean).length ?? 0;
+  const prefixes = [{ url, placed: false }, { url: placement.url, placed: true }].sort((a, b) => depth(b.url) - depth(a.url));
+  for (const prefix of prefixes) {
+    const path = below(pathname, prefix.url);
+    if (path !== null && covers(path, placement) === prefix.placed) return path;
+  }
+  return pathname;
+}
+
+/**
+ * `href` below the mount, or below its second prefix when that has the path: a path gets the prefix in front, and a link
+ * within the page on screen (`?…`, `#…`) passes through. Anything else throws, as does a path with a dot segment, which
+ * would climb out of the mount.
+ */
+function underMount(href: string, { url, placement }: Mount, name: string): string {
   const withinThePage = href.startsWith('?') || href.startsWith('#');
   const path = href.split(/[?#]/, 1)[0] ?? '';
   // Browsers read a backslash in a path as a slash, and %2e as a dot.
@@ -98,7 +114,9 @@ function underMount(href: string, mount: string, name: string): string {
         "'..' segment, or with '?' or '#'. Link to another site, or elsewhere in the app, with the Link from 'netjes'.",
     );
   }
-  if (withinThePage || mount === '/') return href;
+  if (withinThePage) return href;
+  const mount = urlOf(placement && covers(href, placement) ? placement.url : url, name);
+  if (mount === '/') return href;
   return href === '/' || href[1] === '?' || href[1] === '#' ? mount + href.slice(1) : mount + href;
 }
 
@@ -126,19 +144,20 @@ export function mounted<THref extends string = string>(name: string): Mounted<TH
   }
 
   function useMountedRouter(): MountedRouter<THref> {
-    const mount = useMount(name);
     const router = useRouter();
-    return useMemo(
-      () => ({
-        push: (href, options) => router.push(underMount(href, mount, name) as Href, options),
-        replace: (href, options) => router.replace(underMount(href, mount, name) as Href, options),
-        prefetch: (href) => router.prefetch(underMount(href, mount, name) as Href),
+    // Each payload brings the same mount in an object of its own.
+    const mount = JSON.stringify(useMount(name));
+    return useMemo(() => {
+      const under = (href: THref) => underMount(href, JSON.parse(mount) as Mount, name) as Href;
+      return {
+        push: (href, options) => router.push(under(href), options),
+        replace: (href, options) => router.replace(under(href), options),
+        prefetch: (href) => router.prefetch(under(href)),
         refresh: () => router.refresh(),
         back: () => router.back(),
         forward: () => router.forward(),
-      }),
-      [router, mount],
-    );
+      };
+    }, [router, mount]);
   }
 
   function useMountedPathname(): string {
