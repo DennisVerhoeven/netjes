@@ -1,21 +1,29 @@
 import type { PagePayload, Params, SegmentRef } from './payload.ts';
-import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, routedFiles, segmentsFor } from './segments.ts';
+import { appFiles, isGroup, isPrivate, isSlot, mountUrls, parse, placementUrls, routedFiles, segmentsFor } from './segments.ts';
 
-type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts'>> & {
+type Context = Partial<Pick<PagePayload, 'basePath' | 'locale' | 'localeAlternates' | 'mounts' | 'placements'>> & {
   appDir?: string;
   localeParameter?: string;
   /** Accepted language prefixes when the first (default) language can omit its prefix. */
   unprefixedLocales?: string[];
   mountFolders?: Record<string, string>;
+  placementFolders?: Record<string, string>;
   packages?: readonly { name: string; pages?: string }[];
 };
 
 function compile(files: readonly string[], context: Context) {
   const root = context.appDir ?? 'app';
+  const folderOf = (folders: Record<string, string> | undefined, name: string, url: string | null) =>
+    folders && Object.hasOwn(folders, name) ? folders[name] : url?.slice(1);
   const mounts = Object.entries(context.mounts ?? {}).flatMap(([name, url]) => {
-    const folder = context.mountFolders && Object.hasOwn(context.mountFolders, name)
-      ? context.mountFolders[name] : url?.slice(1);
-    return folder === undefined ? [] : [{ name, folder, pages: context.packages?.find(p => p.name === name)?.pages ?? 'app' }];
+    const folder = folderOf(context.mountFolders, name, url);
+    const placed = context.placements && Object.hasOwn(context.placements, name) ? context.placements[name] : undefined;
+    const second = placed && folderOf(context.placementFolders, name, placed.url);
+    if (folder === undefined || (placed && second === undefined)) return [];
+    return [{
+      name, folder, pages: context.packages?.find(p => p.name === name)?.pages ?? 'app',
+      ...(placed && second !== undefined ? { placement: { folder: second, paths: placed.paths, except: placed.except } } : {}),
+    }];
   });
   const routed = routedFiles(files.map(f => f.replace(/^\//, '')), root, mounts);
   const app = appFiles(routed, root);
@@ -32,17 +40,17 @@ function compile(files: readonly string[], context: Context) {
 const cache = new WeakMap<readonly string[], { key: string; compiled: ReturnType<typeof compile> }>();
 
 export function guessSegments(url: URL, files: readonly string[], context: Context):
-  { page: string; segments: SegmentRef[]; mounts?: PagePayload['mounts'] } | undefined {
+  { page: string; segments: SegmentRef[] } & Pick<PagePayload, 'mounts' | 'placements'> | undefined {
   const base = context.basePath ?? '';
   // Older documents give only URLs. A missing group could hide a shared layout.
-  if (context.mounts && !context.mountFolders) return;
+  if ((context.mounts && !context.mountFolders) || (context.placements && !context.placementFolders)) return;
   if (url.origin !== location.origin || (base && url.pathname !== base && !url.pathname.startsWith(base + '/'))) return;
   try {
     const pathname = url.pathname.slice(base.length);
     // The server routes an empty segment and an escaped slash as they stand. Splitting and decoding would lose both.
     if (/\/\/|%2f/i.test(pathname)) return;
     const path = pathname.split('/').filter(Boolean).map(decodeURIComponent);
-    const key = JSON.stringify([context.appDir, context.mounts, context.mountFolders, context.packages]);
+    const key = JSON.stringify([context.appDir, context.mounts, context.mountFolders, context.placements, context.placementFolders, context.packages]);
     let index = cache.get(files);
     if (index?.key !== key) {
       index = { key, compiled: compile(files, context) };
@@ -83,11 +91,10 @@ export function guessSegments(url: URL, files: readonly string[], context: Conte
     winner.parts.forEach((part, i) => {
       if (part.startsWith('[') && !part.includes('...')) params[part.slice(1, -1).toLowerCase()] = isLanguage(part) ? sameCase(path[i]!, locales) ?? path[i]! : path[i]!;
     });
-    const destination = mounts.map(m => ({
-      ...m, folder: m.folder.split('/').filter(f => !isGroup(f)).map(f => f.startsWith('[') ? f.toLowerCase() : f)
-        .filter((f, i) => !(localized && i === 0 && isLanguage(f))).join('/'),
-    }));
-    return { page: winner.page, segments: winner.segments, mounts: mountUrls(destination, params) };
+    const at = (folder: string) => folder.split('/').filter(f => !isGroup(f)).map(f => f.startsWith('[') ? f.toLowerCase() : f)
+      .filter((f, i) => !(localized && i === 0 && isLanguage(f))).join('/');
+    const destination = mounts.map(m => ({ ...m, folder: at(m.folder), placement: m.placement && { ...m.placement, folder: at(m.placement.folder) } }));
+    return { page: winner.page, segments: winner.segments, mounts: mountUrls(destination, params), ...placementUrls(destination, params) };
   } catch {
     // Invalid escapes or conflicting convention files cannot block navigation.
     return;

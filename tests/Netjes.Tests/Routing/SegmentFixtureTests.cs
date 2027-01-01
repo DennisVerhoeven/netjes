@@ -38,7 +38,10 @@ public class SegmentFixtureTests
             {
                 foreach (var package in packages)
                 {
-                    a.MapPagePackage(new PagePackage(package.Name, typeof(TestPagePackage).Assembly), package.Prefix);
+                    var mounted = new PagePackage(package.Name, typeof(TestPagePackage).Assembly);
+                    _ = package.Placement is { } placement
+                        ? a.MapPagePackage(mounted, package.Prefix, new PagePackagePlacement(placement.Prefix, placement.Paths, placement.Except))
+                        : a.MapPagePackage(mounted, package.Prefix);
                 }
             });
 
@@ -54,6 +57,8 @@ public class SegmentFixtureTests
         AssertSameJson("segments", expected.Segments, payload["segments"]);
         AssertSameJson("mounts", expected.Mounts, payload["mounts"]);
         AssertSameJson("document.mountFolders", expected.MountFolders, payload["document"]?["mountFolders"]);
+        AssertSameJson("placements", expected.Placements, payload["placements"]);
+        AssertSameJson("document.placementFolders", expected.PlacementFolders, payload["document"]?["placementFolders"]);
     }
 
     private static void AssertSameJson(string what, JsonNode? expected, JsonNode? actual) =>
@@ -140,8 +145,12 @@ public class SegmentFixtureTests
         JsonArray Segments,
         IReadOnlyList<PackageCase>? Packages,
         JsonObject? Mounts,
-        JsonObject? MountFolders);
+        JsonObject? MountFolders,
+        JsonObject? Placements,
+        JsonObject? PlacementFolders);
 
     /// <summary>A page package, installed with <paramref name="Files"/> in its <c>app</c> folder and mounted at <paramref name="Prefix"/>.</summary>
-    private sealed record PackageCase(string Name, string Prefix, IReadOnlyList<string> Files);
+    private sealed record PackageCase(string Name, string Prefix, IReadOnlyList<string> Files, PlacementCase? Placement);
+
+    private sealed record PlacementCase(string Prefix, IReadOnlyList<string> Paths, IReadOnlyList<string> Except);
 }

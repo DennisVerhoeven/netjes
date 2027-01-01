@@ -45,10 +45,11 @@ function Hydrated({ done, children }: { done: RefObject<Done | null>; children: 
 
 export type Preview = {
   mounts?: PagePayload['mounts'];
+  placements?: PagePayload['placements'];
   write: WriteValue;
   url: URL;
   values: Readonly<Record<string, unknown>>;
-  early?: { context: Pick<PagePayload, 'locale' | 'mounts'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
+  early?: { context: Pick<PagePayload, 'locale' | 'mounts' | 'placements'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
   depth: number; Loading: import("react").ComponentType;  };
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
@@ -79,7 +80,7 @@ function previewView(preview: Preview, parent: PagePayload) {
     kind: 'page', route: null, page: early?.page ?? null, url: url.pathname + url.search,
     version, basePath: basePath ?? '', shared, props: {}, status: 200,
     params: early?.params ?? {}, segments: early?.segments ?? [],
-    ...(preview.mounts ? { mounts: preview.mounts } : {}), ...early?.context,
+    ...(preview.mounts ? { mounts: preview.mounts } : {}), ...(preview.placements ? { placements: preview.placements } : {}), ...early?.context,
   };
   return { url, payload };
 }

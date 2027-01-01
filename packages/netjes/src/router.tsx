@@ -1021,7 +1021,7 @@ class Navigator {
     while (depth < old.length && old[depth]?.id === target.segments[depth]?.id) depth++;
     const file = target.segments.slice(depth).find(s => s.loading)?.loading ?? target.segments[depth - 1]?.loading;
     if (!file) return;
-    return loader.load(file).then(Loading => ({ depth, mounts: target.mounts, Loading: Loading as Preview['Loading'] }), () => undefined);
+    return loader.load(file).then(Loading => ({ depth, mounts: target.mounts, placements: target.placements, Loading: Loading as Preview['Loading'] }), () => undefined);
   }
 
   trackFormActions(client: ActionClient): ActionClient {
