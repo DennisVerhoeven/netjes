@@ -630,17 +630,22 @@ public class UnprefixedDefaultLocaleTests
             configureApp: a => a.UseNetjesLocalization(),
             map: a =>
             {
-                var mount = a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help");
+                var mount = a.MapPagePackage(TestPagePackage.Descriptor, "/[lang]/help", new PagePackagePlacement("/[lang]/office", ["/people"]));
                 mount.MapPost("/messages", (string lang) => "sent in " + lang).DisableAntiforgery();
+                mount.GroupFor("/people").MapPost("/people/invite", (string lang) => "invited in " + lang).DisableAntiforgery();
             });
 
         var unprefixed = await app.Client.PostAsync("/help/messages", null, Ct);
         var dutch = await app.Client.PostAsync("/nl/help/messages", null, Ct);
-        var mounts = (await JsonOf(await SendAsync(app, "/help", data: true)))["mounts"]!;
+        var page = await JsonOf(await SendAsync(app, "/help", data: true));
+        var mounts = page["mounts"]!;
 
         Assert.Equal("sent in en", await unprefixed.Content.ReadAsStringAsync(Ct));
         Assert.Equal("sent in nl", await dutch.Content.ReadAsStringAsync(Ct));
         Assert.Equal("/help", (string?)mounts[TestPagePackage.Name]);
+        Assert.Equal("/office", (string?)page["placements"]![TestPagePackage.Name]!["url"]);
+        Assert.Equal("invited in en", await (await app.Client.PostAsync("/office/people/invite", null, Ct)).Content.ReadAsStringAsync(Ct));
+        Assert.Equal("invited in nl", await (await app.Client.PostAsync("/nl/office/people/invite", null, Ct)).Content.ReadAsStringAsync(Ct));
     }
 
     [Fact]

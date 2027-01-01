@@ -677,6 +677,7 @@ internal sealed partial class PageRenderer(
                 ? await LocaleAlternatesForAsync(http, route)
                 : null,
             Mounts: MountsFor(http),
+            Placements: PlacementsFor(http),
             Document: documentAssets is null
                 ? null
                 : new DocumentPayload(
@@ -692,6 +693,7 @@ internal sealed partial class PageRenderer(
                     context.Options.SiteUrl?.GetLeftPart(UriPartial.Path).TrimEnd('/'),
                     context.Options.InstantLoading ? null : false,
                     context.Options.InstantLoading ? MountFolders() : null,
+                    context.Options.InstantLoading ? PlacementFolders() : null,
                     localization?.RouteParameter is { } parameter && parameter != "lang" ? parameter : null,
                     localization is { PrefixDefaultLocale: false } ? localization.SupportedCultures : null));
         // After the document part, which keeps a page with a CSP nonce out of the output cache. A static export has no
@@ -1376,22 +1378,28 @@ internal sealed partial class PageRenderer(
         return result.Count > 0 ? new Dictionary<string, IReadOnlyDictionary<string, object?>>(result, StringComparer.Ordinal) : null;
     }
 
-    private JsonObject? MountFolders()
-    {
-        if (sources.Mounts is not { Count: > 0 } mounts) return null;
+    private JsonObject? MountFolders() => FoldersOf(sources.Mounts?.Select(m => (m.Name, m.Mount.Prefix)));
 
-        var folders = new JsonObject();
-        foreach (var mounted in mounts)
+    private JsonObject? PlacementFolders() => FoldersOf(Placed()?.Select(m => (m.Name, m.Placement.Prefix)));
+
+    private static JsonObject? FoldersOf(IEnumerable<(string Name, MountPrefix Prefix)>? prefixes)
+    {
+        JsonObject? folders = null;
+        foreach (var (name, prefix) in prefixes ?? [])
         {
-            var prefix = mounted.Mount.Prefix;
+            folders ??= [];
             if (prefix.Parameters.Count > 0 || prefix.Pattern != "/" + prefix.Folder)
             {
-                folders[mounted.Name] = prefix.Folder;
+                folders[name] = prefix.Folder;
             }
         }
 
         return folders;
     }
+
+    /// <summary>The mounted packages that have some of their pages at a second prefix; null when there are none.</summary>
+    private IEnumerable<(string Name, PagePackagePlacement Placement)>? Placed() =>
+        sources.Mounts?.Where(m => m.Mount.Placement is not null).Select(m => (m.Name, m.Mount.Placement!));
 
     /// <summary>
     /// Each mounted page package's URL for this request, by npm name, which its links in the browser go below: null for
@@ -1406,25 +1414,50 @@ internal sealed partial class PageRenderer(
         }
 
         var result = new JsonObject();
-        var unprefixed = http.Features.Get<UnprefixedLocaleFeature>() is not null
-            ? http.RequestServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.RouteParameter
-            : null;
         foreach (var mounted in mounts)
         {
-            var url = mounted.Mount.Prefix.Url(http.Request.RouteValues, out _);
-            // On a URL without the default locale, a mount below the locale is at its URL without it too.
-            if (unprefixed is not null && url is not null && mounted.Mount.Prefix.Parameters is [var first, ..]
-                && string.Equals(first, unprefixed, StringComparison.OrdinalIgnoreCase)
-                && mounted.Mount.Prefix.Pattern.StartsWith("/[" + first + "]", StringComparison.OrdinalIgnoreCase))
-            {
-                var below = url.IndexOf('/', 1);
-                url = below < 0 ? "/" : url[below..];
-            }
-
-            result[mounted.Name] = url;
+            result[mounted.Name] = UrlOf(mounted.Mount.Prefix, http);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The second prefix of each package that has one, by npm name: its URL as in <see cref="MountsFor"/>, and which of
+    /// the package's paths are below it. The client sends each link of the package to the prefix that has it.
+    /// </summary>
+    private JsonObject? PlacementsFor(HttpContext http)
+    {
+        JsonObject? result = null;
+        foreach (var (name, placement) in Placed() ?? [])
+        {
+            (result ??= [])[name] = new JsonObject
+            {
+                ["url"] = UrlOf(placement.Prefix, http),
+                ["paths"] = new JsonArray([.. placement.Paths.Select(p => JsonValue.Create(p))]),
+                ["except"] = new JsonArray([.. placement.Except.Select(p => JsonValue.Create(p))]),
+            };
+        }
+
+        return result;
+    }
+
+    private static string? UrlOf(MountPrefix prefix, HttpContext http)
+    {
+        var url = prefix.Url(http.Request.RouteValues, out _);
+        var unprefixed = http.Features.Get<UnprefixedLocaleFeature>() is not null
+            ? http.RequestServices.GetRequiredService<IOptions<NetjesLocalizationOptions>>().Value.RouteParameter
+            : null;
+        // On a URL without the default locale, a mount below the locale is at its URL without it too.
+        if (unprefixed is not null && url is not null && prefix.Parameters is [var first, ..]
+            && string.Equals(first, unprefixed, StringComparison.OrdinalIgnoreCase)
+            && prefix.Pattern.StartsWith("/[" + first + "]", StringComparison.OrdinalIgnoreCase))
+        {
+            var below = url.IndexOf('/', 1);
+            url = below < 0 ? "/" : url[below..];
+        }
+
+        return url;
     }
 
     private async Task<JsonObject?> LocaleAlternatesForAsync(HttpContext http, string pattern)

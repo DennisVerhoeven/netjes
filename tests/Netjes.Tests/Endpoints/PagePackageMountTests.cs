@@ -499,4 +499,52 @@ public class PagePackageMountTests
         Assert.Equal($"{prefix}/people/join", (string?)(await app.GetDataJsonAsync("/join"))["route"]);
         Assert.Equal($"app{prefix}/people/page.tsx", (string?)(await app.GetDataJsonAsync($"{prefix}/people"))["page"]);
     }
+
+    [Fact]
+    public async Task Payload_CarriesThePlacement_InDocumentsAndNavigations_WithTheSecondPrefixsUrl()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/[tenant]/about/page.tsx"],
+            prepareRoot: root =>
+            {
+                TestPagePackage.Install(root, ["page.tsx", "people/page.tsx", "people/join/page.tsx"]);
+                TestPagePackage.Install(root, ["status/page.tsx"], name: TestPagePackage.Other.Name);
+            },
+            map: a =>
+            {
+                a.MapPagePackage(TestPagePackage.Descriptor, "/desk", Office("/[tenant]/(staff)/office"));
+                a.MapPagePackage(TestPagePackage.Other, "/ops");
+            });
+
+        void AssertPlacement(System.Text.Json.Nodes.JsonNode payload, string? url)
+        {
+            var (name, placement) = Assert.Single(payload["placements"]!.AsObject());
+            Assert.Equal(Help, name);
+            Assert.True(placement!.AsObject().ContainsKey("url"));
+            Assert.Equal(url, (string?)placement["url"]);
+            Assert.Equal(["/people", "/settings"], placement["paths"]!.AsArray().Select(p => (string?)p));
+            Assert.Equal(["/people/join"], placement["except"]!.AsArray().Select(p => (string?)p));
+            Assert.Equal("/desk", (string?)payload["mounts"]![Help]);
+        }
+
+        AssertPlacement(await app.GetDataJsonAsync("/acme/office/people"), "/acme/office");
+        AssertPlacement(await app.GetDataJsonAsync("/acme/about"), "/acme/office");
+        AssertPlacement(await app.GetDataJsonAsync("/desk"), null);
+        await app.GetDocumentAsync("/a%20b/office/people");
+        AssertPlacement(app.Renderer.LastPayload, "/a%20b/office");
+        Assert.Equal("[tenant]/(staff)/office", (string?)Assert.Single(app.Renderer.LastPayload["document"]!["placementFolders"]!.AsObject()).Value);
+    }
+
+    [Fact]
+    public async Task Payload_HasNothingOfPlacements_WithoutOne()
+    {
+        await using var app = await StartAsync("/(site)/help");
+
+        var data = await app.GetDataJsonAsync("/help");
+        await app.GetDocumentAsync("/help");
+
+        Assert.False(data.AsObject().ContainsKey("placements"));
+        Assert.False(app.Renderer.LastPayload.AsObject().ContainsKey("placements"));
+        Assert.False(app.Renderer.LastPayload["document"]!.AsObject().ContainsKey("placementFolders"));
+    }
 }
