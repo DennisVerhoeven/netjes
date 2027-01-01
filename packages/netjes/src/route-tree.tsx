@@ -50,13 +50,50 @@ export type Preview = {
   url: URL;
   values: Readonly<Record<string, unknown>>;
   early?: { context: Pick<PagePayload, 'locale' | 'mounts' | 'placements'>; modules: RouteModules; segments: SegmentRef[]; params: Params; key: string; page: string };
-  depth: number; Loading: import("react").ComponentType;  };
+  Loading: import("react").ComponentType;
+} & KeptLayouts;
+
+/** What stays on screen around a page that loads, as {@link keptLayouts} finds it. */
+type KeptLayouts = {
+  /** The segments on screen that stay around the loading screen. The content below them is hidden. */
+  depth: number;
+  /** Those the page that loads has too. Its own layouts, which the server can send ahead of it, take the place of the rest. */
+  shared: number;
+  /** How many of its segments the server has sent once it has a layout for each one on screen. */
+  complete: number;
+  /** The URL depth of its innermost layout among them, where one on screen is at another prefix. */
+  layoutDepth?: number | undefined;
+};
+
+/**
+ * Which segments on screen stay around a page that loads, and the loading file that shows inside them; undefined when none
+ * does. The segments both pages have stay. A page package's layout can be at two prefixes: one file in two folders, and so
+ * two segments. The one on screen then stands in for the other, with what it has, until the page is there.
+ */
+export function keptLayouts(screen: readonly SegmentRef[], next: readonly SegmentRef[]): (KeptLayouts & { loading: string }) | undefined {
+  const loadingBelow = (segments: number) => next.slice(segments).find((s) => s.loading)?.loading ?? next[segments - 1]?.loading;
+  const draws = (segments: readonly SegmentRef[], from: number) => segments.findIndex((s, i) => i >= from && Boolean(s.layout ?? s.template));
+  let shared = 0;
+  while (shared < screen.length && screen[shared]?.id === next[shared]?.id) shared++;
+  let [depth, reached] = [shared, shared];
+  for (;;) {
+    const [one, other] = [draws(screen, depth), draws(next, reached)];
+    const [left, right] = [screen[one], next[other]];
+    if (!left || !right || left.layout !== right.layout || left.template !== right.template) break;
+    [depth, reached] = [one + 1, other + 1];
+  }
+  const inside = depth > shared ? loadingBelow(reached) : undefined;
+  if (inside) return { loading: inside, depth, shared, complete: reached, layoutDepth: next.slice(0, reached).findLast((s) => s.layout)?.depth };
+  const loading = loadingBelow(shared);
+  return loading ? { loading, depth: shared, shared, complete: shared + 1 } : undefined;
+}
 
 function layer(child: ReactElement, preview: Preview | null | undefined, depth: number, id = ''): ReactElement {
   if (preview === undefined) return child;
-  const active = preview?.depth === depth;
-  const early = active && preview.early;
-  const branch = active && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
+  const active = depth === (preview?.early ? preview.shared : preview?.depth);
+  const early = active && preview?.early;
+  let branch = active && preview && <div data-netjes-loading="" aria-busy="true" tabIndex={-1}><preview.Loading /></div>;
+  if (branch && !early && preview?.layoutDepth !== undefined) branch = <LayoutDepthContext value={preview.layoutDepth}>{branch}</LayoutDepthContext>;
   const next = early && branch ? wrap(branch, early.modules, early.segments, early.params, early.key, null, true) : branch;
   return <>
     <Branch key={id} hidden={active}>{child}</Branch>
@@ -191,7 +228,8 @@ function wrap(element: ReactElement, modules: RouteModules, segments: readonly S
     if (Template) element = <Template key={pageKey}>{element}</Template>;
     if (Layout) {
       element = (
-        <LayoutDepthContext value={segments[i]?.depth ?? depthOf(modules.segments[i]!.id)}>
+        // By its folder: a page package's layout at its other prefix is the same component, and starts anew there.
+        <LayoutDepthContext key={modules.segments[i]!.id} value={segments[i]?.depth ?? depthOf(modules.segments[i]!.id)}>
           <Layout {...segments[i]?.props} {...slotElements(slots, params, segments[i]?.slotParams)} params={params}>
             {element}
           </Layout>
