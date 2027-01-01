@@ -33,11 +33,11 @@ internal static class EndpointUrls
 
     /// <param name="endpoints">Every endpoint; the app's own are kept.</param>
     /// <param name="isJson">Whether an endpoint is in the <c>api</c> map.</param>
-    /// <param name="mount">
-    /// The prefix of the page package whose endpoints these are, mapped through its mount: their keys and templates are
-    /// the routes below it, and their values leave out the prefix's. Null for the app's.
-    /// </param>
-    public static List<Entry> Entries(IEnumerable<RouteEndpoint> endpoints, Func<RouteEndpoint, bool> isJson, MountPrefix? mount = null)
+    /// <remarks>
+    /// For an endpoint mapped through a page package's mount, the key and the template are the route below the prefix it is
+    /// under, and the values leave out the prefix's.
+    /// </remarks>
+    public static List<Entry> Entries(IEnumerable<RouteEndpoint> endpoints, Func<RouteEndpoint, bool> isJson)
     {
         var entries = new List<Entry>();
         foreach (var endpoint in endpoints.Where(AppEndpoints.IsTheAppsOwn))
@@ -45,6 +45,7 @@ internal static class EndpointUrls
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods;
             var keys = isJson(endpoint) ? methods.Where(m => m != HttpMethods.Head)
                 : methods.Where(m => m == HttpMethods.Get || (m == HttpMethods.Post && ReadsAForm(endpoint)));
+            var mount = MountOf(endpoint);
             var template = TemplateBelow(endpoint.RoutePattern, mount);
             var values = Values(endpoint, mount);
             entries.AddRange(keys.Select(method => new Entry($"{method} {Route(endpoint.RoutePattern, mount)}", template, values)));
@@ -63,6 +64,12 @@ internal static class EndpointUrls
         endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.ContentTypes.Any(type =>
             type.Equals("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase)
             || type.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase)) == true;
+
+    /// <summary>The prefix of the page package's mount the endpoint is mapped under; null for the app's.</summary>
+    private static MountPrefix? MountOf(RouteEndpoint endpoint) => endpoint.Metadata.GetMetadata<PagePackageEndpointMetadata>()?.Prefix;
+
+    /// <summary>The route as the keys name it (<see cref="Route"/>), below the prefix the endpoint is mapped under.</summary>
+    public static string RouteOf(RouteEndpoint endpoint) => Route(endpoint.RoutePattern, MountOf(endpoint));
 
     /// <summary>
     /// The route as written, as the keys name it; for an endpoint mapped through a page package's mount, the part below

@@ -386,6 +386,21 @@ public class TypeGenHostedServiceTests
     }
 
     [Fact]
+    public async Task RoutesCommand_ListsAPlacement_AndEachPageAtItsUrl()
+    {
+        var report = await RoutesReportAsync(
+            ["app/page.tsx"],
+            ["page.tsx", "people/page.tsx", "people/join/page.tsx"],
+            a => a.MapPagePackage(TestPagePackage.Descriptor, "/desk", new PagePackagePlacement("/(staff)/office", ["/people"], except: ["/people/join"])));
+
+        var placement = Assert.Single(report["packages"]!.AsArray())!["placement"]!;
+        Assert.Equal(("/(staff)/office", "/office"), ((string?)placement["prefix"], (string?)placement["pattern"]));
+        Assert.Equal("/people", (string?)Assert.Single(placement["paths"]!.AsArray()));
+        Assert.Equal("/people/join", (string?)Assert.Single(placement["except"]!.AsArray()));
+        Assert.Equal(["/", "/desk", "/desk/people/join", "/office/people"], report["routes"]!.AsArray().Select(r => (string?)r!["pattern"]));
+    }
+
+    [Fact]
     public async Task RoutesCommand_ListsTheMountedPackages_WithTheirVersionsPrefixAndOverrides()
     {
         var report = await RoutesReportAsync(
@@ -402,6 +417,7 @@ public class TypeGenHostedServiceTests
         Assert.Equal("/(marketing)/help", (string?)package["prefix"]);
         Assert.Equal("/help", (string?)package["pattern"]);
         Assert.Equal(["/help/contact"], package["overrides"]!.AsArray().Select(o => (string?)o));
+        Assert.Null(package["placement"]);
     }
 
     [Fact]

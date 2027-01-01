@@ -707,6 +707,23 @@ describe('commands that run the app', () => {
     expect(lines[heading + 1]).toMatch(/^@acme\/help-center 1\.2\.0\s+Acme\.HelpCenter 1\.2\.0\s+\/\(marketing\)\/help\s+overrides \/help\/contact$/);
   });
 
+  it('routes shows both prefixes of a package with a placement, and the paths at the second', async () => {
+    const { io, out } = recordingIo(temp, async (call) => {
+      await writeFile(call.env.NETJES_OUTPUT!, JSON.stringify({
+        routes: [],
+        endpoints: [],
+        packages: [{ name: '@acme/desk', version: '1.2.0', nuget: 'Acme.Desk', nugetVersion: '1.2.0', prefix: '/desk', pattern: '/desk', overrides: [],
+          placement: { prefix: '/(staff)/office', pattern: '/office', paths: ['/people', '/settings'], except: ['/people/join'] } }],
+      }));
+      return 0;
+    });
+
+    expect(await run(['routes'], io)).toBe(0);
+
+    expect(out().split('\n').find((l) => l.startsWith('@acme/desk'))).toMatch(
+      /^@acme\/desk 1\.2\.0\s+Acme\.Desk 1\.2\.0\s+\/desk\s+\/people, \/settings at \/\(staff\)\/office, except \/people\/join$/);
+  });
+
   it('routes prints no Package column and no packages when the app mounts none', async () => {
     const { io, out } = recordingIo(temp, async (call) => {
       await writeFile(

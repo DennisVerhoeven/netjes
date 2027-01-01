@@ -44,7 +44,7 @@ public class PagePackageTypesTests
         mount.MapLayoutLoader("app/(center)", () => Page.Props(new CenterProps(["Getting started"])));
         mount.MapAction("help.vote", (Vote vote) => ServerAction.Ok(new VoteCount(1)));
         mount.MapPost("/feedback", (FeedbackNote note) => TypedResults.Ok(new FeedbackReceipt("1")));
-        mount.MapGet("/articles/{slug}/feed", (string slug, int? take) => Results.Text(slug));
+        mount.GroupFor("/articles").MapGet("/articles/{slug}/feed", (string slug, int? take) => Results.Text(slug));
     }
 
     /// <summary>The app with the package installed and mounted at <paramref name="prefix"/>.</summary>
@@ -55,7 +55,8 @@ public class PagePackageTypesTests
         Action<WebApplication>? map = null,
         Action<NetjesOptions>? configure = null,
         Action<IServiceCollection>? services = null,
-        Action<string>? prepareRoot = null) =>
+        Action<string>? prepareRoot = null,
+        PagePackagePlacement? placement = null) =>
         TestApp.StartAsync(
             appFiles,
             prepareRoot: root =>
@@ -66,7 +67,9 @@ public class PagePackageTypesTests
             map: a =>
             {
                 map?.Invoke(a);
-                (mount ?? MapHelpCenter)(a.MapPagePackage(TestPagePackage.Descriptor, prefix));
+                (mount ?? MapHelpCenter)(placement is null
+                    ? a.MapPagePackage(TestPagePackage.Descriptor, prefix)
+                    : a.MapPagePackage(TestPagePackage.Descriptor, prefix, placement));
             },
             configure: configure,
             services: services);
@@ -698,5 +701,43 @@ public class PagePackageTypesTests
         Assert.All(errors, error => Assert.Contains(": export const HeroBlock = z.object({", error));
         Assert.StartsWith($"{Path.Combine(app.Root, "generated", "netjes.ts")} is out of date", errors[0]);
         Assert.StartsWith($"{PackageTypesPath(app)} is out of date", errors[1]);
+    }
+
+    [Theory]
+    [InlineData("/help", "/library")]
+    [InlineData("/help", "/help/library")]
+    [InlineData("/library/help", "/library")]
+    [InlineData("/[tenant]/help", "/(books)/[shelf]/library")]
+    public async Task ThePackagesFile_IsTheSameWithSomeOfItsPagesAtASecondPrefix(string first, string second)
+    {
+        // A second page for the group, so that its layout is under both prefixes.
+        string[] more = ["(center)/news/page.tsx"];
+        void Map(PagePackageBuilder mount)
+        {
+            MapHelpCenter(mount.WriteTypes(PackageTypes));
+            mount.MapPageLoader("/news", () => Page.Props(new HomeProps("News")));
+        }
+
+        string whole;
+        await using (var app = await StartAsync(["app/page.tsx"], mount: Map, prepareRoot: root => TestPagePackage.Install(root, [.. PackageFiles, .. more])))
+        {
+            whole = await File.ReadAllTextAsync(PackageTypesPath(app), Ct);
+        }
+
+        await using var split = await StartAsync(["app/page.tsx"], prefix: first, mount: Map, placement: new PagePackagePlacement(second, ["/articles"]),
+            prepareRoot: root => TestPagePackage.Install(root, [.. PackageFiles, .. more]));
+        Assert.Equal(whole, await File.ReadAllTextAsync(PackageTypesPath(split), Ct));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(whole, "\"app/\\(center\\)\": "));
+    }
+
+    [Fact]
+    public async Task TheAppsFile_RoutesEachPageAtThePrefixItIsUnder()
+    {
+        await using var app = await StartAsync(["app/page.tsx", "app/help/articles/page.tsx"], prefix: "/help",
+            placement: new PagePackagePlacement("/help/library", ["/articles"]));
+
+        Assert.Contains(
+            "export const routePatterns = [\"/\", \"/help\", \"/help/articles\", \"/help/contact\", \"/help/library/articles/[slug]\"] as const;",
+            AppFile(app));
     }
 }

@@ -5,7 +5,10 @@
  * replaces; both are null for the app's own, and absent in the report of a Netjes before page packages.
  * @typedef {{ pattern: string; file: string; package?: string | null; overrides?: string | null; loader: boolean; action: boolean; props: string | null; cached: boolean; authorized: boolean }} RouteRow
  * @typedef {{ method: string; route: string; package?: string | null }} EndpointRow
- * @typedef {{ name: string; version: string; nuget: string; nugetVersion: string; prefix: string; pattern: string; overrides: string[] }} PackageRow
+ * `placement` is where the app puts some of a package's pages instead: a second prefix, the paths there and the ones below
+ * them that stay. Null, or absent in the report of an older Netjes, when all its pages are at `prefix`.
+ * @typedef {{ prefix: string; pattern: string; paths: string[]; except: string[] }} Placement
+ * @typedef {{ name: string; version: string; nuget: string; nugetVersion: string; prefix: string; pattern: string; placement?: Placement | null; overrides: string[] }} PackageRow
  * @typedef {{ kind: string; message: string; files: string[] }} RouteWarning
  */
 
@@ -19,6 +22,15 @@ const yes = (/** @type {boolean} */ value) => (value ? 'yes' : '');
 
 /** The Package column of a route: its package, marked when the app's file replaces the package's page. */
 const packageOf = (/** @type {RouteRow} */ r) => (r.package ? `${r.package}${r.overrides ? ' (override)' : ''}` : '');
+
+/** What the packages' list says after a package's prefix: its placement, then its overrides. */
+const notesOf = (/** @type {PackageRow} */ p) =>
+  [
+    p.placement
+      ? `${p.placement.paths.join(', ')} at ${p.placement.prefix}${p.placement.except.length ? `, except ${p.placement.except.join(', ')}` : ''}`
+      : '',
+    p.overrides.length ? `overrides ${p.overrides.join(', ')}` : '',
+  ].filter(Boolean).join('; ');
 
 /**
  * The route table the app reported (`NETJES_COMMAND=routes`), as text, with the app's route warnings after it. The
@@ -48,7 +60,7 @@ export function formatRoutes(report) {
             `${p.name} ${p.version}`,
             `${p.nuget} ${p.nugetVersion}`,
             p.prefix,
-            p.overrides.length ? `overrides ${p.overrides.join(', ')}` : '',
+            notesOf(p),
           ]),
         ),
       ]

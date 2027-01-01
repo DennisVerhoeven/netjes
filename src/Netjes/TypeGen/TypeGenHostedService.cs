@@ -228,6 +228,10 @@ internal sealed class TypeGenHostedService(
                 NugetVersion = mounted.Mount.Package.Version,
                 Prefix = mounted.Mount.Prefix.ToString(),
                 mounted.Mount.Pattern,
+                // Where a placement has the package's other pages, and which; null without one.
+                Placement = mounted.Mount.Placement is { } placement
+                    ? new { Prefix = placement.Prefix.ToString(), placement.Pattern, placement.Paths, placement.Except }
+                    : null,
                 Overrides = table.Pages.Where(p => p.Overrides is not null && sources.PackageOf(p) == mounted).Select(p => p.Pattern),
             }),
             // Logged at startup otherwise; here the CLI prints them.

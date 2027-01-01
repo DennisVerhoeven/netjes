@@ -275,7 +275,8 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
     private static IEnumerable<RouteWarning> LayoutLoaderWarnings(
         RouteTable table, RouteSources sources, List<LayoutBinding> layouts, Dictionary<string, List<string>> boundBySegment)
     {
-        foreach (var (loader, method, parameters) in layouts)
+        // A page package's layout under two prefixes has one loader, with the same parameters to warn about at each.
+        foreach (var (loader, method, parameters) in layouts.DistinctBy(l => l.Loader.Segment.Layout))
         {
             var segment = loader.Segment;
             // A query parameter named after a route parameter below is meant for it, and for none of the layout's own.
@@ -305,7 +306,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
         RouteTable table, RouteSegment segment, MethodInfo loader, IReadOnlyList<IParameterBindingMetadata> parameters)
     {
         var below = new Dictionary<string, (string Route, string Pattern)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var page in table.Pages.Where(p => p.Segments.Any(s => s.Id == segment.Id)))
+        foreach (var page in table.Pages.Where(p => p.Segments.Any(s => s.Layout == segment.Layout)))
         {
             foreach (var route in page.Parameters.Where(r => !segment.Parameters.Contains(r.Name, StringComparer.OrdinalIgnoreCase)))
             {
@@ -328,7 +329,7 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
     /// The parameters of the prefix a page package is mounted at, which its loaders need not bind: the package is written
     /// before anyone picks its prefix, so a value there is the app's to read. None for the app's own loaders.
     /// </summary>
-    private static IReadOnlyList<string> PrefixParameters(MountedPackage? package) => package?.Mount.Prefix.Parameters ?? [];
+    private static IReadOnlyList<string> PrefixParameters(MountedPackage? package) => [.. package?.Mount.Prefixes.SelectMany(prefix => prefix.Parameters) ?? []];
 
     /// <summary>
     /// Loader parameters that bind from the query string while a route parameter of the pattern is bound by none, nor

@@ -972,6 +972,18 @@ public class RouteDiagnosticsTests
         Assert.Contains("at / render inside app/layout.tsx", Assert.Single(warnings));
     }
 
+    [Fact]
+    public async Task ALayoutLoaderUnderBothPrefixesOfAPlacement_IsWarnedAboutOnce_ForAPageAtEither()
+    {
+        await using var app = await TestApp.StartAsync(
+            [],
+            prepareRoot: root => TestPagePackage.Install(root, ["layout.tsx", "page.tsx", "people/[id]/page.tsx"]),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, "/desk", new PagePackagePlacement("/office", ["/people"]))
+                .MapLayoutLoader("app", (string? id) => Page.Props(new { id })));
+
+        Assert.Contains("/office/people/[id]", Assert.Single(Warnings(app)));
+    }
+
     /// <summary>A page package whose pages stream.</summary>
     private static readonly PagePackage StreamingPackage = new(TestPagePackage.Name, typeof(TestPagePackage).Assembly) { RequiresNonce = true };
 

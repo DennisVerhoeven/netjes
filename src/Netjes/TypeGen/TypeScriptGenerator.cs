@@ -85,13 +85,13 @@ internal sealed class TypeScriptGenerator(
         var all = endpoints.Endpoints.OfType<RouteEndpoint>().ToList();
         // A page package's pages are routes of the app, but their schemas are in the package's own file.
         var own = all.Where(e => PackageOf(e) == package?.Name).ToList();
-        var prefix = package?.Mount.Prefix;
-        string Key(string pattern) => prefix?.Below(pattern) ?? pattern;
+        // By the prefix each page is under, not the first one its URL fits: one prefix of a placement can be below the other.
+        string Key(PageRoute route) => package is null ? route.Pattern : route.PatternInItsPackage;
 
         // The app links to every page, the packages' included; a package links to its own pages, below its mount.
         var linked = (package is null ? table.Pages : table.Pages.Where(route => sources.PackageOf(route)?.Name == package.Name))
-            .Select(route => (Key: Key(route.Pattern), Parameters: (IReadOnlyList<RouteParameter>)
-                [.. route.Parameters.Where(p => prefix is null || !prefix.Parameters.Contains(p.Name, StringComparer.OrdinalIgnoreCase))]))
+            .Select(route => (Key: Key(route), Parameters: (IReadOnlyList<RouteParameter>)
+                [.. route.Parameters.Where(p => package is null || route.Prefix?.Parameters.Contains(p.Name, StringComparer.OrdinalIgnoreCase) != true)]))
             .ToList();
         if (package is null && localization.Value is { PrefixDefaultLocale: false } unprefixed)
         {
@@ -108,15 +108,16 @@ internal sealed class TypeScriptGenerator(
         linked = [.. linked.DistinctBy(route => route.Key, StringComparer.Ordinal).OrderBy(route => route.Key, StringComparer.Ordinal)];
         var pages = table.Pages
             .Where(route => sources.PackageOf(route)?.Name == package?.Name)
-            .Select(route => (Key: Key(route.Pattern), route.Pattern, Type: PagePropsType(all, route.Pattern)))
+            .Select(route => (Key: Key(route), route.Pattern, Type: PagePropsType(all, route.Pattern)))
             .OrderBy(p => p.Key, StringComparer.Ordinal)
             .ToList();
         var sharedType = package is null ? options.Value.SharedPropsType : null;
-        var api = ApiEntries(own, prefix);
-        var forms = FormEntries(own).Select(f => (Key: Key(f.Pattern), f.Type)).OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
+        var api = ApiEntries(own);
+        var forms = FormEntries(own).Select(f => (Key: table.Find(f.Pattern) is { } route ? Key(route) : f.Pattern, f.Type)).OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
         var layouts = layoutLoaders.All
             .Where(l => l.PropsType is not null && sources.OwnerOf(l.Segment.Layout)?.Name == package?.Name)
             .Select(l => (Key: package?.FolderInThePackage(l.Segment.Layout!) ?? l.Segment.Id, Type: l.PropsType!))
+            .DistinctBy(l => l.Key)
             .OrderBy(l => l.Key, StringComparer.Ordinal)
             .ToList();
         var actions = ActionEntries(own);
@@ -185,7 +186,7 @@ internal sealed class TypeScriptGenerator(
         AppendMap(output, "api", api.Select(a => (a.Key, Slots(
             ("request", a.Request is null ? null : schemas.Reference(a.Request)),
             ("response", a.Response is null ? null : schemas.Reference(a.Response))))));
-        EndpointUrls.Append(output, EndpointUrls.Entries(own, IsInTheApiMap, prefix), package is not null);
+        EndpointUrls.Append(output, EndpointUrls.Entries(own, IsInTheApiMap), package is not null);
 
         output.Append(package is null
             ? "\n/** Form fields of page actions (`MapPageAction`), by page pattern. */\n"
@@ -295,8 +296,8 @@ internal sealed class TypeScriptGenerator(
             .Select(e => e.Metadata.GetMetadata<PagePropsMetadata>()?.PropsType)
             .FirstOrDefault(t => t is not null);
 
-    /// <param name="mount">The prefix of the page package whose endpoints these are: their keys are the routes below it.</param>
-    private static List<(string Key, Type? Request, Type? Response)> ApiEntries(List<RouteEndpoint> all, MountPrefix? mount)
+    /// <summary>By route, which for a page package's endpoint is the part below the prefix it is under.</summary>
+    private static List<(string Key, Type? Request, Type? Response)> ApiEntries(List<RouteEndpoint> all)
     {
         var entries = new List<(string Key, Type? Request, Type? Response)>();
         foreach (var endpoint in all.Where(e => e.Metadata.GetMetadata<PageEndpointMetadata>() is null))
@@ -309,7 +310,7 @@ internal sealed class TypeScriptGenerator(
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [];
             foreach (var method in methods.Where(m => m != HttpMethods.Head))
             {
-                entries.Add(($"{method} {EndpointUrls.Route(endpoint.RoutePattern, mount)}", request, response));
+                entries.Add(($"{method} {EndpointUrls.RouteOf(endpoint)}", request, response));
             }
         }
 
