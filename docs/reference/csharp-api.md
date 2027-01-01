@@ -456,10 +456,10 @@ The checks run in that order, before the package's files are scanned. An app run
 - A file the conventions refuse, such as a `global-error` or a `route.ts`.
 - A conflict with another package, or between two packages' layouts in one folder. See [Route errors](#route-errors).
 
-With a [`PagePackagePlacement`](#pagepackageplacement), some of the package's pages go under a second prefix. Each page is at one of the two. A layout or boundary is under each prefix that has a page in or below its folder, and at the outer one alone when one prefix is inside the other and the folder is around both.
+With a [`PagePackagePlacement`](#pagepackageplacement), some of the package's pages go under a second prefix. Each page is at one of the two. A layout or boundary is under each prefix that has a page in or below its folder, and at the outer one alone when one prefix is inside the other and the folder is around all the pages there.
 
 - Two prefixes with one URL throw `ArgumentException`.
-- A page of the outer prefix that would be inside the inner one throws `RouteConflictException`.
+- A page of the outer prefix can be inside the inner one, in the package's files of its own folders. Two of the package's pages at one address throw `RouteConflictException`, which names both prefixes.
 
 An app page of the same shape as one of the package's pages is held until `MapPages()`, which throws it. `MapPageLoader` and `MapLayoutLoader` throw for that page's URL too. Call `MapPagePackage` on the app, before `MapPages()` and once per package. Inside a `MapGroup`, after `MapPages()`, or for a package mounted already, it throws `InvalidOperationException`.
 

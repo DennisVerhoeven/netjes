@@ -6,9 +6,13 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ### Added
 
-- An app can put [some of a page package's pages at a second prefix](docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix): `app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]))`. Each page has one address, its layouts and loaders come with it, and the package's links, forms, router, `Url` and `Render` go to the prefix that has the page. An app with one prefix changes nothing.
+- An app can put [some of a page package's pages at a second prefix](docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix): `app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]))`. Each page has one address, its layouts and loaders come with it, and the package's links, forms, router, `Url` and `Render` go to the prefix that has the page. One prefix can be inside the other, with pages of both below it. The package's shell stays on screen while a page at the other prefix loads. An app with one prefix changes nothing.
 - `PagePackageBuilder.GroupFor(path)` gives the route group of the prefix that has a path. A package that lets apps place its pages maps its minimal API endpoints with it.
 - `createTestApp` and `renderDocument` take `placements`, and `netjes routes --json` gives each package's `placement`.
+
+### Changed
+
+- A layout starts anew when you go to a page in another folder, also where both folders' `layout.tsx` export one component. Without a `loading.tsx`, or with instant loading off, React kept that component with its state. To keep state between the two, put one layout in a folder above both.
 
 ### Security
 

@@ -148,7 +148,17 @@ The package's extension passes the placement on to `MapPagePackage`. See [Lettin
 - Each page has one address. `/desk/people` is free, and the app can have a page of its own there.
 - The package's links, forms, router and redirects go to the prefix that has the page. The package writes the same paths as before, and its generated file does not change. Run `npx netjes generate` for the app's own file, which routes each page at its new address.
 
-The package's folders follow their pages. Its `layout.tsx` is at `/desk` and at `/office`, because both have pages below it. It is one file with one layout loader, which runs under its own conventions at either address. The client router keeps a layout on screen while you stay under one prefix, and renders it anew when you go to the other. With one prefix inside the other, a layout around the pages of both renders once, at the outer one.
+The package's folders follow their pages. Its `layout.tsx` is at `/desk` and at `/office`, because both have pages below it. It is one file with one layout loader, which runs under its own conventions at either address. The client router keeps a layout on screen while you stay under one prefix, and renders it anew when you go to the other. Until that page arrives, the layout you leave stays around its [`loading.tsx`](routing.md#while-a-page-loads), with the data it has. The new one starts with its own props and no state of the old one.
+
+One prefix can be inside the other, and a page of the outer one can be inside the inner one. With the prefixes `/desk` and `/desk/work`, the package's own `/work/history` is at `/desk/work/history`, beside `/desk/work/people`:
+
+| The package's file | The pages it is around |
+|---|---|
+| `layout.tsx` | all of them, once, at `/desk` |
+| `work/layout.tsx` | `/desk/work/history`, and not `/desk/work/people` |
+| `people/layout.tsx` | `/desk/work/people` |
+
+A package's file is around the package's pages in and below its own folder, wherever their addresses are. The app's files in `app/desk/work/` are around the pages of both prefixes there. A page of the app in that folder renders inside the package's files whose folder is nearest, those of the inner prefix when both are as near.
 
 An app's layouts wrap the pages in the folders they are in. Put `app/(staff)/layout.tsx` around the second prefix alone with `/(staff)/office`. Protect both addresses: conventions on the mount reach both, and a layout loader of the app above `/desk` does not cover `/office`.
 
@@ -158,7 +168,7 @@ These stop the app:
 
 - two prefixes with one URL, such as `/desk` and `/(staff)/desk`;
 - a path with a value, a group or a slash at the end, one that is there twice, and an exception that is not below a placed path;
-- a page of the outer prefix that would land inside the inner one: the package's own `office/reports/page.tsx` at `/desk`, next to a second prefix `/desk/office`.
+- two pages of the package at one address: with a second prefix `/desk/office`, its `office/people/page.tsx` at the first one and its `people/page.tsx` at the second are both `/desk/office/people`.
 
 One case to avoid: with one prefix inside the other, a parallel slot's page with a parameter (`@side/[...rest]/page.tsx`) in a folder around both can also match the pages of the inner prefix.
 

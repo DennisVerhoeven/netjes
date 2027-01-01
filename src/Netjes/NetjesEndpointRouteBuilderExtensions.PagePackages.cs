@@ -51,7 +51,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     /// <exception cref="InvalidOperationException">
     /// Called inside a <c>MapGroup</c>, after <c>MapPages()</c>, or for a package that is mounted already.
     /// </exception>
-    /// <exception cref="RouteConflictException">A page would land inside the other prefix, where the two would mix.</exception>
+    /// <exception cref="RouteConflictException">Two of the package's pages are at one address, one under each prefix.</exception>
     public static PagePackageBuilder MapPagePackage(
         this IEndpointRouteBuilder endpoints, PagePackage package, string prefix, PagePackagePlacement placement)
     {
