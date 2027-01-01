@@ -16,6 +16,10 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 - A layout starts anew when you go to a page in another folder, also where both folders' `layout.tsx` export one component. Without a `loading.tsx`, or with instant loading off, React kept that component with its state. To keep state between the two, put one layout in a folder above both.
 
+### Fixed
+
+- When a client disconnects while the image optimizer is preparing an image, another client waiting for the same image can try again. Previously the second client could get a 500. No app change is needed.
+
 ### Security
 
 - `netjes new` asks for Vite 8.3.7 or later. Up to 8.3.6, anyone who could reach a running Vite dev server over the network could run code on that machine ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)). In an app you already have, run `npm update vite`. An app in production doesn't run the dev server.
