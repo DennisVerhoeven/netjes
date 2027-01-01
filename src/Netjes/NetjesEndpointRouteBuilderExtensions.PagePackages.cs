@@ -25,11 +25,45 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     /// <exception cref="InvalidOperationException">
     /// Called inside a <c>MapGroup</c>, after <c>MapPages()</c>, or for a package that is mounted already.
     /// </exception>
-    public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix)
+    public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix) =>
+        Mount(endpoints, package, prefix, placement: null);
+
+    /// <summary>
+    /// Mounts a page package as the overload without <paramref name="placement"/> does, with some of its pages under a
+    /// second prefix: <c>app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people"]))</c> has the
+    /// package's <c>/people</c> at <c>/office/people</c> and its other pages below <c>/desk</c>. It stays one package: its
+    /// loaders, page actions and links keep their paths below the mount, a layout around pages of both prefixes wraps them
+    /// under each with one loader and its conventions, and conventions on the result reach every endpoint of the package.
+    /// The app's own pages can use the addresses the placed ones left.
+    /// </summary>
+    /// <remarks>
+    /// A URL below either prefix that no page answers gets the app's not-found, unless the mount has
+    /// <see cref="PagePackageBuilder.ConfigureNotFound"/>. An endpoint for a placed path maps through
+    /// <see cref="PagePackageBuilder.GroupFor"/>.
+    /// </remarks>
+    /// <param name="endpoints">The app.</param>
+    /// <param name="package">The package's descriptor.</param>
+    /// <param name="prefix">The folders the package's other pages go under, as in the overload without <paramref name="placement"/>.</param>
+    /// <param name="placement">The second prefix and the paths under it. It can be below <paramref name="prefix"/>, above it or beside it.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="prefix"/> is not a mount prefix, or has the URL of the placement's.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Called inside a <c>MapGroup</c>, after <c>MapPages()</c>, or for a package that is mounted already.
+    /// </exception>
+    /// <exception cref="RouteConflictException">A page would land inside the other prefix, where the two would mix.</exception>
+    public static PagePackageBuilder MapPagePackage(
+        this IEndpointRouteBuilder endpoints, PagePackage package, string prefix, PagePackagePlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+        return Mount(endpoints, package, prefix, placement);
+    }
+
+    private static PagePackageBuilder Mount(IEndpointRouteBuilder endpoints, PagePackage package, string prefix, PagePackagePlacement? placement)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentNullException.ThrowIfNull(package);
-        var parsed = MountPrefix.Parse(prefix);
+        var mount = new PagePackageMount(package, MountPrefix.Parse(prefix), placement);
         if (endpoints is RouteGroupBuilder or PagePackageBuilder)
         {
             throw new InvalidOperationException(
@@ -50,11 +84,10 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         if (sources.Find(package.Name) is { } existing)
         {
             throw new InvalidOperationException(
-                $"'{package.Name}' is mounted already, at {existing.Mount.Prefix}. A page package is mounted once.");
+                $"'{package.Name}' is mounted already, at {existing.Mount.Where}. A page package is mounted once.");
         }
 
         var context = services.GetRequiredService<NetjesContext>();
-        var mount = new PagePackageMount(package, parsed);
         try
         {
             var mounted = sources.Add(mount);

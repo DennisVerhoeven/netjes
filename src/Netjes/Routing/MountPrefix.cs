@@ -122,6 +122,9 @@ internal sealed partial class MountPrefix
         return values;
     }
 
+    /// <summary>Whether two prefixes have one URL: literals in any case, and a value against any value.</summary>
+    public bool HasUrlOf(MountPrefix other) => Below(other.Pattern) == "/" && other.Below(Pattern) == "/";
+
     /// <summary>The app-absolute URL pattern of <paramref name="below"/>, a pattern below the prefix (<c>/</c> is its own URL).</summary>
     public string Above(string below) => Pattern == "/" ? below : below == "/" ? Pattern : Pattern + below;
 

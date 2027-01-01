@@ -113,7 +113,7 @@ internal sealed record MountedPackage(PagePackageMount Mount, PagePackageInstall
     public string Name => Mount.Package.Name;
 
     /// <summary>The package's source for the route table, with its files by id.</summary>
-    public PageSource SourceOf(IEnumerable<string> files) => PageSource.Package(Name, Install.Pages, Mount.Prefix, files);
+    public PageSource SourceOf(IEnumerable<string> files) => PageSource.Package(Name, Install.Pages, Mount.Prefix, files, Mount.Placement);
 
     /// <summary>
     /// A folder of the merged tree at or below the mount, <paramref name="id"/>, as the package names it: its pages folder

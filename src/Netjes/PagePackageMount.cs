@@ -4,13 +4,26 @@ using Netjes.Routing;
 
 namespace Netjes;
 
-/// <summary>Where an app mounted a page package: <c>app.MapPagePackage(package, "/support/(desk)/help")</c>.</summary>
+/// <summary>
+/// Where an app mounted a page package: <c>app.MapPagePackage(package, "/support/(desk)/help")</c>. With a
+/// <see cref="Placement"/>, some of its pages are under a second prefix, and <see cref="Url"/> and <see cref="Render"/>
+/// go under the one that has the path.
+/// </summary>
 public sealed class PagePackageMount
 {
-    internal PagePackageMount(PagePackage package, MountPrefix prefix)
+    internal PagePackageMount(PagePackage package, MountPrefix prefix, PagePackagePlacement? placement = null)
     {
+        if (placement is not null && prefix.HasUrlOf(placement.Prefix))
+        {
+            throw new ArgumentException(
+                $"'{package.Name}' places pages at {placement.Prefix}, which is the URL of its own prefix {prefix}: give the placement " +
+                "a prefix with another URL, or mount the package without one.", nameof(placement));
+        }
+
         Package = package;
         Prefix = prefix;
+        Placement = placement;
+        Prefixes = placement is null ? [prefix] : [prefix, placement.Prefix];
     }
 
     /// <summary>
@@ -30,6 +43,20 @@ public sealed class PagePackageMount
         return new PagePackageMount(package, MountPrefix.Parse(prefix));
     }
 
+    /// <summary>As the overload without <paramref name="placement"/>, with some of the package's pages under a second prefix.</summary>
+    /// <param name="package">The package mounted.</param>
+    /// <param name="prefix">Where its other pages are.</param>
+    /// <param name="placement">The pages under the second prefix, as <c>MapPagePackage</c> takes them.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="prefix"/> is not a mount prefix, or has the URL of the placement's, with the reason in the message.
+    /// </exception>
+    public static PagePackageMount ForTests(PagePackage package, string prefix, PagePackagePlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(placement);
+        return new PagePackageMount(package, MountPrefix.Parse(prefix), placement);
+    }
+
     /// <summary>The package mounted.</summary>
     public PagePackage Package { get; }
 
@@ -39,7 +66,19 @@ public sealed class PagePackageMount
     /// <summary>The URL pattern of the mount, without route groups: <c>/support/help</c>, <c>/[tenant]/help</c>.</summary>
     public string Pattern => Prefix.Pattern;
 
+    /// <summary>The package's pages under a second prefix; null when they are all under <see cref="Pattern"/>.</summary>
+    public PagePackagePlacement? Placement { get; }
+
     internal MountPrefix Prefix { get; }
+
+    /// <summary>The prefixes the package is under: its own, and the placement's after it.</summary>
+    internal IReadOnlyList<MountPrefix> Prefixes { get; }
+
+    /// <summary>The prefixes as a message names them: <c>/desk</c>, <c>/desk and /office</c>.</summary>
+    internal string Where => string.Join(" and ", Prefixes);
+
+    /// <summary>The prefix that has <paramref name="path"/>, a URL or a pattern below the mount.</summary>
+    internal MountPrefix PrefixOf(string path) => Placement is { } placement && placement.Covers(path) ? placement.Prefix : Prefix;
 
     /// <summary>
     /// The app's URL of <paramref name="path"/>, a URL below the mount: <c>/articles</c> is <c>/help/articles</c> for a
@@ -67,8 +106,9 @@ public sealed class PagePackageMount
                 nameof(path));
         }
 
-        var prefix = Prefix.Url(values ?? [], out var unfilled) ?? throw new ArgumentException(
-            $"'{Package.Name}' is mounted at {Pattern}, and the values have no '{unfilled}' for it: a value is not empty, '.' or '..'.",
+        var mounted = PrefixOf(path);
+        var prefix = mounted.Url(values ?? [], out var unfilled) ?? throw new ArgumentException(
+            $"'{Package.Name}' is mounted at {mounted.Pattern}, and the values have no '{unfilled}' for it: a value is not empty, '.' or '..'.",
             nameof(values));
         return new Href(prefix == "/" ? path : path == "/" || path[1] is '?' or '#' ? prefix + path[1..] : prefix + path);
     }
@@ -96,7 +136,7 @@ public sealed class PagePackageMount
                 nameof(path));
         }
 
-        return Page.Render(Prefix.Above(path), props);
+        return Page.Render(PrefixOf(path).Above(path), props);
     }
 
     /// <summary>

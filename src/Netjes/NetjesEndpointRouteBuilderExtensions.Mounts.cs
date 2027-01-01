@@ -35,14 +35,14 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         var mounted = MountedOf(mount);
         var table = endpoints.ServiceProvider.GetRequiredService<IRouteTableProvider>().Current;
         var sources = endpoints.ServiceProvider.GetRequiredService<RouteSources>();
-        var prefix = mount.Mount.Prefix;
+        var prefix = mount.Mount.PrefixOf(pattern);
         var merged = prefix.Above(pattern);
         // A conflict with an app page leaves the package's page in the table: the app may still replace it with
         // .Override() on the mount, which comes after the package's own extension has mapped through it.
         var found = pattern.StartsWith('/') ? table.Find(merged) : null;
         if (found is null)
         {
-            var own = table.Pages.Where(p => sources.PackageOf(p) == mounted).Select(p => prefix.Below(p.Pattern)).OfType<string>();
+            var own = table.Pages.Where(p => sources.PackageOf(p) == mounted).Select(p => p.PatternInItsPackage);
             throw new InvalidOperationException(
                 $"No page of '{mounted.Name}' matches '{pattern}' below its mount at {prefix}" +
                 (pattern.StartsWith('/') ? $" ('{merged}')" : ", where a pattern starts with '/' ('/' is the mount's own page)") +
@@ -145,8 +145,8 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             var layout = matches[0].Layout!;
             throw new InvalidOperationException(sources.OwnerOf(layout) is { } owner && mounted is null
                 ? $"MapLayoutLoader(\"{segment}\"): '{layout}' is a layout of the page package '{owner.Name}' mounted at " +
-                  $"{owner.Mount.Prefix}, which maps its layout loaders through its mount. An app layout loader goes on a layout of the app's."
-                : $"MapLayoutLoader(\"{segment}\") on the mount of '{mounted!.Name}' at {mounted.Mount.Prefix}: '{layout}' is a " +
+                  $"{owner.Mount.Where}, which maps its layout loaders through its mount. An app layout loader goes on a layout of the app's."
+                : $"MapLayoutLoader(\"{segment}\") on the mount of '{mounted!.Name}' at {mounted.Mount.Where}: '{layout}' is a " +
                   $"layout of {OwnerOf(sources.OwnerOf(layout))}, not one of the package's" +
                   (sources.OwnerOf(layout) is null ? $"; the app maps its loader with app.MapLayoutLoader(\"{matches[0].Id}\")." : "."));
         }
@@ -161,7 +161,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             ? own
             : throw new InvalidOperationException(mounted is null
                 ? $"No layout file serves '{segment}'. Expected {expected}."
-                : $"No layout of '{mounted.Name}' serves '{segment}' below its mount at {mounted.Mount.Prefix}. Expected {expected}.");
+                : $"No layout of '{mounted.Name}' serves '{segment}' below its mount at {mounted.Mount.Where}. Expected {expected}.");
     }
 
     /// <summary>A merged folder as the caller names it: the app by its id, a package relative to the package (<c>app/(center)</c>).</summary>
@@ -178,10 +178,10 @@ public static partial class NetjesEndpointRouteBuilderExtensions
 
         throw new InvalidOperationException(route.Overrides is { } replaced
             ? $"{method}(\"{pattern}\"): '{route.File}' replaces '{replaced}' (.Override() on the mount of '{owner.Name}' at " +
-              $"{owner.Mount.Prefix}), and renders with the package's loader and page action, so the app maps neither for it."
+              $"{owner.Mount.Where}), and renders with the package's loader and page action, so the app maps neither for it."
             : $"{method}(\"{pattern}\"): '{route.Pattern}' is '{route.File}', a page of the page package '{owner.Name}' mounted at " +
-              $"{owner.Mount.Prefix}, which maps its loaders and page actions through its mount. To render an app page there, add " +
-              $"{AppFileFor(sources, owner, route.File)} and replace the package's page with " +
+              $"{owner.Mount.Where}, which maps its loaders and page actions through its mount. To render an app page there, add " +
+              $"{sources.AppDirectory}/{route.Folder}/page.tsx and replace the package's page with " +
               $".Override(\"{route.Pattern}\") on the mount.");
     }
 
@@ -194,7 +194,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         if (MountAbove(endpoints) is { } mount)
         {
             throw new InvalidOperationException(
-                $"{method} is called on a MapGroup made from the mount of '{mount.Mount.Package.Name}' at {mount.Mount.Prefix}, " +
+                $"{method} is called on a MapGroup made from the mount of '{mount.Mount.Package.Name}' at {mount.Mount.Where}, " +
                 "where it would map at the wrong URL. Call it on the mount itself.");
         }
     }
@@ -209,7 +209,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                 return null;
             }
 
-            if (outer is PagePackageBuilder mount)
+            if ((outer as PagePackageBuilder ?? (outer as PagePackageBuilder.PrefixEndpoints)?.Mount) is { } mount)
             {
                 return mount;
             }
@@ -226,9 +226,4 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     private static string OwnerOf(MountedPackage? package) => OwnerOf(package?.Name);
 
     private static string OwnerOf(string? package) => package is null ? "the app" : $"the page package '{package}'";
-
-    /// <summary>The app's file that would replace a package's file: <c>app/help/contact/page.tsx</c> for its <c>contact/page.tsx</c>.</summary>
-    private static string AppFileFor(RouteSources sources, MountedPackage owner, string file) =>
-        string.Join('/', new[] { sources.AppDirectory, owner.Mount.Folder, file[(owner.Name.Length + owner.Install.Pages.Length + 2)..] }
-            .Where(part => part.Length > 0));
 }
