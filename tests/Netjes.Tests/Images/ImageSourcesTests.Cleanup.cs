@@ -229,7 +229,44 @@ public partial class ImageSourcesTests
                 await source.ScopeDisposed.WaitAsync(ct);
             }
 
-            private static Task<TestApp> StartAsync(CleanupSource source, DeadlineClock clock) => TestApp.StartAsync(
+            [Fact(Timeout = 10_000)]
+            public async Task ClientAbort_DoesNotCancelAnotherReaderOfTheSameCacheMiss()
+            {
+                var ct = TestContext.Current.CancellationToken;
+                using var cleanup = new Pause();
+                var source = new CleanupSource(cleanup);
+                var producer = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using var app = await StartAsync(source, new DeadlineClock(), producer);
+                using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                try
+                {
+                    var first = app.Client.GetAsync(Url("/media/slow"), disconnect.Token);
+                    await cleanup.Entered.WaitAsync(ct);
+                    var waiting = app.Client.GetAsync(Url("/media/slow"), ct);
+                    await source.SecondLookup.WaitAsync(ct);
+
+                    await disconnect.CancelAsync();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+                    using var second = await waiting;
+                    Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+                    Assert.NotNull(second.Headers.RetryAfter);
+                    Assert.Contains("MaxSourceFetches", await second.Content.ReadAsStringAsync(ct));
+                    Assert.Equal(1, source.Opens);
+                    Assert.False(cleanup.Finished.IsCompleted);
+                    // Even if the second lookup joined just too late to share the task, the cache
+                    // must see a completed producer, never the first reader's cancellation.
+                    await producer.Task.Unwrap().WaitAsync(ct);
+                }
+                finally
+                {
+                    cleanup.Dispose();
+                }
+
+                await source.ScopeDisposed.WaitAsync(ct);
+            }
+
+            private static Task<TestApp> StartAsync(CleanupSource source, DeadlineClock clock,
+                TaskCompletionSource<Task>? producer = null) => TestApp.StartAsync(
                 [],
                 map: app => app.MapGet("/ready", () => "ready"),
                 configure: options =>
@@ -253,22 +290,36 @@ public partial class ImageSourcesTests
                         return next(http);
                     });
                     app.UseOutputCache();
+                    if (producer is not null)
+                    {
+                        app.Use((http, next) =>
+                        {
+                            var task = next(http);
+                            producer.TrySetResult(task);
+                            return task;
+                        });
+                    }
                 });
 
             private sealed class CleanupSource(Pause cleanup) : IImageSource
             {
                 private readonly TaskCompletionSource _scopeDisposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                private readonly TaskCompletionSource _secondLookup = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 private int _resolutions;
                 private int _opens;
 
                 public Task ScopeDisposed => _scopeDisposed.Task;
+                public Task SecondLookup => _secondLookup.Task;
                 public CancellationToken Token { get; private set; }
                 public int Resolutions => Volatile.Read(ref _resolutions);
                 public int Opens => Volatile.Read(ref _opens);
 
                 public ValueTask<ImageSourceResult> OpenAsync(PathString path, IServiceProvider services, CancellationToken cancellationToken)
                 {
-                    Interlocked.Increment(ref _resolutions);
+                    if (Interlocked.Increment(ref _resolutions) == 2)
+                    {
+                        _secondLookup.SetResult();
+                    }
                     return ValueTask.FromResult<ImageSourceResult>(new ImageSourceResult.Found(Png.Length, (_, ct) =>
                     {
                         Interlocked.Increment(ref _opens);
