@@ -340,6 +340,8 @@ The prefix uses folder syntax: literal segments, `[name]` values and `(group)` g
 
 Each file keeps an id that names its package, such as `@acme/help-center/app/contact/page.tsx`. Errors, `netjes routes` and telemetry use it. The app's `route()` and `Href` cover the package's pages at their URLs, prefix values first: `route('/[tenant]/help/contact', { tenant })`.
 
+An app can also put [some of a package's pages at a second prefix](page-packages.md#some-of-the-pages-at-a-second-prefix).
+
 An app page of the same shape as a package's page stops `MapPages()`, and the error names both files. `.Override(pattern)` on the mount names the app page that replaces the package's page:
 
 ```csharp

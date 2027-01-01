@@ -26,6 +26,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - [Static](guides/metadata.md#social-image-files) and [generated](guides/metadata.md#generated-social-images) social images beside routes (`opengraph-image`, `twitter-image`), with optional C# loaders and cache tags.
   - The .NET 10.0.16 runtime and SDK 10.0.405 update.
 
+- **Page packages at two prefixes.** An app can put [some of a package's pages at a second prefix](guides/page-packages.md#some-of-the-pages-at-a-second-prefix), and keep one package with one set of links.
 - **Instant loading.** [Loading components](guides/routing.md#while-a-page-loads) appear during client navigation. Pages can opt in to sending layout data before the page.
 
 ## Next

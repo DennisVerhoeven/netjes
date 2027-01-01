@@ -4,6 +4,12 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+### Added
+
+- An app can put [some of a page package's pages at a second prefix](docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix): `app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]))`. Each page has one address, its layouts and loaders come with it, and the package's links, forms, router, `Url` and `Render` go to the prefix that has the page. An app with one prefix changes nothing.
+- `PagePackageBuilder.GroupFor(path)` gives the route group of the prefix that has a path. A package that lets apps place its pages maps its minimal API endpoints with it.
+- `createTestApp` and `renderDocument` take `placements`, and `netjes routes --json` gives each package's `placement`.
+
 ### Security
 
 - `netjes new` asks for Vite 8.3.7 or later. Up to 8.3.6, anyone who could reach a running Vite dev server over the network could run code on that machine ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)). In an app you already have, run `npm update vite`. An app in production doesn't run the dev server.

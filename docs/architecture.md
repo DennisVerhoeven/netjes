@@ -440,6 +440,7 @@ The route table reads files from sources (`PageSource`): the app's directory and
 - `RouteSources`, a singleton, holds the mounts and the overrides. Each change gives it a new version, from which both providers rebuild the table.
 - `MountPrefix` parses a prefix in folder syntax and refuses what it may not hold. It gives the prefix's folder, such as `support/(desk)/help`, its URL pattern without groups, its route template and its parameters.
 - `RouteTable.Build` runs `Candidates` once per source, with the prefix's folders in front of the source's. Every step keyed by folder then works on the merged tree. A segment is a merged folder such as `app/help/(center)`. Its files can come from two sources, and a page's chain mixes them.
+- With a `PagePackagePlacement`, `RouteTable.Place` gives each of the source's files its folders. A page goes under the prefix whose paths hold it. Any other file goes under each prefix that has a page in or below its folder, and at the outer one alone when one prefix is inside the other and the folder is around both. One layout file is then two segments with one loader registration, and `LayoutLoaderRegistry` gives both its convention lists. The browser's `routedFiles` in `segments.ts` follows the same rule for the loading guess and `renderDocument`. `PlacementComparisonTests` compares the two over generated apps. See [ADR 0089](decisions/0089-a-page-package-can-have-some-of-its-pages-at-a-second-prefix.md).
 - A file keeps its id, which starts with its source's prefix: `app/`, or the npm name and the pages folder, as in `@acme/help-center/app/`. Its key in the page module map is `/` plus the id, which the client and server entries look up.
 
 Conflicts throw while the table is built when they are within one source, between two packages' pages, or between two sources' segment files in one folder. An app page and a package page of one shape go to `PendingConflicts` instead.
@@ -459,7 +460,7 @@ The record holds each package's name, version, `peerDependencies.netjes`, pages 
 
 `PagePackageVersions` runs the version checks before the scan. The npm half must be there. Its version must equal the C# half's, which is the assembly's informational version without the `+` suffix. The running Netjes must be in its peer range. About sixty lines of our own code read npm's range rules. They share their cases with the CLI's `satisfies` (`packages/netjes/test/fixtures/version-ranges.json`). See [ADR 0052](decisions/0052-a-page-package-whose-versions-do-not-fit-stops-the-app.md).
 
-`PagePackageBuilder` wraps `MapGroup(mount.Template)` on the app and exposes that group's data sources. A minimal API endpoint mapped on it lands below the mount, with the mount's conventions.
+`PagePackageBuilder` wraps `MapGroup(mount.Template)` on the app and exposes that group's data sources. A minimal API endpoint mapped on it lands below the mount, with the mount's conventions. A placement adds a second group with the same conventions. `GroupFor(path)` picks between them, and a convention on each group refuses an endpoint whose path the other prefix has. Each endpoint's `PagePackageEndpointMetadata` names its prefix, which typegen takes off its route.
 
 Netjes's own extensions recognise the builder:
 
@@ -644,11 +645,12 @@ Every payload carries `route`, `page`, `segments`, `props`, `params`, `shared`, 
 - `queries`: the TanStack Query entries seeded by `.WithQuery`.
 - `localeAlternates`: the current page's URL in each supported culture, the current one included, by language tag, as paths below the base path. It adds `x-default` where the default URL is one page. A translation whose URL resolves to another page is left out. It feeds `useAlternateLocales()` and the `hreflang` tags, and exists only on a localized page that answers 200. See [ADR 0079](decisions/0079-locale-alternates-sitemaps-and-exports-follow-the-prefix-mode.md).
 - `mounts`: each mounted page package's URL for the request, by npm name, each prefix value encoded as one segment, `null` where the request has none. It is left out when nothing is mounted.
+- `placements`: for each package with pages at a second prefix, that prefix's URL by the same rule, and the `paths` and `except` of its `PagePackagePlacement`. Navigations, documents and the lines of a layout sent early carry it. It is left out when no package has one.
 
 A document request also carries a `document` section with:
 
 - `localeParameter` when the configured locale route parameter differs from `lang`. With `PrefixDefaultLocale = false`, `unprefixedLocales` lists the supported language prefixes, default first, so the browser can recognize an omitted prefix.
-- `mountFolders` for instant loading with page packages. It maps npm names to folders below the app directory when a prefix contains groups or parameters. An empty map means all mount URLs give their folders directly. Without the map, the browser skips the guess for a document with mounts.
+- `mountFolders` for instant loading with page packages. It maps npm names to folders below the app directory when a prefix contains groups or parameters. An empty map means all mount URLs give their folders directly. Without the map, the browser skips the guess for a document with mounts. `placementFolders` is the same map for the second prefixes in `placements`.
 - the assets;
 - the error page;
 - the image optimiser's path and widths;

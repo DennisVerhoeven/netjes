@@ -10,6 +10,7 @@ Why page packages work this way:
 - [ADR 0050](../decisions/0050-a-page-package-ships-sources-that-the-app-builds.md): the build.
 - [ADR 0051](../decisions/0051-a-page-package-has-a-generated-file-of-its-own.md): the generated files and links.
 - [ADR 0052](../decisions/0052-a-page-package-whose-versions-do-not-fit-stops-the-app.md): versions.
+- [ADR 0089](../decisions/0089-a-page-package-can-have-some-of-its-pages-at-a-second-prefix.md): some of the pages at a second prefix.
 
 ## Mounting a package
 
@@ -124,6 +125,42 @@ Files that clash stop the app, and the message names both:
 - A package's `global-error.tsx`, `route.ts` and an intercepting folder that climbs above the mount are refused.
 
 The `overlap` route warning also covers a literal page next to a parameter page, when one is the app's and the other the package's. The app's `app/help/[section]/page.tsx` next to the package's `settings/page.tsx` at `/help/settings` is warned, whichever side is which. Without the warning, a package update that adds a page would take a URL from the app silently. See [Route warnings](routing.md#two-pages-that-match-the-same-urls).
+
+## Some of the pages at a second prefix
+
+An app can put part of a package somewhere else. Here the daily work of a back office is at `/desk`, and its people and settings are at `/office`:
+
+```csharp
+app.MapBackOffice("/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]));
+```
+
+| The package's page | Its address |
+|---|---|
+| `/` and `/orders/[id]` | `/desk` and `/desk/orders/7` |
+| `/people` and `/people/[id]` | `/office/people` and `/office/people/42` |
+| `/settings/theme` | `/office/settings/theme` |
+| `/people/join`, the exception | `/desk/people/join` |
+
+The package's extension passes the placement on to `MapPagePackage`. See [Letting an app place your pages](#letting-an-app-place-your-pages).
+
+- Write the paths as the package links to them: whole literal segments, without its route groups. Each one is the page there and every page below it. Where a placed path and an exception both hold a page, the longest decides.
+- The second prefix takes everything the first does: groups, values, a place beside the first (`/office`), inside it (`/desk/office`) or around it (`/office` for a package mounted at `/office/desk`).
+- Each page has one address. `/desk/people` is free, and the app can have a page of its own there.
+- The package's links, forms, router and redirects go to the prefix that has the page. The package writes the same paths as before, and its generated file does not change. Run `npx netjes generate` for the app's own file, which routes each page at its new address.
+
+The package's folders follow their pages. Its `layout.tsx` is at `/desk` and at `/office`, because both have pages below it. It is one file with one layout loader, which runs under its own conventions at either address. The client router keeps a layout on screen while you stay under one prefix, and renders it anew when you go to the other. With one prefix inside the other, a layout around the pages of both renders once, at the outer one.
+
+An app's layouts wrap the pages in the folders they are in. Put `app/(staff)/layout.tsx` around the second prefix alone with `/(staff)/office`. Protect both addresses: conventions on the mount reach both, and a layout loader of the app above `/desk` does not cover `/office`.
+
+`.Override` takes the address the app links to, `/office/people`, and the app's page goes in that folder. An unknown URL below either prefix renders the app's `not-found.tsx`, until the mount has [`ConfigureNotFound`](#404-and-error-pages-under-a-mount), which then covers both.
+
+These stop the app:
+
+- two prefixes with one URL, such as `/desk` and `/(staff)/desk`;
+- a path with a value, a group or a slash at the end, one that is there twice, and an exception that is not below a placed path;
+- a page of the outer prefix that would land inside the inner one: the package's own `office/reports/page.tsx` at `/desk`, next to a second prefix `/desk/office`.
+
+One case to avoid: with one prefix inside the other, a parallel slot's page with a parameter (`@side/[...rest]/page.tsx`) in a folder around both can also match the pages of the inner prefix.
 
 ## Replacing a page
 
@@ -404,6 +441,27 @@ Build every URL the C# side writes, such as a redirect, an email or a cookie's p
 An endpoint of the package renders one of its own pages with `mount.Render`, for example a form shown again after a rate limiter refused it. Write the pattern below the mount: `mount.Render("/sign-in", props)` renders `/help/sign-in` where the package is mounted at `/help`, wherever the app put it.
 
 Set `DrawsItsOwnShell` on the descriptor when the package's layout draws a whole page. Set `RequiresNonce` when its pages stream (`Page.Defer`, or a Suspense boundary still waiting when the shell goes out).
+
+### Letting an app place your pages
+
+Take a [`PagePackagePlacement`](../reference/csharp-api.md#pagepackageplacement) in your extension and pass it on. Map each minimal API endpoint with `GroupFor`, which gives the route group of the prefix that has the path:
+
+```csharp
+public static PagePackageBuilder MapBackOffice(this IEndpointRouteBuilder app, string prefix, PagePackagePlacement? placement = null)
+{
+    var office = placement is null
+        ? app.MapPagePackage(BackOfficePackage.Package, prefix)
+        : app.MapPagePackage(BackOfficePackage.Package, prefix, placement);
+
+    office.MapPageLoader("/people", (PeopleStore store) => Page.Props(new PeopleProps(store.All())));   // at either prefix
+    office.GroupFor("/people").MapGet("/people/export", (PeopleStore store) => TypedResults.File(store.Export(), "text/csv"));
+    return office;
+}
+```
+
+`MapPageLoader`, `MapPageAction`, `MapLayoutLoader` and `MapAction` stay on the builder and find the prefix themselves. An endpoint mapped on the builder itself is below the first prefix. When the placement has its path, the app stops with a message that names the `GroupFor` call, because the package's links go to the other prefix.
+
+Build URLs with `mount.Url(path)` and render with `mount.Render(path)`, as always. Both pick the prefix. `mount.Pattern` is the first prefix alone, so do not put a path behind it yourself.
 
 ### Its generated file
 
