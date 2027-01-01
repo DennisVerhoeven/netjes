@@ -31,7 +31,7 @@ internal sealed partial class PageRenderer
         }
 
         var keys = ReusableKeys(http);
-        if (!route.Segments.Any(s => layoutLoaders.Find(s.Id) != null && !keys.Contains(layoutLoaders.KeyFor(s, http, assets.Version))))
+        if (!route.Segments.Any(s => layoutLoaders.Find(s) != null && !keys.Contains(layoutLoaders.KeyFor(s, http, assets.Version))))
         {
             return await next(call);
         }

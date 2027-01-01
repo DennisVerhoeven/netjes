@@ -66,7 +66,7 @@ internal sealed class CachedSegments(IRouteTableProvider routes, LayoutLoaderReg
 
         var offered = PageRenderer.ReusableKeys(http);
         var mask = new System.Text.StringBuilder();
-        foreach (var segment in route.Segments.Where(segment => layoutLoaders.Find(segment.Id) is not null))
+        foreach (var segment in route.Segments.Where(segment => layoutLoaders.Find(segment) is not null))
         {
             var holds = offered.Contains(layoutLoaders.KeyFor(segment, http, assets.Version));
             mask.Append(holds ? '1' : '0');

@@ -155,19 +155,27 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     /// <param name="loader">The loader delegate.</param>
     public static LayoutLoaderBuilder MapLayoutLoader(this IEndpointRouteBuilder endpoints, string segment, Delegate loader)
     {
-        var matches = LayoutsFor(endpoints, segment);
-        if (LayoutLoader.RouteBindingsOutsideItsUrl(matches[0], loader, endpoints.ServiceProvider) is [var (parameter, route), ..])
+        var segments = LayoutsFor(endpoints, segment);
+        foreach (var layout in segments)
         {
-            throw new InvalidOperationException(
-                $"The layout loader of {matches[0].Layout} binds route parameter '{route}' (its parameter '{parameter}'), which is not in the layout's URL {matches[0].Pattern}. " +
-                "A layout loader binds only the route values of its own URL, and its props are reused on client navigations while those stay the same. " +
-                $"Bind '{route}' in the page's loader, or give the loader to the layout of a folder whose URL has it.");
+            RequireBindable(layout);
         }
 
-        LoaderBinding.RequireBindable($"The layout loader of {matches[0].Layout} ({matches[0].Pattern})", loader.Method, endpoints.ServiceProvider, matches[0].Parameters, routed: false);
-
         var registry = endpoints.ServiceProvider.GetRequiredService<LayoutLoaderRegistry>();
-        return new LayoutLoaderBuilder(registry.Register(matches[0], loader, endpoints.ServiceProvider, PagePropsMetadata.For(loader)?.PropsType));
+        return new LayoutLoaderBuilder(registry.Register(segments, loader, endpoints.ServiceProvider, PagePropsMetadata.For(loader)?.PropsType));
+
+        void RequireBindable(RouteSegment layout)
+        {
+            if (LayoutLoader.RouteBindingsOutsideItsUrl(layout, loader, endpoints.ServiceProvider) is [var (parameter, route), ..])
+            {
+                throw new InvalidOperationException(
+                    $"The layout loader of {layout.Layout} binds route parameter '{route}' (its parameter '{parameter}'), which is not in the layout's URL {layout.Pattern}. " +
+                    "A layout loader binds only the route values of its own URL, and its props are reused on client navigations while those stay the same. " +
+                    $"Bind '{route}' in the page's loader, or give the loader to the layout of a folder whose URL has it.");
+            }
+
+            LoaderBinding.RequireBindable($"The layout loader of {layout.Layout} ({layout.Pattern})", loader.Method, endpoints.ServiceProvider, layout.Parameters, routed: false);
+        }
     }
 
     private static RouteHandlerBuilder WithLayoutConventions(this RouteHandlerBuilder builder, IEndpointRouteBuilder endpoints, PageRoute route)

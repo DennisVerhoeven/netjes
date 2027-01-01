@@ -77,7 +77,8 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// The layout a layout loader is for, as one match. On the app, the layout in the folder <paramref name="segment"/>
+    /// The layout a layout loader is for, as the segments it is the layout of: one, and for a package's with pages under
+    /// two prefixes one under each that has it. On the app, the layout in the folder <paramref name="segment"/>
     /// (<c>app/(shop)</c>) or at its URL (<c>/dashboard</c>); on a page package's mount, the package's layout in its folder
     /// relative to the package (<c>app/(center)</c>) or at its URL below the mount (<c>/</c>). A layout of the other's is
     /// refused, naming the mount.
@@ -101,6 +102,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
             .ToList();
         var normalized = segment.Replace('\\', '/').TrimEnd('/');
         List<RouteSegment> matches;
+        List<RouteSegment> own;
         string expected;
         if (mounted is null)
         {
@@ -117,29 +119,35 @@ public static partial class NetjesEndpointRouteBuilderExtensions
 
                 matches = [.. layouts.Where(s => s.Pattern == pattern)];
             }
-        }
-        else if (segment.StartsWith('/'))
-        {
-            var pattern = mounted.Mount.Prefix.Above(normalized.Length == 0 ? "/" : normalized);
-            matches = [.. layouts.Where(s => s.Pattern == pattern)];
-            var path = segment.Trim('/');
-            expected = $"{mounted.Name}/{mounted.Install.Pages}/{(path.Length == 0 ? "" : path + "/")}layout.tsx";
+
+            own = [.. matches.Where(s => sources.OwnerOf(s.Layout) is null)];
         }
         else
         {
-            // The package's folder, its pages folder first, is a folder of the merged tree below the mount's folders.
+            // The package's layouts by their folder in it, which each prefix they are under has alike; what else is at the
+            // address is for the message.
             var pages = mounted.Install.Pages;
-            var inPackage = normalized == pages ? "" : normalized.StartsWith(pages + "/", StringComparison.Ordinal) ? normalized[(pages.Length + 1)..] : null;
-            var id = inPackage is null
-                ? null
-                : string.Join('/', new[] { sources.AppDirectory, mounted.Mount.Folder, inPackage }.Where(part => part.Length > 0));
-            matches = [.. layouts.Where(s => s.Id == id)];
-            expected = inPackage is null
-                ? $"a folder of '{mounted.Name}' that starts with its pages folder, such as '{pages}' or '{pages}/(group)', or a URL below the mount, such as '/'"
-                : $"{mounted.Name}/{normalized}/layout.tsx";
+            var packages = layouts.Where(s => sources.OwnerOf(s.Layout) == mounted);
+            if (segment.StartsWith('/'))
+            {
+                var pattern = normalized.Length == 0 ? "/" : normalized;
+                own = [.. packages.Where(s => UrlOf(mounted.FolderInThePackage(s.Layout!)[pages.Length..]) == pattern)];
+                matches = [.. layouts.Where(s => mounted.Mount.Prefixes.Any(prefix => s.Pattern == prefix.Above(pattern)))];
+                var path = segment.Trim('/');
+                expected = $"{mounted.Name}/{pages}/{(path.Length == 0 ? "" : path + "/")}layout.tsx";
+            }
+            else
+            {
+                own = [.. packages.Where(s => mounted.FolderInThePackage(s.Layout!) == normalized)];
+                var inPackage = normalized == pages ? "" : normalized.StartsWith(pages + "/", StringComparison.Ordinal) ? normalized[(pages.Length + 1)..] : null;
+                matches = inPackage is null ? [] : [.. layouts.Where(s => mounted.Mount.Prefixes.Any(prefix =>
+                    s.Id == string.Join('/', new[] { sources.AppDirectory, prefix.Folder, inPackage }.Where(part => part.Length > 0))))];
+                expected = inPackage is null
+                    ? $"a folder of '{mounted.Name}' that starts with its pages folder, such as '{pages}' or '{pages}/(group)', or a URL below the mount, such as '/'"
+                    : $"{mounted.Name}/{normalized}/layout.tsx";
+            }
         }
 
-        var own = matches.Where(s => sources.OwnerOf(s.Layout) == mounted).ToList();
         if (own.Count == 0 && matches.Count > 0)
         {
             var layout = matches[0].Layout!;
@@ -151,22 +159,21 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                   (sources.OwnerOf(layout) is null ? $"; the app maps its loader with app.MapLayoutLoader(\"{matches[0].Id}\")." : "."));
         }
 
-        if (own.Count > 1)
+        if (own.DistinctBy(s => s.Layout).Skip(1).Any())
         {
             throw new InvalidOperationException(
-                $"Several layouts serve '{segment}': {string.Join(", ", own.Select(m => $"\"{FolderIn(mounted, sources, m.Id)}\""))}. Pass the folder instead.");
+                $"Several layouts serve '{segment}': {string.Join(", ", own.Select(s => mounted?.FolderInThePackage(s.Layout!) ?? s.Id).Distinct().Select(folder => $"\"{folder}\""))}. Pass the folder instead.");
         }
 
-        return own.Count == 1
+        return own.Count > 0
             ? own
             : throw new InvalidOperationException(mounted is null
                 ? $"No layout file serves '{segment}'. Expected {expected}."
                 : $"No layout of '{mounted.Name}' serves '{segment}' below its mount at {mounted.Mount.Where}. Expected {expected}.");
-    }
 
-    /// <summary>A merged folder as the caller names it: the app by its id, a package relative to the package (<c>app/(center)</c>).</summary>
-    private static string FolderIn(MountedPackage? mounted, RouteSources sources, string id) =>
-        mounted is null ? id : mounted.FolderInThePackage(id, sources.AppDirectory);
+        static string UrlOf(string folder) =>
+            "/" + string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(d => !(d.Length > 2 && d[0] == '(' && d[^1] == ')')));
+    }
 
     /// <summary>Refuses a page that a page package maps for: its own, or one it renders an override of with its loader.</summary>
     private static void RequireTheApps(PageRoute route, RouteSources sources, string method, string pattern)

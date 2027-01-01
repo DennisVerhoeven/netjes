@@ -81,8 +81,15 @@ internal sealed class LayoutLoader(RouteSegment segment, Delegate handler, IServ
         ];
     }
 
-    public List<Action<EndpointBuilder>> Conventions { get; } = [];
-    public List<Action<EndpointBuilder>> FinallyConventions { get; } = [];
+    public List<Action<EndpointBuilder>> Conventions { get; private init; } = [];
+    public List<Action<EndpointBuilder>> FinallyConventions { get; private init; } = [];
+
+    /// <summary>
+    /// This loader around another folder with the same layout file, a page package's under its second prefix: with the
+    /// route values of that folder's URL, and the one list of conventions, so those added later reach both.
+    /// </summary>
+    public LayoutLoader At(RouteSegment other) =>
+        new(other, handler, services, PropsType) { Conventions = Conventions, FinallyConventions = FinallyConventions };
 
     public async Task<PageResult> InvokeAsync(HttpContext http)
     {
@@ -143,6 +150,7 @@ internal sealed class LayoutLoaderRegistry(NetjesContext context)
     private string? _secretFingerprint;
 
     private readonly Dictionary<string, LayoutLoader> _bySegment = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LayoutLoader> _byLayout = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Names the secret that signs this instance's keys without giving it away: a keyed hash of a fixed label, which no
@@ -169,17 +177,27 @@ internal sealed class LayoutLoaderRegistry(NetjesContext context)
 
     public int Version { get; private set; }
 
-    public LayoutLoader Register(RouteSegment segment, Delegate handler, IServiceProvider services, Type? propsType = null)
+    /// <param name="segments">The folders of one layout file: one, and a page package's under each of its prefixes.</param>
+    public LayoutLoader Register(IReadOnlyList<RouteSegment> segments, Delegate handler, IServiceProvider services, Type? propsType = null)
     {
         lock (_gate)
         {
-            if (_bySegment.ContainsKey(segment.Id))
+            if (segments.FirstOrDefault(s => _bySegment.ContainsKey(s.Id)) is { } mapped)
             {
-                throw new InvalidOperationException($"A layout loader for '{segment.Id}' is already mapped.");
+                throw new InvalidOperationException($"A layout loader for '{mapped.Id}' is already mapped.");
             }
 
-            var loader = new LayoutLoader(segment, handler, services, propsType);
-            _bySegment[segment.Id] = loader;
+            var loader = new LayoutLoader(segments[0], handler, services, propsType);
+            foreach (var segment in segments)
+            {
+                _bySegment[segment.Id] = segment == segments[0] ? loader : loader.At(segment);
+            }
+
+            if (segments[0].Layout is { } layout)
+            {
+                _byLayout[layout] = loader;
+            }
+
             Version++;
             return loader;
         }
@@ -196,18 +214,28 @@ internal sealed class LayoutLoaderRegistry(NetjesContext context)
         }
     }
 
-    public LayoutLoader? Find(string segmentId)
+    /// <summary>
+    /// The loader of a segment's layout. In Development a page added to a package can bring one of its layouts under the
+    /// other prefix of its placement after the loader was mapped: it is the layout file's there too, with its conventions.
+    /// </summary>
+    public LayoutLoader? Find(RouteSegment segment)
     {
         lock (_gate)
         {
-            return _bySegment.GetValueOrDefault(segmentId);
+            if (!_bySegment.TryGetValue(segment.Id, out var loader) && segment.Layout is not null
+                && _byLayout.TryGetValue(segment.Layout, out var same))
+            {
+                _bySegment[segment.Id] = loader = same.At(segment);
+            }
+
+            return loader;
         }
     }
 
     /// <summary>Applies the conventions of every layout loader above <paramref name="route"/>, outermost first.</summary>
     public void ApplyConventions(PageRoute route, EndpointBuilder builder)
     {
-        foreach (var loader in route.Segments.Select(s => Find(s.Id)).OfType<LayoutLoader>())
+        foreach (var loader in route.Segments.Select(Find).OfType<LayoutLoader>())
         {
             loader.Conventions.ForEach(convention => convention(builder));
             loader.FinallyConventions.ForEach(convention => convention(builder));

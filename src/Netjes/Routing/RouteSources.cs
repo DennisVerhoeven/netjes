@@ -116,15 +116,11 @@ internal sealed record MountedPackage(PagePackageMount Mount, PagePackageInstall
     public PageSource SourceOf(IEnumerable<string> files) => PageSource.Package(Name, Install.Pages, Mount.Prefix, files, Mount.Placement);
 
     /// <summary>
-    /// A folder of the merged tree at or below the mount, <paramref name="id"/>, as the package names it: its pages folder
-    /// followed by the folder below the mount (<c>app/(center)</c> for <c>app/help/(center)</c>).
+    /// The folder of one of the package's files, <paramref name="file"/>, as the package names it: its pages folder followed
+    /// by the folders in it, <c>app/(center)</c> for <c>@acme/help-center/app/(center)/layout.tsx</c>. The same wherever an
+    /// app mounts the package, and under both prefixes of a placement.
     /// </summary>
-    /// <param name="appDirectory">The app directory as the ids of its folders start: <c>app</c>, <c>src/app</c>.</param>
-    public string FolderInThePackage(string id, string appDirectory)
-    {
-        var root = string.Join('/', new[] { appDirectory, Mount.Folder }.Where(part => part.Length > 0));
-        return id == root ? Install.Pages : $"{Install.Pages}/{id[(root.Length + 1)..]}";
-    }
+    public string FolderInThePackage(string file) => file[(Name.Length + 1)..file.LastIndexOf('/')];
 }
 
 /// <summary>

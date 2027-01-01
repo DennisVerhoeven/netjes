@@ -446,4 +446,79 @@ public class NotFoundBelowMountsTests
         Assert.Contains(Inner, failure.Message);
         Assert.Contains(Outer, failure.Message);
     }
+
+    [Theory]
+    [InlineData("/desk", "/office", "app/desk", "app/office")]
+    // The layout of the outer prefix's folder is around the inner prefix too.
+    [InlineData("/desk", "/desk/office", "app/desk", "app/desk")]
+    [InlineData("/office/desk", "/office", "app/office", "app/office")]
+    public async Task BelowBothPrefixesOfAPlacement_TheAppsNotFoundAnswers_UntilTheMountConfiguresItsOwn(
+        string first, string second, string aroundTheDesk, string aroundTheOffice)
+    {
+        foreach (var configured in new[] { false, true })
+        {
+            await using var app = await TestApp.StartAsync(
+                ["app/layout.tsx", "app/not-found.tsx", "app/unauthorized.tsx", "app/page.tsx"],
+                prepareRoot: root => TestPagePackage.Install(root, ["layout.tsx", "not-found.tsx", "page.tsx", "people/page.tsx", "people/[id]/page.tsx"]),
+                map: a =>
+                {
+                    var mount = a.MapPagePackage(TestPagePackage.Descriptor, first, new PagePackagePlacement(second, ["/people"]));
+                    mount.MapPageLoader("/people/[id]", () => Page.NotFound());
+                    if (configured)
+                    {
+                        mount.ConfigureNotFound(notFound => notFound.RequireAuthorization(Staff));
+                        mount.ConfigureNotFound(notFound => notFound.WithMetadata("configured"));
+                    }
+                },
+                services: Schemes(staff: true),
+                configureApp: a => a.UseAuthorization());
+
+            foreach (var (url, around) in new[] { ($"{first}/nope", aroundTheDesk), ($"{second}/nope/deeper", aroundTheOffice), ($"{first}/people", aroundTheDesk) })
+            {
+                var (status, payload, _) = await DataAsync(app, url);
+                Assert.Equal(HttpStatusCode.NotFound, status);
+                Assert.Equal(configured ? $"{Inner}/app/not-found.tsx" : "app/not-found.tsx", (string?)payload["page"]);
+                Assert.Equal(configured ? around : "app", Ids(payload).Last());
+            }
+
+            // A page's own not-found is the nearest above it, as without a placement.
+            Assert.Equal($"{Inner}/app/not-found.tsx", (string?)(await DataAsync(app, $"{second}/people/gone")).Payload["page"]);
+            Assert.Equal("app/not-found.tsx", (string?)(await DataAsync(app, "/nope")).Payload["page"]);
+            var own = app.App.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>().SelectMany(d => d.Endpoints)
+                .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Where(e => e.Metadata.OfType<string>().Contains("configured")).Select(e => e.RoutePattern.RawText).Distinct();
+            Assert.Equal(configured ? [$"{first}/{{**not-found:nonfile}}", $"{second}/{{**not-found:nonfile}}"] : [], own);
+        }
+    }
+
+    [Theory]
+    [InlineData("/", "/office", "a mount at the root URL")]
+    [InlineData("/desk", "/[tenant]", "has no literal segment")]
+    public async Task ConfigureNotFound_OnAPlacementWithAPrefixItCannotServe_StopsTheApp(string first, string second, string reason)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(
+            [],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx", "people/page.tsx"]),
+            map: a => a.MapPagePackage(TestPagePackage.Descriptor, first, new PagePackagePlacement(second, ["/people"])).ConfigureNotFound(_ => { })));
+
+        Assert.Contains(reason, error.Message);
+    }
+
+    [Fact]
+    public async Task ConfigureNotFound_OnAPlacementAtAnotherMountsUrl_StopsTheApp()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestApp.StartAsync(
+            [],
+            prepareRoot: root =>
+            {
+                TestPagePackage.Install(root, ["page.tsx", "people/page.tsx"]);
+                TestPagePackage.Install(root, ["status/page.tsx"], name: Outer);
+            },
+            map: a =>
+            {
+                a.MapPagePackage(TestPagePackage.Descriptor, "/desk", new PagePackagePlacement("/office", ["/people"])).ConfigureNotFound(_ => { });
+                a.MapPagePackage(TestPagePackage.Other, "/(staff)/office").ConfigureNotFound(_ => { });
+            }));
+
+        Assert.Contains($"'{Inner}' is mounted at the same URL, at /office", error.Message);
+    }
 }

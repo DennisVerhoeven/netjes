@@ -111,7 +111,7 @@ internal sealed partial class PageRenderer(
                 payload = payload with { SlotParams = SlotParamsFor(http, segment, route) };
             }
 
-            if (layoutLoaders.Find(segment.Id) is { } loader)
+            if (layoutLoaders.Find(segment) is { } loader)
             {
                 var key = layoutLoaders.KeyFor(segment, http, assets.Version);
                 if (reusable.Contains(key))
@@ -304,7 +304,7 @@ internal sealed partial class PageRenderer(
                 }
             }
 
-            var loader = layoutLoaders.Find(segments[i].Id);
+            var loader = layoutLoaders.Find(segments[i]);
             if (loader is not null)
             {
                 above.AddRange(loader.Conventions.Concat(loader.FinallyConventions));
@@ -481,24 +481,27 @@ internal sealed partial class PageRenderer(
     /// authorization, no mount's conventions and none of <c>MapPages()</c>'s, so each loader on the chain (on the
     /// fallback under <c>MapPages()</c>'s authorization too), and each segment with a package's files under that
     /// package's mount's conventions, is authorized here before any of them runs, and those that run do for the user a
-    /// page there would have (<see cref="AuthorizeChainAsync"/>). Null elsewhere.
+    /// page there would have (<see cref="AuthorizeChainAsync"/>). Null elsewhere, and below a mount with a placement whose
+    /// not-found the app left as it is: with its pages at two addresses, the unknown URLs of both are the app's.
     /// </summary>
     private async Task<MountChain?> MountChainAsync(HttpContext http, RouteTable table, PageRoute? route)
     {
         var path = LocaleRouting.RoutedPath(http).Value ?? "";
-        var (mounted, values) = sources.Mounts
-            .Select(m => (Mounted: m, Values: m.Mount.Prefix.Match(path)))
+        var (prefix, values) = sources.Mounts
+            .Where(m => m.Mount.Placement is null || m.Mount.NotFound is not null)
+            .SelectMany(m => m.Mount.Prefixes)
+            .Select(p => (Prefix: p, Values: p.Match(path)))
             .Where(m => m.Values is not null)
-            .OrderByDescending(m => PartsOf(m.Mounted.Mount.Pattern).Length)
-            .ThenByDescending(m => m.Mounted.Mount.Prefix.Segments.Count)
+            .OrderByDescending(m => PartsOf(m.Prefix.Pattern).Length)
+            .ThenByDescending(m => m.Prefix.Segments.Count)
             .FirstOrDefault();
-        if (mounted is null || values is null)
+        if (prefix is null || values is null)
         {
             return null;
         }
 
         // A page inside the mount has every segment of the chain, and its own not-found is as near as the mount's or nearer.
-        var segments = table.SegmentsAt(mounted.Mount.Folder);
+        var segments = table.SegmentsAt(prefix.Folder);
         var own = route?.Segments ?? [];
         if (segments.Count <= own.Count && segments.Zip(own).All(pair => pair.First.Id == pair.Second.Id))
         {
@@ -509,7 +512,7 @@ internal sealed partial class PageRenderer(
         // (app/(x)/help/not-found.tsx, or app/blog/not-found.tsx under a mount at /(site)). The root's is at the root
         // URL, so a mount there leaves unknown URLs to it.
         if ((route?.Segments ?? table.RootSegments).LastOrDefault(s => s.NotFound is not null) is { } nearest
-            && mounted.Mount.Prefix.Below(nearest.Pattern) is not null)
+            && prefix.Below(nearest.Pattern) is not null)
         {
             return null;
         }
@@ -1499,11 +1502,11 @@ internal sealed partial class PageRenderer(
     /// </summary>
     private string ExpectedFiles(string pattern) =>
         sources.Mounts
-            .Select(mounted => (Mounted: mounted, Below: mounted.Mount.Prefix.Below(pattern)))
-            .Where(m => m.Below is not null)
-            .OrderByDescending(m => m.Mounted.Mount.Prefix.Segments.Count)
-            .FirstOrDefault() is ({ } mounted, { } below)
-            ? $"{ExpectedFile(mounted, below)}, the page of '{mounted.Name}' mounted at {mounted.Mount.Prefix}, or {ExpectedFile(context, pattern)}"
+            .SelectMany(mounted => mounted.Mount.Prefixes, (mounted, prefix) => (Mounted: mounted, Prefix: prefix, Below: prefix.Below(pattern)))
+            .Where(m => m.Below is not null && m.Mounted.Mount.PrefixOf(m.Below) == m.Prefix)
+            .OrderByDescending(m => m.Prefix.Segments.Count)
+            .FirstOrDefault() is ({ } mounted, { } prefix, { } below)
+            ? $"{ExpectedFile(mounted, below)}, the page of '{mounted.Name}' mounted at {prefix}, or {ExpectedFile(context, pattern)}"
             : ExpectedFile(context, pattern);
 
     /// <summary>The page package's file for <paramref name="below"/>, a URL pattern below its mount: <c>@acme/help-center/app/contact/page.tsx</c>.</summary>
