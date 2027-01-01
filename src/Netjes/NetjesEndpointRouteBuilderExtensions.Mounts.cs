@@ -77,11 +77,11 @@ public static partial class NetjesEndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// The layout a layout loader is for, as the segments it is the layout of: one, and for a package's with pages under
-    /// two prefixes one under each that has it. On the app, the layout in the folder <paramref name="segment"/>
-    /// (<c>app/(shop)</c>) or at its URL (<c>/dashboard</c>); on a page package's mount, the package's layout in its folder
-    /// relative to the package (<c>app/(center)</c>) or at its URL below the mount (<c>/</c>). A layout of the other's is
-    /// refused, naming the mount.
+    /// The layout a layout loader is for, as the segments it is the layout of: one, for a package's with pages under two
+    /// prefixes one under each that has it, and for the app's two where a package has other files for each prefix. On the
+    /// app, the layout in the folder <paramref name="segment"/> (<c>app/(shop)</c>) or at its URL (<c>/dashboard</c>); on a
+    /// page package's mount, the package's layout in its folder relative to the package (<c>app/(center)</c>) or at its URL
+    /// below the mount (<c>/</c>). A layout of the other's is refused, naming the mount.
     /// </summary>
     private static List<RouteSegment> LayoutsFor(IEndpointRouteBuilder endpoints, string segment)
     {
@@ -106,7 +106,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
         string expected;
         if (mounted is null)
         {
-            matches = [.. layouts.Where(s => s.Id == normalized)];
+            matches = [.. layouts.Where(s => s.Folder == normalized)];
             var path = segment.Trim('/');
             expected = $"{context.AppDirectory}/{(path.Length == 0 ? "" : path + "/")}layout.tsx";
             if (matches.Count == 0)
@@ -141,7 +141,7 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                 own = [.. packages.Where(s => mounted.FolderInThePackage(s.Layout!) == normalized)];
                 var inPackage = normalized == pages ? "" : normalized.StartsWith(pages + "/", StringComparison.Ordinal) ? normalized[(pages.Length + 1)..] : null;
                 matches = inPackage is null ? [] : [.. layouts.Where(s => mounted.Mount.Prefixes.Any(prefix =>
-                    s.Id == string.Join('/', new[] { sources.AppDirectory, prefix.Folder, inPackage }.Where(part => part.Length > 0))))];
+                    s.Folder == string.Join('/', new[] { sources.AppDirectory, prefix.Folder, inPackage }.Where(part => part.Length > 0))))];
                 expected = inPackage is null
                     ? $"a folder of '{mounted.Name}' that starts with its pages folder, such as '{pages}' or '{pages}/(group)', or a URL below the mount, such as '/'"
                     : $"{mounted.Name}/{normalized}/layout.tsx";
@@ -156,13 +156,13 @@ public static partial class NetjesEndpointRouteBuilderExtensions
                   $"{owner.Mount.Where}, which maps its layout loaders through its mount. An app layout loader goes on a layout of the app's."
                 : $"MapLayoutLoader(\"{segment}\") on the mount of '{mounted!.Name}' at {mounted.Mount.Where}: '{layout}' is a " +
                   $"layout of {OwnerOf(sources.OwnerOf(layout))}, not one of the package's" +
-                  (sources.OwnerOf(layout) is null ? $"; the app maps its loader with app.MapLayoutLoader(\"{matches[0].Id}\")." : "."));
+                  (sources.OwnerOf(layout) is null ? $"; the app maps its loader with app.MapLayoutLoader(\"{matches[0].Folder}\")." : "."));
         }
 
         if (own.DistinctBy(s => s.Layout).Skip(1).Any())
         {
             throw new InvalidOperationException(
-                $"Several layouts serve '{segment}': {string.Join(", ", own.Select(s => mounted?.FolderInThePackage(s.Layout!) ?? s.Id).Distinct().Select(folder => $"\"{folder}\""))}. Pass the folder instead.");
+                $"Several layouts serve '{segment}': {string.Join(", ", own.Select(s => mounted?.FolderInThePackage(s.Layout!) ?? s.Folder).Distinct().Select(folder => $"\"{folder}\""))}. Pass the folder instead.");
         }
 
         return own.Count > 0

@@ -89,24 +89,19 @@ public class PlacementComparisonTests
 
         string[] places = [.. new[] { "/people", "/settings", "/logs", "/reports", "/archive/2024", "/settings/theme" }.Where(_ => random.Next(3) == 0)];
         if (places.Length == 0) places = ["/people"];
+        var inside = seed % 3 > 0 ? Inside.Of(first, second, new Random(~seed)) : null;
         string[] except = [.. new[] { "/people/join", "/settings/theme" }.Where(p => places.Any(placed => p.StartsWith(placed + "/", StringComparison.Ordinal)) && !places.Contains(p) && random.Next(2) == 0)];
+        if (inside is not null) (places, except) = inside.Place(places, except);
         var placement = new PagePackagePlacement(second, places, except);
 
         var pages = Pages.Where(_ => random.Next(2) == 0).Append("people").Distinct().ToArray();
         var files = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var page in pages)
         {
-            var folder = Join(Any(random, ["", "", "(center)", "(center)", "(quiet)"]), page);
-            files.Add(Join(folder, "page.tsx"));
-            var above = folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            for (var i = 0; i <= above.Length; i++)
-            {
-                foreach (var (file, chance) in new[] { ("layout", 4), ("loading", 4), ("template", 1), ("error", 1), ("not-found", 1) })
-                {
-                    if (random.Next(10) < chance) files.Add(Join([.. above[..i], file + ".tsx"]));
-                }
-            }
+            AddPage(files, Join(Any(random, ["", "", "(center)", "(center)", "(quiet)"]), page), random);
         }
+
+        foreach (var folder in inside?.Pages ?? []) AddPage(files, folder, inside!.Random);
 
         if (random.Next(5) == 0) files.UnionWith(["@side/default.tsx", "@side/people/page.tsx"]);
 
@@ -134,6 +129,8 @@ public class PlacementComparisonTests
             }
         }
 
+        if (inside is not null) own.UnionWith(inside.AppFiles(files));
+
         string? replaced = null;
         if (random.Next(4) == 0)
         {
@@ -144,6 +141,61 @@ public class PlacementComparisonTests
         }
 
         return new Shape(first, second, places, except, [.. files], [.. own], replaced, prefixed, random.Next(3) == 0 ? "/base" : "");
+    }
+
+    /// <summary>A page, with files of its own in some of the folders above it.</summary>
+    private static void AddPage(SortedSet<string> files, string folder, Random random)
+    {
+        files.Add(Join(folder, "page.tsx"));
+        var above = folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i <= above.Length; i++)
+        {
+            foreach (var (file, chance) in new[] { ("layout", 4), ("loading", 4), ("template", 1), ("error", 1), ("not-found", 1) })
+            {
+                if (random.Next(10) < chance) files.Add(Join([.. above[..i], file + ".tsx"]));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pages of the package's outer prefix inside the inner one: in the folder the inner one is called after, or at its
+    /// address in another. In some apps the inner prefix has all its pages in such a folder too.
+    /// </summary>
+    private sealed record Inside(string Inner, bool InnerIsSecond, string Way, string Address, bool OneFolder, string[] Pages, Random Random)
+    {
+        public static Inside Of(string first, string second, Random random)
+        {
+            var (outer, inner) = Url(first).Length < Url(second).Length ? (first, second) : (second, first);
+            var address = Join(Url(inner)[Url(outer).Length..]);
+            var oneFolder = inner.StartsWith(outer.TrimEnd('/') + "/", StringComparison.Ordinal);
+            var way = oneFolder ? Join(inner[outer.TrimEnd('/').Length..]) : address;
+            string[] pages = [.. new[] { "extra", "extra/[id]", "extra/team/all" }.Where(_ => random.Next(3) > 0)
+                .Select(page => Join(Any(random, ["", "", "", "(center)"]), Any(random, [way, way, address]), page))];
+            return new Inside(inner, inner == second, way, address, oneFolder, pages, random);
+        }
+
+        public (string[] Paths, string[] Except) Place(string[] paths, string[] except) =>
+            !InnerIsSecond ? ([.. paths, "/" + Address], except)
+            : Pages.Length == 3 ? (["/" + Address], [$"/{Address}/extra/team"])
+            : (paths, except);
+
+        /// <summary>Files of the app in the folder of both, where the package has none of that name.</summary>
+        public IEnumerable<string> AppFiles(SortedSet<string> package)
+        {
+            if (!OneFolder) yield break;
+            foreach (var folder in new[] { "", "extra", "people" })
+            {
+                foreach (var file in new[] { "layout.tsx", "loading.tsx" })
+                {
+                    if (Random.Next(3) == 0 && !package.Contains(Join(Way, folder, file)) && (folder != "people" || !package.Contains(Join(folder, file)))) yield return Join("app", Inner, folder, file);
+                }
+            }
+
+            foreach (var page in new[] { "own", "extra/own", "people/own" })
+            {
+                if (Random.Next(2) == 0) yield return Join("app", Inner, page, "page.tsx");
+            }
+        }
     }
 
     [Fact]
@@ -196,7 +248,6 @@ public class PlacementComparisonTests
         await Parallel.ForAsync(0, 24, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = TestContext.Current.CancellationToken }, async (seed, _) =>
         {
             var shape = Generate(seed);
-            string[] first = Url(shape.First), second = Url(shape.Second);
             var page = shape.PackageFiles.First(f => f.EndsWith("page.tsx", StringComparison.Ordinal) && f[0] != '@');
             var at = shape.Placement().Covers("/" + Join(Url(page[..^"page.tsx".Length]))) ? shape.Second : shape.First;
             var mistakes = new List<(string Name, Shape App, string Message)>
@@ -213,14 +264,14 @@ public class PlacementComparisonTests
             };
             if (seed % 3 > 0)
             {
-                // The package's page that would be at the inner prefix's address, from the outer one.
-                var (outer, inner) = first.Length < second.Length ? (first, second) : (second, first);
-                var inside = Join(inner[outer.Length..]);
-                mistakes.Add(("a page inside the other prefix", shape with
+                // A page of the inner prefix, and one of the outer prefix at its address.
+                var inside = Inside.Of(shape.First, shape.Second, new Random(0));
+                var same = Join(inside.InnerIsSecond ? shape.Paths[0] : "", "again");
+                mistakes.Add(("a page of each prefix at one address", shape with
                 {
-                    PackageFiles = [.. shape.PackageFiles, Join(inside, "extra", "page.tsx")],
-                    Paths = outer == second ? [.. shape.Paths, "/" + inside] : shape.Paths,
-                }, "the two would mix there"));
+                    PackageFiles = [.. shape.PackageFiles, Join(same, "page.tsx"), Join(inside.Address, same, "page.tsx")],
+                    Except = shape.Paths[0] == "/" + inside.Address ? [.. shape.Except, $"/{inside.Address}/{inside.Address}"] : shape.Except,
+                }, "Give one of the prefixes another address."));
             }
 
             foreach (var (name, app, message) in mistakes)

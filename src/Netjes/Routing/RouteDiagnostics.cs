@@ -287,8 +287,8 @@ internal sealed class RouteDiagnostics(IServiceProvider services, ILogger<RouteD
                     [segment.Layout!, parameter.Name, route, pattern, segment.Pattern]);
             }
 
-            // Segment ids are folders (app/[team]/[project]), so the ones above are the prefixes ending at a slash.
-            var boundAbove = boundBySegment.Where(s => segment.Id.StartsWith(s.Key + "/", StringComparison.Ordinal)).SelectMany(s => s.Value)
+            // Segments are folders (app/[team]/[project]), so the ones above are the prefixes ending at a slash.
+            var boundAbove = boundBySegment.Where(s => segment.Folder.StartsWith(RouteTable.FolderOf(s.Key) + "/", StringComparison.Ordinal)).SelectMany(s => s.Value)
                 .Concat(PrefixParameters(sources.OwnerOf(segment.Layout)));
             var others = parameters.Except(meantForBelow.Select(m => m.Parameter));
             foreach (var warning in QueryBindings(segment.Layout!, segment.Pattern, method, others, segment.Parameters, boundAbove))

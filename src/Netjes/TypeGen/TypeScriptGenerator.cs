@@ -116,7 +116,7 @@ internal sealed class TypeScriptGenerator(
         var forms = FormEntries(own).Select(f => (Key: table.Find(f.Pattern) is { } route ? Key(route) : f.Pattern, f.Type)).OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
         var layouts = layoutLoaders.All
             .Where(l => l.PropsType is not null && sources.OwnerOf(l.Segment.Layout)?.Name == package?.Name)
-            .Select(l => (Key: package?.FolderInThePackage(l.Segment.Layout!) ?? l.Segment.Id, Type: l.PropsType!))
+            .Select(l => (Key: package?.FolderInThePackage(l.Segment.Layout!) ?? l.Segment.Folder, Type: l.PropsType!))
             .DistinctBy(l => l.Key)
             .OrderBy(l => l.Key, StringComparer.Ordinal)
             .ToList();

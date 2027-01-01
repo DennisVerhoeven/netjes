@@ -10,7 +10,10 @@ internal enum RouteParameterKind { Single, CatchAll, OptionalCatchAll }
 /// A folder on the way to a page that has segment files: a layout, a template, a loading (Suspense) fallback, and
 /// error, not-found, forbidden and unauthorized boundaries.
 /// </summary>
-/// <param name="Id">The folder relative to the app root, e.g. <c>app/blog</c>.</param>
+/// <param name="Id">
+/// The folder relative to the app root, e.g. <c>app/blog</c>. A folder where a page package has other files for the pages of
+/// its outer prefix than for those of the inner one is two segments, each with an id of its own (<see cref="Folder"/>).
+/// </param>
 /// <param name="Pattern">The URL prefix the folder covers, e.g. <c>/blog/[slug]</c>; route groups add nothing.</param>
 /// <param name="Parameters">Route parameters in that prefix, outermost first.</param>
 internal sealed record RouteSegment(
@@ -32,6 +35,9 @@ internal sealed record RouteSegment(
         && NotFound == other.NotFound && Forbidden == other.Forbidden && Unauthorized == other.Unauthorized;
 
     public override int GetHashCode() => HashCode.Combine(Id, Pattern, Layout, Template, Loading, Error, NotFound);
+
+    /// <summary>The folder itself, relative to the app root, where the app has or can put files: the id of most segments.</summary>
+    public string Folder => RouteTable.FolderOf(Id);
 
     /// <summary>Parallel routes: the folder's <c>@slot</c> subfolders, by slot name (without the <c>@</c>).</summary>
     public IReadOnlyDictionary<string, SlotRoutes> Slots { get; init; } = new Dictionary<string, SlotRoutes>();
@@ -338,7 +344,8 @@ internal sealed partial class RouteTable
         var root = sources.Single(s => s.IsApp).IdPrefix.TrimEnd('/');
         // In ordinal order, so the same files give the same table and the same error, whichever order the file system
         // (development) or the build manifest (production) lists them in, and whichever order the sources come in.
-        var candidates = sources.OrderBy(s => s.Name, StringComparer.Ordinal).SelectMany(Candidates).OrderBy(c => c.File, StringComparer.Ordinal).ToList();
+        var candidates = WithTheOthersFiles([.. sources.OrderBy(s => s.Name, StringComparer.Ordinal).SelectMany(Candidates)])
+            .OrderBy(c => c.File, StringComparer.Ordinal).ToList();
         var app = BuildAppRouter(candidates, root);
 
         // Pages of one shape match the same URLs. Within one source, or between two packages, that stops the table.
@@ -355,7 +362,14 @@ internal sealed partial class RouteTable
             foreach (var existing in same.Where(e => e.Source == route.Source || (!e.IsFromTheApp && !route.IsFromTheApp)))
             {
                 // Conflict names the files in ordinal order; the URL is that of the one named first.
-                var first = string.CompareOrdinal(existing.File, route.File) < 0 ? existing : route;
+                var (first, other) = string.CompareOrdinal(existing.File, route.File) < 0 ? (existing, route) : (route, existing);
+                if (first.Source == other.Source && first.Prefix != other.Prefix)
+                {
+                    throw new RouteConflictException(
+                        $"'{first.File}' and '{other.File}' both match the URL '{first.Pattern}': '{first.File}' is under the prefix " +
+                        $"{first.Prefix} and '{other.File}' under {other.Prefix}. Give one of the prefixes another address.");
+                }
+
                 throw Conflict(existing.File, existing.Source, route.File, route.Source, $"both match the URL '{first.Pattern}'");
             }
 
@@ -385,7 +399,7 @@ internal sealed partial class RouteTable
             if (package.Segments.FirstOrDefault(s => !page.Segments.Any(p => p.Id == s.Id)) is { } left)
             {
                 throw new RouteConflictException(
-                    $".Override(\"{pattern}\"): '{page.File}' is not inside {left.Id}, whose files wrap '{package.File}'. Move the " +
+                    $".Override(\"{pattern}\"): '{page.File}' is not inside {left.Folder}, whose files wrap '{package.File}'. Move the " +
                     $"app's page to {root}/{package.Folder}/page.tsx.");
             }
 
@@ -539,8 +553,8 @@ internal sealed partial class RouteTable
     /// The files of a package with pages under a second prefix. Each page is under the one its path says, once. Any other
     /// file is under each prefix that has a page it is for, one in or below its folder: a group's layout and loading file
     /// under both, a layout of one side's pages alone under that one. A file no page of the package needs goes by its own
-    /// folder. Where one prefix is inside the other, a file whose folder holds the inner prefix wraps the pages there from
-    /// that folder, and is not repeated inside it.
+    /// folder. Where one prefix is inside the other, a file around all the pages of the inner one wraps them from its folder
+    /// at the outer one, and is not repeated inside it.
     /// </summary>
     private static IEnumerable<Candidate> Place(
         PageSource source, MountPrefix first, PagePackagePlacement placement, List<(string File, string[] Path)> files)
@@ -551,23 +565,16 @@ internal sealed partial class RouteTable
             .Where(f => IsPage(f.File, f.Path))
             .Select(f => (Folders: f.Path[..^1], Placed: placement.Holds(UrlOf(f.Path[..^1]))))
             .ToList();
+        var nested = NestedPrefixes.Of(first, second, placed => [.. pages.Where(p => p.Placed == placed).Select(p => p.Folders)]);
+        Candidate At(MountPrefix prefix, string file, string[] folder, string[] path) =>
+            new(file, nested?.Outer == prefix ? nested.InTheOuter(folder, path) : [.. prefix.Segments, .. path], source, prefix);
         foreach (var (file, path) in files)
         {
             var slot = Array.FindIndex(path, d => d.Length > 1 && d[0] == '@');
             var folder = path[..(slot < 0 ? ^1 : slot)];
             if (IsPage(file, path))
             {
-                var placed = placement.Holds(UrlOf(folder));
-                var (prefix, other) = placed ? (second, first) : (first, second);
-                var pattern = prefix.Above("/" + string.Join('/', UrlOf(folder)));
-                if (prefix.Below(other.Pattern) is not null && other.Below(pattern) is not null)
-                {
-                    throw new RouteConflictException(
-                        $"'{file}' would be at '{pattern}', under the prefix {prefix} and inside {other}, which has the other pages " +
-                        $"of '{source.Name}': the two would mix there. Give one of them another prefix.");
-                }
-
-                yield return new Candidate(file, [.. prefix.Segments, .. path], source, prefix);
+                yield return At(placement.Holds(UrlOf(folder)) ? second : first, file, folder, path);
                 continue;
             }
 
@@ -585,25 +592,117 @@ internal sealed partial class RouteTable
                 needed.Add(placement.Holds(mirrored ?? UrlOf(folder)));
             }
 
-            foreach (var placed in needed)
+            foreach (var prefix in needed.Select(placed => placed ? second : first))
             {
-                var (prefix, other) = placed ? (second, first) : (first, second);
-                string[] outer = [.. other.Segments, .. folder];
-                var wrapped = onBoth && prefix.Segments.Count >= outer.Length && prefix.Segments.Take(outer.Length).SequenceEqual(outer, StringComparer.Ordinal);
-                if (!wrapped)
+                if (!onBoth || nested?.Inner != prefix || !nested.IsAroundTheInner(folder))
                 {
-                    yield return new Candidate(file, [.. prefix.Segments, .. path], source, prefix);
+                    yield return At(prefix, file, folder, path);
                 }
                 else if (mirrored is not null)
                 {
                     // The layout around the inner prefix renders the slot, so its page mirrors the inner pages from there.
+                    string[] outer = [.. nested.Outer.Segments, .. folder];
                     yield return new Candidate(
-                        file, [.. outer, path[slot], .. prefix.Segments.Skip(outer.Length), .. path[(slot + 1)..]], source, other);
+                        file, [.. outer, path[slot], .. prefix.Segments.Skip(outer.Length), .. path[(slot + 1)..]], source, nested.Outer);
                 }
             }
         }
 
         static string[] UrlOf(string[] folders) => [.. folders.Where(d => !IsGroup(d))];
+    }
+
+    /// <summary>
+    /// Stands in a file's folders where those of the outer prefix part from those of the inner one in a folder both use. The
+    /// package's <c>work/layout.tsx</c> at <c>/desk</c> is for its own <c>/work</c> pages, and not for the pages it has at the
+    /// prefix <c>/desk/work</c>, which are in <c>app/desk/work</c> too. It reads as a route group, which no URL has, and no
+    /// folder can have its name on every system.
+    /// </summary>
+    private const string Apart = "(*)";
+
+    /// <summary>The folder that <paramref name="id"/>, a segment's or a path of folders, stands for.</summary>
+    internal static string FolderOf(string id) => string.Join('/', id.Split('/').Where(d => d != Apart));
+
+    /// <summary>Two prefixes of one package, of which one's folder is inside the other's.</summary>
+    /// <param name="Way">The folders from the outer prefix to the inner one.</param>
+    /// <param name="Around">How many of them the package has around every page of the inner prefix, as folders of its own.</param>
+    private sealed record NestedPrefixes(MountPrefix Outer, MountPrefix Inner, string[] Way, int Around)
+    {
+        /// <param name="pages">The folders in the package of the pages at the second prefix, or at the first.</param>
+        public static NestedPrefixes? Of(MountPrefix first, MountPrefix second, Func<bool, List<string[]>> pages)
+        {
+            var secondInside = StartsWith(second.Segments, first.Segments);
+            if (!secondInside && !StartsWith(first.Segments, second.Segments))
+            {
+                return null;
+            }
+
+            var (outer, inner) = secondInside ? (first, second) : (second, first);
+            string[] way = [.. inner.Segments.Skip(outer.Segments.Count)];
+            return pages(secondInside) is { Count: > 0 } there
+                ? new NestedPrefixes(outer, inner, way, there.Min(page => page.Zip(way).TakeWhile(pair => pair.First == pair.Second).Count()))
+                : null;
+        }
+
+        /// <summary>Whether a folder of the package at the outer prefix is around every page of the inner one.</summary>
+        public bool IsAroundTheInner(string[] folder) => folder.Length <= Around && StartsWith(Way, folder);
+
+        /// <summary>
+        /// The folders of a file at the outer prefix, in <paramref name="folder"/> of the package: kept apart from the inner
+        /// prefix's from the first folder on the way there that is not around all its pages.
+        /// </summary>
+        public string[] InTheOuter(string[] folder, string[] path) =>
+            folder.Length > Around && StartsWith(folder, Way[..Around]) && (Around == Way.Length || folder[Around] == Way[Around])
+                ? [.. Outer.Segments, .. path[..Around], Apart, .. path[Around..]]
+                : [.. Outer.Segments, .. path];
+    }
+
+    private static bool StartsWith(IReadOnlyCollection<string> folders, IReadOnlyCollection<string> start) =>
+        folders.Count >= start.Count && folders.Zip(start).All(pair => pair.First == pair.Second);
+
+    /// <summary>
+    /// Adds the files of the app and of other packages to the folders a package has <see cref="Apart"/>. A segment file wraps
+    /// the pages of both prefixes in its folder, so it is there twice. A page is there once, with the package's files whose
+    /// folder is nearest above it: the inner prefix's when both are as near, unless it replaces a page of the outer one.
+    /// </summary>
+    private static List<Candidate> WithTheOthersFiles(List<Candidate> candidates)
+    {
+        foreach (var (source, apart) in candidates.Where(c => c.Segments.Contains(Apart)).GroupBy(c => c.Source).Select(g => (g.Key, g.ToList())).ToList())
+        {
+            var at = Array.IndexOf(apart[0].Segments, Apart);
+            var folders = apart.Select(c => FoldersAbove([.. c.Segments.Where(d => d != Apart)])).ToList();
+            var inner = new[] { MountPrefix.Parse("/" + source.Folder), source.Placement!.Prefix }.MaxBy(p => p.Segments.Count)!;
+            var inside = candidates.Where(c => c.Source == source && c.Prefix.Folder == inner.Folder).Select(c => FoldersAbove(c.Segments)).ToList();
+            var replaced = apart.Where(c => c.Segments[^1] == "page").Select(c => FolderOf(string.Join('/', c.Segments[..^1]))).ToHashSet(StringComparer.Ordinal);
+            static string[] FoldersAbove(string[] segments) => segments[..(Array.FindIndex(segments, d => d[0] == '@') is var slot and >= 0 ? slot : ^1)];
+            static int Nearest(List<string[]> folders, string[] page) =>
+                folders.Select(folder => folder.Zip(page).TakeWhile(pair => pair.First == pair.Second).Count()).DefaultIfEmpty(0).Max();
+            static string[] Parted(string[] segments, int at) => [.. segments[..at], Apart, .. segments[at..]];
+
+            var result = new List<Candidate>();
+            foreach (var candidate in candidates)
+            {
+                var folder = FoldersAbove(candidate.Segments);
+                if (candidate.Source == source || candidate.Segments.Contains(Apart) || Nearest(folders, folder) <= at)
+                {
+                    result.Add(candidate);
+                }
+                else if (candidate.Segments[^1] != "page" || candidate.Segments.Length > folder.Length + 1)
+                {
+                    result.Add(candidate);
+                    result.Add(candidate with { Segments = Parted(candidate.Segments, at) });
+                }
+                else
+                {
+                    var byTheInner = StartsWith(folder, inner.Segments) ? Nearest([.. inside, [.. inner.Segments]], folder) : 0;
+                    var goes = replaced.Contains(string.Join('/', folder)) || Nearest(folders, folder) > byTheInner;
+                    result.Add(goes ? candidate with { Segments = Parted(candidate.Segments, at) } : candidate);
+                }
+            }
+
+            candidates = result;
+        }
+
+        return candidates;
     }
 
     private static bool IsPageFile(string file) => PageExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
@@ -620,6 +719,18 @@ internal sealed partial class RouteTable
         // The source of each file, and the prefix each page is under.
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         var prefixes = new Dictionary<string, MountPrefix>(StringComparer.Ordinal);
+        // The segment files and slot pages of each folder.
+        var contents = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        void Holds(string folder, string file)
+        {
+            if (!contents.TryGetValue(folder, out var held))
+            {
+                contents[folder] = held = new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            held.Add(file);
+        }
+
         // The folders of each source's convention files, and the folders above them.
         var spelled = new HashSet<(string Folder, string Source)>();
         foreach (var (file, segments, source, prefix) in candidates)
@@ -638,7 +749,7 @@ internal sealed partial class RouteTable
             {
                 for (var depth = 1; depth <= directories.Length; depth++)
                 {
-                    spelled.Add((string.Join('/', directories[..depth]), source.Name));
+                    spelled.Add((FolderOf(string.Join('/', directories[..depth])), source.Name));
                 }
 
                 if (!source.IsApp && ReusedPrefixParameter(prefix, directories) is { } reused)
@@ -664,6 +775,7 @@ internal sealed partial class RouteTable
                 }
 
                 Accept();
+                Holds(parent, file);
                 var slotName = directories[slotIndex][1..];
                 if (!bySlot.TryGetValue(slotName, out var slot))
                 {
@@ -671,7 +783,7 @@ internal sealed partial class RouteTable
                 }
 
                 var below = directories[(slotIndex + 1)..];
-                var slotFolder = $"{root}/{string.Join('/', directories[..(slotIndex + 1)])}";
+                var slotFolder = $"{root}/{FolderOf(string.Join('/', directories[..(slotIndex + 1)]))}";
                 if (name == "default")
                 {
                     if (below.Length == 0)
@@ -709,7 +821,7 @@ internal sealed partial class RouteTable
                     {
                         var first = string.CompareOrdinal(clash.Page, file) < 0 ? clash : intercept;
                         var inner = clash.Segment.Length > intercept.Segment.Length ? clash.Segment : intercept.Segment;
-                        throw Conflict(clash.Page, sources[clash.Page], file, source.Name, $"both intercept the URL '{first.Pattern}' from the pages in {inner}");
+                        throw Conflict(clash.Page, sources[clash.Page], file, source.Name, $"both intercept the URL '{first.Pattern}' from the pages in {FolderOf(inner)}");
                     }
 
                     intercepts.Add(intercept);
@@ -772,7 +884,7 @@ internal sealed partial class RouteTable
                 : conventions.GetValueOrDefault(name);
             if (existing is not null)
             {
-                throw Conflict(existing, sources[existing], file, source.Name, $"are both the {name} of {(key.Length == 0 ? root : $"{root}/{key}")}");
+                throw Conflict(existing, sources[existing], file, source.Name, $"are both the {name} of {(key.Length == 0 ? root : $"{root}/{FolderOf(key)}")}");
             }
 
             if (name == "page")
@@ -789,7 +901,15 @@ internal sealed partial class RouteTable
             else
             {
                 conventions[name] = file;
+                Holds(key, file);
             }
+        }
+
+        // A folder a package has apart is the folder itself where the same files are in both: a layout of the app's.
+        string FolderId(string folder)
+        {
+            var itself = FolderOf(folder);
+            return itself == folder || (contents.GetValueOrDefault(itself) ?? []).SetEquals(contents.GetValueOrDefault(folder) ?? []) ? itself : folder;
         }
 
         // Folders of two sources that differ only in case would not merge, while their URLs match.
@@ -824,6 +944,7 @@ internal sealed partial class RouteTable
 
             return SegmentOf(root, directories) with
             {
+                Id = key.Length == 0 ? root : $"{root}/{FolderId(key)}",
                 Slots = folderSlots?.ToDictionary(s => s.Key, s => new SlotRoutes(s.Value.Pages, s.Value.Default), StringComparer.Ordinal)
                     ?? new Dictionary<string, SlotRoutes>(),
                 Layout = c.GetValueOrDefault("layout"),
@@ -863,7 +984,7 @@ internal sealed partial class RouteTable
                 : null,
             rootConventions.TryGetValue("global-error", out var globalError) ? new SpecialPage(globalError, []) : null,
             rootSegments,
-            intercepts,
+            [.. intercepts.Select(i => i with { Segment = i.Segment == root ? root : $"{root}/{FolderId(i.Segment[(root.Length + 1)..])}" }).Distinct()],
             folders.Keys.Concat(slots.Keys).Distinct(StringComparer.Ordinal)
                 .Select(folder => (Folder: folder, Segment: SegmentAt(folder.Length == 0 ? [] : folder.Split('/'))))
                 .Where(f => f.Segment is not null)
@@ -983,7 +1104,7 @@ internal sealed partial class RouteTable
             Template: "/" + string.Join('/', templateSegments),
             File: file,
             Segments: routeSegments,
-            Parameters: parameters) { Folder = string.Join('/', segments) };
+            Parameters: parameters) { Folder = FolderOf(string.Join('/', segments)) };
     }
 
     private static string RequireParameter(

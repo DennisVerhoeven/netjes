@@ -915,6 +915,100 @@ public class PagePackageLoaderTests
         Assert.Equal(3, (int?)people["props"]?["count"]);
     }
 
+    /// <summary>The daily pages have a folder that the second prefix is called after, with a layout and a guard of its own.</summary>
+    private static readonly string[] WorkFiles =
+    [
+        "layout.tsx", "(main)/layout.tsx", "(main)/people/page.tsx", "(main)/tickets/page.tsx",
+        "work/layout.tsx", "work/not-found.tsx", "work/(main)/layout.tsx", "work/(main)/history/page.tsx", "work/(main)/history/[id]/page.tsx",
+    ];
+
+    [Theory]
+    [InlineData("work/", "/desk/work/history", new[] { "/desk/work/people", "/desk/tickets" })]
+    [InlineData("work/(main)/", "/desk/work/history", new[] { "/desk/work/people", "/desk/tickets" })]
+    [InlineData("(main)/", "/desk/work/people", new[] { "/desk/work/history" })]
+    public async Task APageOfTheOuterPrefixInsideTheInnerOne_KeepsTheGuardsOfItsOwnFolders(string guarded, string closed, string[] open)
+    {
+        var runs = 0;
+        await using var app = await StartAsync(["app/unauthorized.tsx"], WorkFiles, prefix: "/desk", placement: People("/desk/work"),
+            services: Nobody, configureApp: a => a.UseAuthorization(),
+            mount: m =>
+            {
+                m.MapLayoutLoader("app/" + guarded, () =>
+                {
+                    Interlocked.Increment(ref runs);
+                    return Page.Props();
+                }).RequireAuthorization();
+                m.MapPageLoader("/work/history", () => Page.Props(new { Of = "history" }));
+                m.MapPageLoader("/people", () => Page.Props(new { Of = "people" }));
+                m.MapGet("/work/export", () => "history");
+                m.GroupFor("/people").MapGet("/people/export", () => "people");
+            });
+
+        await AssertUnauthorizedAsync(app, closed);
+        Assert.Equal(0, runs);
+        foreach (var url in open)
+        {
+            (await app.GetDataAsync(url)).EnsureSuccessStatusCode();
+        }
+
+        Assert.Equal(0, runs);
+        Assert.Equal("history", await app.Client.GetStringAsync("/desk/work/export", Ct));
+        Assert.Equal("people", await app.Client.GetStringAsync("/desk/work/people/export", Ct));
+    }
+
+    [Fact]
+    public async Task APageOfTheOuterPrefixInsideTheInnerOne_RunsItsOwnLoadersAndNotFound_AndSharesNoKey()
+    {
+        await using var app = await StartAsync(["app/layout.tsx", "app/not-found.tsx"], WorkFiles, prefix: "/desk", placement: People("/desk/work"), mount: m =>
+        {
+            m.MapLayoutLoader("app/(main)", () => Page.Props(new { Of = "main" }));
+            m.MapLayoutLoader("app/work/(main)", () => Page.Props(new { Of = "work" }));
+            m.MapPageLoader("/work/history", () => Page.Props(new { Of = "history" }));
+            m.MapPageLoader("/work/history/[id]", () => Page.NotFound());
+            m.MapPageLoader("/people", () => Page.Props(new { Of = "people" }));
+            m.ConfigureNotFound(_ => { });
+        });
+
+        var (history, people) = (await app.GetDataJsonAsync("/desk/work/history"), await app.GetDataJsonAsync("/desk/work/people"));
+        Assert.Equal(("history", "people"), ((string?)history["props"]?["of"], (string?)people["props"]?["of"]));
+        JsonNode Last(JsonNode payload) => payload["segments"]!.AsArray()[^1]!;
+        Assert.Equal(("work", "main"), ((string?)Last(history)["props"]?["of"], (string?)Last(people)["props"]?["of"]));
+        Assert.Equal((2, 2), ((int?)Last(history)["depth"], (int?)Last(people)["depth"]));
+        Assert.NotEqual((string?)Last(history)["id"], (string?)Last(people)["id"]);
+        Assert.NotEqual((string?)Last(history)["key"], (string?)Last(people)["key"]);
+
+        // The key of one doesn't stand for the other, though both are in app/desk/work/(main).
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/desk/work/people");
+        request.Headers.Add("X-Netjes-Data", "1");
+        request.Headers.Add("X-Netjes-Segments", (string?)Last(history)["key"]);
+        using var response = await app.Client.SendAsync(request, Ct);
+        Assert.Equal("main", (string?)Last(JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!)["props"]?["of"]);
+
+        using var gone = await app.GetDataAsync("/desk/work/history/7");
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        Assert.Equal($"{Help}/app/work/not-found.tsx", (string?)JsonNode.Parse(await gone.Content.ReadAsStringAsync(Ct))!["page"]);
+    }
+
+    [Theory]
+    // One folder with the same files for both, one with a file of the package's for its outer pages, and one below it.
+    [InlineData("app/desk/work", "work/(main)/history/page.tsx", new[] { "/desk/work/history", "/desk/work/people" })]
+    [InlineData("app/desk/work", "work/loading.tsx", new[] { "/desk/work/history", "/desk/work/people" })]
+    [InlineData("app/desk/work/history", "work/history/loading.tsx", new[] { "/desk/work/history" })]
+    public async Task ALayoutLoaderOfTheApp_IsAroundThePagesOfBothPrefixesInItsFolder(string folder, string file, string[] closed)
+    {
+        await using var app = await StartAsync(
+            ["app/unauthorized.tsx", $"{folder}/layout.tsx"],
+            [.. new[] { "tickets/page.tsx", "people/page.tsx", file, "work/history/page.tsx" }.Where(f => f != "work/history/page.tsx" || !file.EndsWith("page.tsx", StringComparison.Ordinal))],
+            prefix: "/desk", placement: People("/desk/work"), services: Nobody, configureApp: a => a.UseAuthorization(),
+            after: a => a.MapLayoutLoader(folder, () => Page.Props()).RequireAuthorization());
+
+        foreach (var url in new[] { "/desk/work/history", "/desk/work/people", "/desk/tickets" })
+        {
+            if (closed.Contains(url)) await AssertUnauthorizedAsync(app, url);
+            else (await app.GetDataAsync(url)).EnsureSuccessStatusCode();
+        }
+    }
+
     [Fact]
     public async Task ALayoutThatComesUnderTheSecondPrefixLater_HasItsLoaderAndConventionsThereToo()
     {

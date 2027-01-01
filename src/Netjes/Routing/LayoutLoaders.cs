@@ -112,7 +112,7 @@ internal sealed class LayoutLoader(RouteSegment segment, Delegate handler, IServ
             PageResult result => result,
             ITypedPageResult typed => typed.Inner,
             _ => throw new InvalidOperationException(
-                $"The layout loader for '{Segment.Id}' must return a PageResult (Page.Props, Page.NotFound, Page.Redirect, ...)."),
+                $"The layout loader for '{Segment.Folder}' must return a PageResult (Page.Props, Page.NotFound, Page.Redirect, ...)."),
         };
     }
 
@@ -177,14 +177,16 @@ internal sealed class LayoutLoaderRegistry(NetjesContext context)
 
     public int Version { get; private set; }
 
-    /// <param name="segments">The folders of one layout file: one, and a page package's under each of its prefixes.</param>
+    /// <param name="segments">
+    /// The segments of one layout file: one, a page package's under each of its prefixes, and the app's in a folder that is two.
+    /// </param>
     public LayoutLoader Register(IReadOnlyList<RouteSegment> segments, Delegate handler, IServiceProvider services, Type? propsType = null)
     {
         lock (_gate)
         {
             if (segments.FirstOrDefault(s => _bySegment.ContainsKey(s.Id)) is { } mapped)
             {
-                throw new InvalidOperationException($"A layout loader for '{mapped.Id}' is already mapped.");
+                throw new InvalidOperationException($"A layout loader for '{mapped.Folder}' is already mapped.");
             }
 
             var loader = new LayoutLoader(segments[0], handler, services, propsType);

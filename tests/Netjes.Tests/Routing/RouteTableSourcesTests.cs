@@ -802,15 +802,112 @@ public class RouteTableSourcesTests
     }
 
     [Theory]
-    [InlineData("/desk", "/desk/office", "office/page.tsx", "/desk/office", "/desk/office")]
-    [InlineData("/desk", "/desk/(x)/office", "(main)/office/[id]/page.tsx", "/desk/office/[id]", "/desk/(x)/office")]
-    [InlineData("/office/people", "/office", "people/page.tsx", "/office/people", "/office/people")]
-    public void APageThatWouldLandInsideTheOtherPrefix_IsRefused(string first, string second, string page, string url, string inside)
+    [InlineData("/desk", "/desk/work", "work/history/page.tsx", "/desk/work/history", "/desk/work/people")]
+    [InlineData("/desk", "/desk/work", "work/page.tsx", "/desk/work", "/desk/work/people")]
+    [InlineData("/desk", "/desk/work", "work/[id]/page.tsx", "/desk/work/[id]", "/desk/work/people")]
+    [InlineData("/desk", "/desk/(x)/work", "(main)/work/[id]/page.tsx", "/desk/work/[id]", "/desk/work/people")]
+    [InlineData("/", "/work", "work/history/page.tsx", "/work/history", "/work/people")]
+    [InlineData("/office/people", "/office", "people/[id]/page.tsx", "/office/people/[id]", "/office/people/tickets")]
+    public void APageOfTheOuterPrefix_CanBeInsideTheInnerOne(string first, string second, string page, string url, string beside)
     {
-        var error = Assert.Throws<RouteConflictException>(() => Build(App(), Placed(first, second, "page.tsx", page)));
+        var table = Build(App(), Placed(first, second, "tickets/page.tsx", "people/page.tsx", page));
 
-        Assert.StartsWith($"'{Help}/app/{page}' would be at '{url}', under the prefix ", error.Message);
-        Assert.Contains($"and inside {inside}, which has the other pages of '{Help}'", error.Message);
+        Assert.Equal($"{Help}/app/{page}", table.Find(url)!.File);
+        Assert.Equal("/" + string.Join('/', page.Split('/')[..^1].Where(f => f[0] != '(')), table.Find(url)!.PatternInItsPackage);
+        Assert.StartsWith($"{Help}/app/", table.Find(beside)!.File);
+        Assert.Equal(3, table.Pages.Count);
+    }
+
+    [Theory]
+    [InlineData("/desk", "/desk/office", "office/people/page.tsx", "people/page.tsx", "/desk/office/people", "/desk")]
+    [InlineData("/desk", "/desk/office", "(main)/office/people/[name]/page.tsx", "people/[id]/page.tsx", "/desk/office/people/[name]", "/desk")]
+    [InlineData("/office/people", "/office", "page.tsx", "people/page.tsx", "/office/people", "/office/people")]
+    public void TwoPagesOfThePackageAtOneAddress_AreRefused_NamingBothPrefixes(
+        string first, string second, string daily, string placed, string url, string dailyPrefix)
+    {
+        var error = Assert.Throws<RouteConflictException>(() => Build(App(), Placed(first, second, "tickets/page.tsx", daily, placed)));
+
+        Assert.StartsWith($"'{Help}/app/{daily}' and '{Help}/app/{placed}' both match the URL '{url}': ", error.Message);
+        Assert.Contains($"'{Help}/app/{daily}' is under the prefix {dailyPrefix} and '{Help}/app/{placed}' under {second}", error.Message);
+        Assert.EndsWith("Give one of the prefixes another address.", error.Message);
+    }
+
+    /// <summary>Pages of the outer prefix in a folder the inner prefix is called after, with layouts of one name in both.</summary>
+    private static readonly string[] WorkFiles =
+    [
+        "layout.tsx", "(main)/layout.tsx", "(main)/loading.tsx", "(main)/people/page.tsx", "(main)/tickets/page.tsx",
+        "work/layout.tsx", "work/(main)/layout.tsx", "work/(main)/history/page.tsx", "work/(main)/history/error.tsx",
+    ];
+
+    [Theory]
+    [InlineData("/desk", "/office")]
+    [InlineData("/desk", "/desk/work")]
+    [InlineData("/desk", "/desk/work/office")]
+    [InlineData("/", "/work")]
+    public void ThePackagesFilesAreAroundThePagesBelowTheirFolder_WhereverThePrefixesAre(string first, string second)
+    {
+        var table = Build(App("app/layout.tsx"), Placed(first, second, [.. WorkFiles.Where(f => first != "/" || f != "layout.tsx")]));
+        var (desk, office) = (first.TrimEnd('/'), second);
+
+        string[] Layouts(string url) => [.. table.Find(url)!.Layouts.Where(l => l.StartsWith(Help, StringComparison.Ordinal) && l != $"{Help}/app/layout.tsx").Select(l => l[$"{Help}/app/".Length..])];
+        Assert.Equal(["work/layout.tsx", "work/(main)/layout.tsx"], Layouts($"{desk}/work/history"));
+        Assert.Equal(["(main)/layout.tsx"], Layouts($"{desk}/tickets"));
+        Assert.Equal(["(main)/layout.tsx"], Layouts($"{office}/people"));
+        Assert.Equal($"{Help}/app/work/(main)/history/error.tsx", table.Find($"{desk}/work/history")!.Segments[^1].Error);
+
+        // One id is one folder with one set of files.
+        var segments = table.Pages.SelectMany(p => p.Segments).DistinctBy(s => s).ToList();
+        Assert.Equal(segments.Count, segments.DistinctBy(s => s.Id).Count());
+    }
+
+    [Fact]
+    public void TheAppsFilesInAFolderOfBothPrefixes_AreAroundThePagesOfEachOfThem()
+    {
+        var table = Build(App("app/desk/work/layout.tsx"), Placed("/desk", "/desk/work", "people/page.tsx", "work/(main)/layout.tsx", "work/(main)/history/page.tsx"));
+
+        var (history, people) = (table.Find("/desk/work/history")!, table.Find("/desk/work/people")!);
+        Assert.Equal(["app/desk/work/layout.tsx", $"{Help}/app/work/(main)/layout.tsx"], history.Layouts);
+        Assert.Equal(["app/desk/work/layout.tsx"], people.Layouts);
+        // The one layout is one segment, so it stays on screen from one page to the other.
+        Assert.Equal("app/desk/work", history.Segments[0].Id);
+        Assert.Equal(people.Segments[0], history.Segments[0]);
+
+        var both = Assert.Throws<RouteConflictException>(() =>
+            Build(App("app/desk/work/layout.tsx"), Placed("/desk", "/desk/work", "people/page.tsx", "work/layout.tsx", "work/history/page.tsx")));
+        Assert.StartsWith($"'{Help}/app/work/layout.tsx' and 'app/desk/work/layout.tsx' are both the layout of app/desk/work.", both.Message);
+    }
+
+    [Fact]
+    public void AnAppPageInAFolderOfBothPrefixes_GoesWithThePackagesNearestFolder()
+    {
+        var table = Build(
+            App("app/desk/work/mine/page.tsx", "app/desk/work/(main)/team/page.tsx", "app/desk/work/(main)/history/[id]/page.tsx"),
+            Placed("/desk", "/desk/work", WorkFiles));
+
+        Assert.Equal(table.Find("/desk/work/people")!.Segments, table.Find("/desk/work/team")!.Segments);
+        Assert.Equal(table.Find("/desk/work/history")!.Segments, table.Find("/desk/work/history/[id]")!.Segments);
+        Assert.Equal([$"{Help}/app/layout.tsx"], table.Find("/desk/work/mine")!.Layouts);
+
+        // Outside the inner prefix, the outer one's folder is the only one.
+        var deeper = Build(App("app/desk/work/mine/page.tsx"), Placed("/desk", "/desk/work/office", WorkFiles));
+        Assert.Equal([$"{Help}/app/layout.tsx", $"{Help}/app/work/layout.tsx"], deeper.Find("/desk/work/mine")!.Layouts);
+    }
+
+    [Fact]
+    public void AnOverrideOfAnOuterPageInsideTheInnerPrefix_IsInTheFolderItHasThere()
+    {
+        var table = RouteTable.Build(
+            [App("app/desk/work/(main)/history/page.tsx"), Placed("/desk", "/desk/work", WorkFiles)], ["/desk/work/history"]);
+
+        var page = table.Find("/desk/work/history")!;
+        Assert.Equal(("app/desk/work/(main)/history/page.tsx", "/work/history"), (page.File, page.PatternInItsPackage));
+        Assert.Equal("desk/work/(main)/history", page.Folder);
+        Assert.Equal($"{Help}/app/work/(main)/layout.tsx", page.Layouts[^1]);
+
+        var error = Assert.Throws<RouteConflictException>(() => RouteTable.Build(
+            [App("app/desk/work/history/page.tsx"), Placed("/desk", "/desk/work", WorkFiles)], ["/desk/work/history"]));
+        Assert.EndsWith("Move the app's page to app/desk/work/(main)/history/page.tsx.", error.Message);
+        Assert.DoesNotContain("*", error.Message);
     }
 
     [Fact]

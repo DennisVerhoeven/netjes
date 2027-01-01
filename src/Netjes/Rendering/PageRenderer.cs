@@ -501,9 +501,10 @@ internal sealed partial class PageRenderer(
         }
 
         // A page inside the mount has every segment of the chain, and its own not-found is as near as the mount's or nearer.
+        // So has a page of a package's outer prefix in the folder of its inner one, as segments of its own.
         var segments = table.SegmentsAt(prefix.Folder);
         var own = route?.Segments ?? [];
-        if (segments.Count <= own.Count && segments.Zip(own).All(pair => pair.First.Id == pair.Second.Id))
+        if (segments.Count <= own.Count && segments.Zip(own).All(pair => pair.First.Folder == pair.Second.Folder))
         {
             return null;
         }

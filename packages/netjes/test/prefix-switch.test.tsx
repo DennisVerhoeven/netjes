@@ -33,10 +33,12 @@ type Options = {
   frame?: AppLayout;
   /** Layouts of the app itself. */
   appFiles?: Record<string, AppLayout>;
+  /** A layout of the package in its folder `work`, outside the shell, with a loading file and the page `/work/archive`. */
+  work?: AppLayout;
 };
 
-/** Starts on the page `from`, `/tickets` or `/people`, with the address each answer comes from in the test's hands. */
-async function start({ first, second }: Place, from: string, { instantLoading = true, loading = true, frame, appFiles = {} }: Options = {}) {
+/** Starts on the page `from` of the package, with the address each answer comes from in the test's hands. */
+async function start({ first, second }: Place, from: string, { instantLoading = true, loading = true, frame, appFiles = {}, work }: Options = {}) {
   vi.useFakeTimers();
   vi.spyOn(history, 'length', 'get').mockReturnValue(1);
   vi.spyOn(history, 'go').mockImplementation(() => {});
@@ -66,8 +68,14 @@ async function start({ first, second }: Place, from: string, { instantLoading = 
       ...(loading ? { [`/${file('loading')}`]: async () => ({ default: Waiting }) } : {}),
       [`/${file('tickets/page')}`]: page('Tickets'),
       [`/${file('tickets/new/page')}`]: page('New ticket'),
+      [`/${file('work/history/page')}`]: page('History'),
       [`/${file('people/page')}`]: page('People'),
       ...(frame ? { '/@acme/back/app/layout.tsx': async () => ({ default: frame }) } : {}),
+      ...(work ? {
+        '/@acme/back/app/work/layout.tsx': async () => ({ default: work }),
+        '/@acme/back/app/work/loading.tsx': async () => ({ default: () => <p role="status">Opening {usePathname()}</p> }),
+        '/@acme/back/app/work/archive/page.tsx': page('Archive'),
+      } : {}),
       ...Object.fromEntries(Object.entries(appFiles).map(([path, component]) => [path, async () => ({ default: component })])),
     },
     { packages: [{ name: '@acme/back', pages: 'app' }], mountFolders: {}, placementFolders: {} },
@@ -79,10 +87,16 @@ async function start({ first, second }: Place, from: string, { instantLoading = 
       id: `app${join(prefix, '/(main)')}`, layout: file('layout'), depth: prefix.split('/').filter(Boolean).length,
       props: { reader: `reader of ${prefix}` }, ...(loading ? { loading: file('loading') } : {}),
     };
-    const outer = frame ? [{ id: `app${prefix}`, layout: '@acme/back/app/layout.tsx', depth: main.depth! }] : [];
+    // The one around the pages of both prefixes is at the outer one.
+    const top = second.startsWith(`${first}/`) ? first : prefix;
+    const outer = frame ? [{ id: `app${top}`, layout: '@acme/back/app/layout.tsx', depth: top.split('/').filter(Boolean).length }] : [];
     const own = Object.keys(appFiles).map((name) => name.slice(1, -'/layout.tsx'.length)).filter((folder) => main.id.startsWith(`${folder}/`));
+    if (path === '/work/archive') {
+      Object.assign(main, { id: 'app/desk/(*)/work', layout: '@acme/back/app/work/layout.tsx', loading: '@acme/back/app/work/loading.tsx', depth: 2 });
+    }
     return {
-      kind: 'page', page: file(`${path.slice(1)}/page`), route: url, url, status: 200, version: '1', props: { secret: `secret of ${path}` }, shared: {}, params: {},
+      kind: 'page', page: path === '/work/archive' ? '@acme/back/app/work/archive/page.tsx' : file(`${path.slice(1)}/page`),
+      route: url, url, status: 200, version: '1', props: { secret: `secret of ${path}` }, shared: {}, params: {},
       segments: [{ id: 'app', layout: 'app/layout.tsx', depth: 0 }, ...own.map((id) => ({ id, layout: `${id}/layout.tsx`, depth: 1 })), ...outer, main],
       mounts: { '@acme/back': first }, placements: { '@acme/back': { url: second, paths: ['/people'], except: [] } },
     };
@@ -120,6 +134,8 @@ it.each([
   ['beside it, back', siblings, '/people', '/tickets'],
   ['inside it', nested, '/tickets', '/people'],
   ['inside it, back', nested, '/people', '/tickets'],
+  ['it is already inside', nested, '/work/history', '/people'],
+  ['it is already inside, back', nested, '/people', '/work/history'],
   ['around it', around, '/tickets', '/people'],
   ['around it, back', around, '/people', '/tickets'],
   ['below the root', atTheRoot, '/tickets', '/people'],
@@ -174,6 +190,33 @@ it.each([
   await arrive('/tickets/new');
   expectTheSameShell(shell, 'reader of /desk');
   expect(visible(/New ticket/)).toBe(true);
+});
+
+it('leaves the folder of a page inside the other prefix for the loading screen of a page at that prefix', async () => {
+  const frame: AppLayout = ({ children }) => <section aria-label="frame">{children}</section>;
+  const work: AppLayout = ({ children }) => <section aria-label="work">{children}</section>;
+  const { shell, go, arrive } = await start(nested, '/people', { frame, work });
+  const kept = screen.getByRole('region', { name: 'frame' });
+  const region = (name: string) => screen.queryByRole('region', { name });
+
+  await go('/work/archive');
+  expect(region('frame')).toBe(kept);
+  expect(screen.getByRole('status').textContent).toBe('Opening /desk/work/archive');
+  await arrive('/work/archive');
+  expect(region('frame')).toBe(kept);
+  expect(shell.isConnected).toBe(false);
+  expect(within(region('work')!).getByText(/secret of \/work\/archive/)).toBeTruthy();
+
+  await go('/people');
+  expect(region('frame')).toBe(kept);
+  expect(screen.getByRole('status').textContent).toContain('/desk/work/people /people work/people');
+  expect(region('work')).toBeNull();
+  expect(visible(/secret of/)).toBe(false);
+  await arrive('/people');
+  expect(region('frame')).toBe(kept);
+  expect(region('work')).toBeNull();
+  expect(currentShell()).not.toBe(shell);
+  expect(within(currentShell()).getByText(/secret of \/people/)).toBeTruthy();
 });
 
 it('gives the page back in the shell it had when the other prefix fails', async () => {
