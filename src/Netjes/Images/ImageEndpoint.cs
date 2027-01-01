@@ -134,6 +134,13 @@ internal static partial class ImageEndpoint
         {
             image = await PrepareResponseAsync(http, context, processor, clients, slots, localFiles, sources);
         }
+        catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested && !http.Response.HasStarted)
+        {
+            // The output cache shares this task with other readers of the same image. Finish
+            // with an uncacheable response so they can retry without inheriting this disconnect.
+            http.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return;
+        }
         finally
         {
             FinishSourceWork(http);
