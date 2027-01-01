@@ -655,4 +655,186 @@ public class RouteTableSourcesTests
         Assert.Contains(reason, ex.Message);
         Assert.Equal("prefix", ex.ParamName);
     }
+
+    /// <summary>
+    /// A package with a shared layout, a group of everyday and office pages, and an exception under a placed path: the
+    /// people and the settings go to the office, and the page that joins one stays with the desk.
+    /// </summary>
+    internal static readonly string[] DeskFiles =
+    [
+        "layout.tsx", "error.tsx", "not-found.tsx",
+        "(main)/layout.tsx", "(main)/loading.tsx", "(main)/forbidden.tsx", "(main)/page.tsx", "(main)/tickets/page.tsx",
+        "(main)/people/page.tsx", "(main)/people/[id]/page.tsx",
+        "(main)/(wide)/loading.tsx", "(main)/(wide)/inbox/page.tsx", "(main)/(wide)/settings/theme/page.tsx",
+        "(entry)/layout.tsx", "(entry)/sign-in/page.tsx", "(entry)/people/join/page.tsx",
+    ];
+
+    internal static PagePackagePlacement InTheOffice(string prefix) => new(prefix, ["/people", "/settings"], except: ["/people/join"]);
+
+    private static PageSource Placed(string prefix, string second, params string[] files) =>
+        PageSource.Package(Help, "app", MountPrefix.Parse(prefix), files.Select(f => $"{Help}/app/{f}"), InTheOffice(second));
+
+    [Theory]
+    [InlineData("/desk", "/office")]
+    [InlineData("/desk", "/desk/office")]
+    [InlineData("/office/desk", "/office")]
+    public void PlacedFolders_GoUnderTheSecondPrefix_AndLeaveTheirOldAddressToTheApp(string first, string second)
+    {
+        var table = Build(App("app/layout.tsx", $"app{first}/people/page.tsx"), Placed(first, second, DeskFiles));
+
+        Assert.Empty(table.PendingConflicts);
+        Assert.Equal($"app{first}/people/page.tsx", table.Find($"{first}/people")!.File);
+        Assert.Equal(
+            new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                [first] = "(main)/page.tsx",
+                [$"{first}/inbox"] = "(main)/(wide)/inbox/page.tsx",
+                [$"{first}/people/join"] = "(entry)/people/join/page.tsx",
+                [$"{first}/sign-in"] = "(entry)/sign-in/page.tsx",
+                [$"{first}/tickets"] = "(main)/tickets/page.tsx",
+                [$"{second}/people"] = "(main)/people/page.tsx",
+                [$"{second}/people/[id]"] = "(main)/people/[id]/page.tsx",
+                [$"{second}/settings/theme"] = "(main)/(wide)/settings/theme/page.tsx",
+            },
+            new SortedDictionary<string, string>(
+                table.Pages.Where(p => !p.IsFromTheApp).ToDictionary(p => p.Pattern, p => p.File[$"{Help}/app/".Length..]), StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("/desk", "/office", "app/office", "app/office/(main)")]
+    // Inside each other, the outer prefix's folder wraps the inner one, so the package's own layout is there once.
+    [InlineData("/desk", "/desk/office", "app/desk", "app/desk/office/(main)")]
+    [InlineData("/office/desk", "/office", "app/office", "app/office/(main)")]
+    public void AFileAroundPagesOfBothPrefixes_IsAroundEachOfThemOnce(string first, string second, string root, string main)
+    {
+        var table = Build(App("app/layout.tsx", $"app{second}/(main)/mine/page.tsx"), Placed(first, second, DeskFiles));
+
+        string[] layouts = ["app/layout.tsx", $"{Help}/app/layout.tsx", $"{Help}/app/(main)/layout.tsx"];
+        Assert.All(new[] { first, $"{first}/tickets", $"{first}/inbox", $"{second}/people", $"{second}/people/[id]", $"{second}/settings/theme" },
+            pattern => Assert.Equal(layouts, table.Find(pattern)!.Layouts));
+        var people = table.Find($"{second}/people/[id]")!;
+        Assert.Equal(["app", root, main], people.Segments.Select(s => s.Id));
+        Assert.Equal($"{Help}/app/not-found.tsx", people.Segments[1].NotFound);
+        Assert.Equal($"{Help}/app/(main)/forbidden.tsx", people.Segments[2].Forbidden);
+        // The group below the second prefix is the package's, for the app's pages in it too.
+        Assert.Equal(people.Segments, table.Find($"{second}/mine")!.Segments);
+        Assert.Equal([$"{main}/(wide)"], table.Find($"{second}/settings/theme")!.Segments.Skip(3).Select(s => s.Id));
+        Assert.Equal([$"app{first}/(main)/(wide)"], table.Find($"{first}/inbox")!.Segments.Skip(3).Select(s => s.Id));
+    }
+
+    [Theory]
+    [InlineData("/desk", "/office")]
+    [InlineData("/desk", "/desk/office")]
+    [InlineData("/office/desk", "/office")]
+    public void AFileAroundPagesOfOnePrefix_IsUnderThatOneAlone(string first, string second)
+    {
+        var table = Build(App($"app{second}/(entry)/mine/page.tsx"), Placed(first, second, DeskFiles));
+
+        Assert.Equal($"{Help}/app/(entry)/layout.tsx", table.Find($"{first}/sign-in")!.Layouts[^1]);
+        Assert.Equal($"{Help}/app/(entry)/layout.tsx", table.Find($"{first}/people/join")!.Layouts[^1]);
+        Assert.DoesNotContain($"{Help}/app/(entry)/layout.tsx", table.Find($"{second}/mine")!.Layouts);
+    }
+
+    [Fact]
+    public void AFolderWithAnExceptionInIt_HasItsFilesUnderBothPrefixes()
+    {
+        var table = Build(App(), Placed("/desk", "/office",
+            "people/layout.tsx", "people/page.tsx", "people/join/page.tsx", "people/list/loading.tsx", "people/list/page.tsx"));
+
+        Assert.Equal(["app/desk/people"], table.Find("/desk/people/join")!.Segments.Select(s => s.Id));
+        Assert.Equal(["app/office/people", "app/office/people/list"], table.Find("/office/people/list")!.Segments.Select(s => s.Id));
+        Assert.Equal(table.Find("/desk/people/join")!.Layouts, table.Find("/office/people")!.Layouts);
+    }
+
+    [Fact]
+    public void AFileNoPageOfThePackageNeeds_GoesByItsOwnFolder()
+    {
+        var table = Build(
+            App("app/office/people/mine/page.tsx", "app/desk/news/page.tsx"),
+            Placed("/desk", "/office", "page.tsx", "people/layout.tsx", "news/layout.tsx"));
+
+        Assert.Equal([$"{Help}/app/people/layout.tsx"], table.Find("/office/people/mine")!.Layouts);
+        Assert.Equal([$"{Help}/app/news/layout.tsx"], table.Find("/desk/news")!.Layouts);
+    }
+
+    [Theory]
+    [InlineData("/desk", "/office", "app/office")]
+    [InlineData("/desk", "/desk/office", "app/desk")]
+    [InlineData("/office/desk", "/office", "app/office")]
+    public void ASlotsPages_MirrorThePagesWhereTheyAre(string first, string second, string aroundTheOffice)
+    {
+        var table = Build(App($"app{first}/people/page.tsx"), Placed(first, second,
+            "layout.tsx", "page.tsx", "tickets/page.tsx", "people/page.tsx", "people/[id]/page.tsx",
+            "@side/default.tsx", "@side/tickets/page.tsx", "@side/people/[...rest]/page.tsx"));
+
+        string? Side(string pattern)
+        {
+            var route = table.Find(pattern)!;
+            return route.Segments.Last(s => s.Slots.Count > 0).SlotFor("side", route)?[$"{Help}/app/@side/".Length..];
+        }
+
+        Assert.Equal(aroundTheOffice, table.Find($"{second}/people/[id]")!.Segments[^1].Id);
+        Assert.Equal("people/[...rest]/page.tsx", Side($"{second}/people/[id]"));
+        Assert.Equal("default.tsx", Side($"{second}/people"));
+        Assert.Equal("tickets/page.tsx", Side($"{first}/tickets"));
+        Assert.Equal("default.tsx", Side(first));
+    }
+
+    [Fact]
+    public void ASlotsPageForAnyPage_IsUnderBothPrefixes()
+    {
+        var table = Build(App(), Placed("/desk", "/office", "layout.tsx", "tickets/page.tsx", "people/page.tsx", "@side/[...rest]/page.tsx"));
+
+        Assert.All(table.Pages, page => Assert.Equal($"{Help}/app/@side/[...rest]/page.tsx", page.Segments[0].SlotFor("side", page)));
+    }
+
+    [Theory]
+    [InlineData("/desk", "/office", new[] { "app/desk", "app/office" })]
+    [InlineData("/desk", "/desk/office", new[] { "app/desk" })]
+    public void AnInterceptingRoute_ShowsThePageAtThePrefixItIsUnder(string first, string second, string[] segments)
+    {
+        var table = Build(App(), Placed(first, second, "layout.tsx", "page.tsx", "tickets/[id]/page.tsx", "people/[id]/page.tsx",
+            "@modal/(.)people/[id]/page.tsx", "@modal/(.)tickets/[id]/page.tsx"));
+
+        Assert.Equal(segments, table.InterceptsFor($"{second}/people/[id]").Select(i => i.Segment));
+        Assert.Equal(segments, table.InterceptsFor($"{first}/tickets/[id]").Select(i => i.Segment));
+        Assert.Equal(2 * segments.Length, table.Intercepts.Count);
+    }
+
+    [Theory]
+    [InlineData("/desk", "/desk/office", "office/page.tsx", "/desk/office", "/desk/office")]
+    [InlineData("/desk", "/desk/(x)/office", "(main)/office/[id]/page.tsx", "/desk/office/[id]", "/desk/(x)/office")]
+    [InlineData("/office/people", "/office", "people/page.tsx", "/office/people", "/office/people")]
+    public void APageThatWouldLandInsideTheOtherPrefix_IsRefused(string first, string second, string page, string url, string inside)
+    {
+        var error = Assert.Throws<RouteConflictException>(() => Build(App(), Placed(first, second, "page.tsx", page)));
+
+        Assert.StartsWith($"'{Help}/app/{page}' would be at '{url}', under the prefix ", error.Message);
+        Assert.Contains($"and inside {inside}, which has the other pages of '{Help}'", error.Message);
+    }
+
+    [Fact]
+    public void AnOverrideOfAPlacedPage_IsInItsFolderUnderTheSecondPrefix()
+    {
+        var table = RouteTable.Build([App("app/office/(main)/people/page.tsx"), Placed("/desk", "/office", DeskFiles)], ["/office/people"]);
+
+        var page = table.Find("/office/people")!;
+        Assert.Equal("app/office/(main)/people/page.tsx", page.File);
+        Assert.Equal($"{Help}/app/(main)/people/page.tsx", page.Overrides);
+        Assert.Equal("/people", page.PatternInItsPackage);
+        var error = Assert.Throws<RouteConflictException>(() =>
+            RouteTable.Build([App("app/office/people/page.tsx"), Placed("/desk", "/office", DeskFiles)], ["/office/people"]));
+        Assert.EndsWith("Move the app's page to app/office/(main)/people/page.tsx.", error.Message);
+    }
+
+    [Fact]
+    public void AValueOfThePackagesFolders_IsNotAValueOfThePrefixTheyGoUnder()
+    {
+        var table = Build(App(), Placed("/[id]/desk", "/office", "tickets/page.tsx", "people/[id]/page.tsx"));
+        Assert.Equal("/office/people/[id]", table.Pages.Single(p => p.PatternInItsPackage == "/people/[id]").Pattern);
+
+        var error = Assert.Throws<InvalidPageFileException>(() =>
+            Build(App(), Placed("/desk", "/[id]/office", "tickets/page.tsx", "people/[id]/page.tsx")));
+        Assert.Contains("the mount prefix '/[id]/office' has it too", error.Message);
+    }
 }
