@@ -92,7 +92,7 @@ async function start({ first, second }: Place, from: string, { instantLoading = 
     const outer = frame ? [{ id: `app${top}`, layout: '@acme/back/app/layout.tsx', depth: top.split('/').filter(Boolean).length }] : [];
     const own = Object.keys(appFiles).map((name) => name.slice(1, -'/layout.tsx'.length)).filter((folder) => main.id.startsWith(`${folder}/`));
     if (path === '/work/archive') {
-      Object.assign(main, { id: 'app/desk/(*)/work', layout: '@acme/back/app/work/layout.tsx', loading: '@acme/back/app/work/loading.tsx', depth: 2 });
+      Object.assign(main, { id: 'app/desk/./work', layout: '@acme/back/app/work/layout.tsx', loading: '@acme/back/app/work/loading.tsx', depth: 2 });
     }
     return {
       kind: 'page', page: path === '/work/archive' ? '@acme/back/app/work/archive/page.tsx' : file(`${path.slice(1)}/page`),

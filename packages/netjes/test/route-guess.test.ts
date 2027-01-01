@@ -65,6 +65,18 @@ it("finds the app's page that replaces a package's, inside the package's folders
   expect(guess('/same')).toBeUndefined();
 });
 
+// RouteTableSourcesTests has the server's segments of the same files.
+it('takes a route group called a star for a group like any other, in a folder of both prefixes too', () => {
+  const files = ['app/(*)/layout.tsx', 'app/(*)/about/page.tsx', 'app/desk/work/(*)/layout.tsx', 'app/desk/work/(*)/own/page.tsx',
+    'pkg/app/people/page.tsx', 'pkg/app/work/layout.tsx', 'pkg/app/work/(*)/history/page.tsx'];
+  const layouts = (path: string) => guessSegments(new URL(path, location.href), files, {
+    mounts:{pkg:'/desk'}, mountFolders:{}, placements:{pkg:{url:'/desk/work', paths:['/people'], except:[]}}, placementFolders:{},
+  })?.segments.map(s => s.layout);
+  expect(layouts('/about')).toEqual(['app/(*)/layout.tsx']);
+  for (const path of ['/desk/work/history', '/desk/work/own']) expect(layouts(path)).toEqual(['pkg/app/work/layout.tsx', 'app/desk/work/(*)/layout.tsx']);
+  expect(layouts('/desk/work/people')).toEqual([]);
+});
+
 it('declines an address with an empty segment or an escaped slash, which the server routes as it stands', () => {
   const files = ['app/a/b/page.tsx', 'app/a/[...rest]/page.tsx'];
   const page = (path: string) => guessSegments(new URL(path, location.href), files, {basePath:'/site'})?.page;

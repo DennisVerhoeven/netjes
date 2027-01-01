@@ -614,10 +614,10 @@ internal sealed partial class RouteTable
     /// <summary>
     /// Stands in a file's folders where those of the outer prefix part from those of the inner one in a folder both use. The
     /// package's <c>work/layout.tsx</c> at <c>/desk</c> is for its own <c>/work</c> pages, and not for the pages it has at the
-    /// prefix <c>/desk/work</c>, which are in <c>app/desk/work</c> too. It reads as a route group, which no URL has, and no
-    /// folder can have its name on every system.
+    /// prefix <c>/desk/work</c>, which are in <c>app/desk/work</c> too. Like a route group it is in no URL. No folder has this
+    /// name on any system, and no path of a file has it: a package's is refused with it, and the app's are normalized.
     /// </summary>
-    private const string Apart = "(*)";
+    private const string Apart = ".";
 
     /// <summary>The folder that <paramref name="id"/>, a segment's or a path of folders, stands for.</summary>
     internal static string FolderOf(string id) => string.Join('/', id.Split('/').Where(d => d != Apart));
@@ -666,7 +666,7 @@ internal sealed partial class RouteTable
     /// </summary>
     private static List<Candidate> WithTheOthersFiles(List<Candidate> candidates)
     {
-        foreach (var (source, apart) in candidates.Where(c => c.Segments.Contains(Apart)).GroupBy(c => c.Source).Select(g => (g.Key, g.ToList())).ToList())
+        foreach (var (source, apart) in candidates.Where(c => c.Source.Placement is not null && c.Segments.Contains(Apart)).GroupBy(c => c.Source).Select(g => (g.Key, g.ToList())).ToList())
         {
             var at = Array.IndexOf(apart[0].Segments, Apart);
             var folders = apart.Select(c => FoldersAbove([.. c.Segments.Where(d => d != Apart)])).ToList();
@@ -1153,7 +1153,8 @@ internal sealed partial class RouteTable
             : SingleRegex().Match(segment) is { Success: true } single ? $"{{{single.Groups[1].Value}}}"
             : segment));
 
-    private static bool IsGroup(string segment) => segment.Length > 2 && segment[0] == '(' && segment[^1] == ')';
+    /// <summary>A folder that is in no URL: a route group, and <see cref="Apart"/>.</summary>
+    private static bool IsGroup(string segment) => segment == Apart || (segment.Length > 2 && segment[0] == '(' && segment[^1] == ')');
 
     [GeneratedRegex(@"^\[\[\.\.\.([^\]]*)\]\]$")]
     private static partial Regex OptionalCatchAllRegex();

@@ -72,7 +72,13 @@ const BOUNDARIES = new Map<string, { kind: PageKind; status: number }>([
 const SEGMENT_FILES = ['layout', 'template', 'loading', 'error', 'not-found', 'forbidden', 'unauthorized'];
 
 const PAGE_EXTENSION = /\.(?:tsx|jsx)$/i;
-export const isGroup = (folder: string) => folder.length > 2 && folder.startsWith('(') && folder.endsWith(')');
+/**
+ * Stands in a file's folders where those of a package's outer prefix part from those of its inner one, as in the server's
+ * route table. No file's path has a folder of this name.
+ */
+const APART = '.';
+/** A folder that is in no URL: a route group, and {@link APART}. */
+export const isGroup = (folder: string) => folder === APART || (folder.length > 2 && folder.startsWith('(') && folder.endsWith(')'));
 export const isSlot = (folder: string) => folder.length > 1 && folder.startsWith('@');
 export const isPrivate = (folder: string) => folder.startsWith('_');
 /** UTF-16 code unit order, as the server's ordinal order. */
@@ -174,12 +180,6 @@ const shared = (a: readonly string[], b: readonly string[]) => {
   const end = a.findIndex((folder, i) => folder !== b[i]);
   return end < 0 ? a.length : end;
 };
-
-/**
- * Stands in a file's folders where those of a package's outer prefix part from those of its inner one, as in the server's
- * route table. It reads as a route group, so no URL has it.
- */
-const APART = '(*)';
 
 /** The folder that an id of a segment, or a path, stands for. */
 export const folderOf = (id: string) => id.split('/').filter((folder) => folder !== APART).join('/');

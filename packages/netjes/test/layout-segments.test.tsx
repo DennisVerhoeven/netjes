@@ -85,6 +85,15 @@ describe('useSelectedLayoutSegment(s)', () => {
     expect(screen.getByText('docs below: nothing')).toBeDefined();
   });
 
+  it('leave out the mark of a folder that a package has other files in for each prefix, without a depth', async () => {
+    await renderAt('/dashboard/core%20team/settings', 'app/(admin)/dashboard/[team]/settings/page.tsx', [
+      { id: 'app', layout: 'app/layout.tsx' },
+      { id: 'app/./(admin)/dashboard', layout: 'app/(admin)/dashboard/layout.tsx' },
+    ]);
+
+    expect(screen.getByText('dashboard below: core team/settings')).toBeDefined();
+  });
+
   it('return nothing below a layout at its own page', async () => {
     await renderAt('/dashboard', 'app/(admin)/dashboard/page.tsx');
 

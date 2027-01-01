@@ -893,6 +893,34 @@ public class RouteTableSourcesTests
         Assert.Equal([$"{Help}/app/layout.tsx", $"{Help}/app/work/layout.tsx"], deeper.Find("/desk/work/mine")!.Layouts);
     }
 
+    /// <summary>In memory: Windows has no folder of this name, and the other systems do.</summary>
+    [Fact]
+    public void ARouteGroupCalledAStar_IsAGroupLikeAnyOther()
+    {
+        var table = Build(App("app/(*)/layout.tsx", "app/(*)/about/page.tsx"), Package("/help", "(*)/layout.tsx", "(*)/contact/page.tsx"));
+
+        var (about, contact) = (table.Find("/about")!, table.Find("/help/contact")!);
+        Assert.Equal(("(*)/about", "help/(*)/contact"), (about.Folder, contact.Folder));
+        Assert.Equal([("app/(*)", "app/(*)")], about.Segments.Select(s => (s.Id, s.Folder)));
+        Assert.Equal([("app/help/(*)", "app/help/(*)")], contact.Segments.Select(s => (s.Id, s.Folder)));
+    }
+
+    /// <summary>The browser's guess has the same segments: route-guess.test.ts.</summary>
+    [Fact]
+    public void ARouteGroupCalledAStar_IsAGroupLikeAnyOther_InAFolderOfBothPrefixes()
+    {
+        var table = Build(
+            App("app/(*)/layout.tsx", "app/(*)/about/page.tsx", "app/desk/work/(*)/layout.tsx", "app/desk/work/(*)/own/page.tsx"),
+            Placed("/desk", "/desk/work", "people/page.tsx", "work/layout.tsx", "work/(*)/history/page.tsx"));
+
+        string[] Folders(string url) => [.. table.Find(url)!.Segments.Select(s => s.Folder)];
+        Assert.Equal(["app/(*)"], Folders("/about"));
+        Assert.Equal(["app/desk/work", "app/desk/work/(*)"], Folders("/desk/work/history"));
+        Assert.Equal(table.Find("/desk/work/history")!.Segments, table.Find("/desk/work/own")!.Segments);
+        Assert.Empty(Folders("/desk/work/people"));
+        Assert.Equal("app/desk/work/(*)", table.Find("/desk/work/own")!.Segments[^1].Id);
+    }
+
     [Fact]
     public void AnOverrideOfAnOuterPageInsideTheInnerPrefix_IsInTheFolderItHasThere()
     {

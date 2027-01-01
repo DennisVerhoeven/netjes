@@ -3,6 +3,7 @@ import { withheldError } from './errors.ts';
 import { HeadContext, HeadTags, type FileMetadata, type Metadata, metadataWithFiles, resolveMetadata, resolveViewport, warnOnce } from './metadata.tsx';
 import type { ErrorPageProps, LoadedSegment, RouteModules } from './modules.ts';
 import type { PageKind, PagePayload, Params, SegmentRef } from './payload.ts';
+import { folderOf } from './segments.ts';
 
 export type { ErrorPageProps } from './modules.ts';
 
@@ -167,7 +168,7 @@ export const LayoutDepthContext = createContext(0);
  * route groups not counted.
  */
 function depthOf(segmentId: string): number {
-  return segmentId.split('/').slice(1).filter((folder) => !(folder.startsWith('(') && folder.endsWith(')'))).length;
+  return folderOf(segmentId).split('/').slice(1).filter((folder) => !(folder.startsWith('(') && folder.endsWith(')'))).length;
 }
 
 type BoundaryProps = { resetKey: unknown; fallback: (error: unknown, reset: () => void) => ReactNode; children: ReactNode };

@@ -409,7 +409,7 @@
       "segments": [
         { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
         { "id": "app/desk", "layout": "@acme/help-center/app/layout.tsx", "loading": "@acme/help-center/app/loading.tsx", "depth": 1 },
-        { "id": "app/desk/(*)/work", "layout": "@acme/help-center/app/work/layout.tsx", "template": "app/desk/work/template.tsx", "loading": "@acme/help-center/app/work/loading.tsx", "depth": 2 }
+        { "id": "app/desk/./work", "layout": "@acme/help-center/app/work/layout.tsx", "template": "app/desk/work/template.tsx", "loading": "@acme/help-center/app/work/loading.tsx", "depth": 2 }
       ]
     },
     {
