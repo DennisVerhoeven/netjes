@@ -23,6 +23,9 @@ internal sealed partial record PageSource(string Name, string Folder, string IdP
     /// <summary>Whether this is the app's own directory rather than a package.</summary>
     public bool IsApp { get; private init; }
 
+    /// <summary>The pages the app puts under a second prefix; null when the package is under one.</summary>
+    public PagePackagePlacement? Placement { get; private init; }
+
     public static PageSource App(IEnumerable<string> files, string appDirectory = "app") =>
         new(AppName, "", appDirectory.Replace('\\', '/').Trim('/') + "/", [.. files]) { IsApp = true };
 
@@ -30,8 +33,10 @@ internal sealed partial record PageSource(string Name, string Folder, string IdP
     /// <param name="pages">The package's pages folder, relative to the package (<c>app</c>).</param>
     /// <param name="prefix">Where the package is mounted.</param>
     /// <param name="files">The package's files by id: <c>@acme/help-center/app/page.tsx</c>.</param>
-    public static PageSource Package(string name, string pages, MountPrefix prefix, IEnumerable<string> files) =>
-        new(name, prefix.Folder, $"{name}/{pages}/", [.. files]);
+    /// <param name="placement">The pages it has under a second prefix, if any.</param>
+    public static PageSource Package(
+        string name, string pages, MountPrefix prefix, IEnumerable<string> files, PagePackagePlacement? placement = null) =>
+        new(name, prefix.Folder, $"{name}/{pages}/", [.. files]) { Placement = placement };
 
     /// <summary>Whether <paramref name="name"/> is an npm package name, which is what a page package goes by.</summary>
     public static bool IsNpmName(string name) => NpmNameRegex().IsMatch(name);

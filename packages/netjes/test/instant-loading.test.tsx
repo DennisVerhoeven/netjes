@@ -1252,6 +1252,26 @@ it.each([1, 2])('accounts for a native fragment and %i added history entries', a
   await act(async () => response.resolve(new Response('',{status:503})));
 });
 
+it("links from a page that loads to the destination's prefixes, the second one too", async () => {
+  vi.useFakeTimers();
+  history.replaceState(null, '', '/acme');
+  let router!: InternalRouter;
+  const desk = mounted('desk');
+  const loader = createModuleLoader({
+    '/app/[tenant]/page.tsx': async () => ({default:() => { router = useInternalRouter(); return <p>Home</p>; }}),
+    '/desk/app/loading.tsx': async () => ({default:() => <p>{[desk.useHref('/'), desk.useHref('/people'), desk.usePathname()].join(' ')}</p>}),
+    '/desk/app/people/page.tsx': async () => ({default:() => <p>People</p>}),
+  }, {mountFolders:{desk:'[tenant]/desk'}, placementFolders:{desk:'[tenant]/office'}});
+  const initial = {kind:'page' as const, page:'app/[tenant]/page.tsx', url:'/acme', route:'/[tenant]', segments:[],
+    mounts:{desk:'/acme/desk'}, placements:{desk:{url:'/acme/office',paths:['/people'],except:[]}},
+    status:200,version:'1',props:{},shared:{},params:{tenant:'acme'}};
+  render(<RouterProvider loader={loader} initial={initial} initialModules={await loader.loadRoute(initial)} errorPage={null}/>);
+  vi.stubGlobal('fetch',vi.fn(() => new Promise<Response>(() => {})));
+  act(() => { void router.push('/other/office/people'); });
+  await tick(100);
+  expect(screen.getByText('/other/desk /other/office/people /people')).toBeTruthy();
+});
+
 it('keeps the group shell from the app to a package, between packages and back', async () => {
   vi.useFakeTimers();
   history.replaceState(null, '', '/admin');

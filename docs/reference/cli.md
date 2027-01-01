@@ -221,7 +221,7 @@ It prints:
 - the other endpoints: built-in ones such as `/_netjes/image`, your own minimal API endpoints and the [server actions](../guides/actions-and-forms.md) at `/_netjes/actions/<name>`;
 - the [route warnings](../guides/routing.md#route-warnings), which do not change the exit code.
 
-When the app mounts a [page package](csharp-api.md#page-packages), the table adds a Package column after File. It names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`. A Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix and its overrides. Without a mount, none of this appears.
+When the app mounts a [page package](csharp-api.md#page-packages), the table adds a Package column after File. It names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`. A Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix, the pages it has at a second one and its overrides. Without a mount, none of this appears.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -240,7 +240,7 @@ The report is the only thing on stdout; the build and app output go to stderr, s
   "endpoints": [{ "method": "*", "route": "/healthz", "name": "Health checks", "package": null },
                 { "method": "POST", "route": "/_netjes/actions/help.vote", "name": "Server action help.vote", "package": "@netjes-examples/help-center" }],
   "packages": [{ "name": "@netjes-examples/help-center", "version": "0.0.4", "nuget": "Netjes.Examples.HelpCenter", "nugetVersion": "0.0.4",
-                 "prefix": "/help", "pattern": "/help", "overrides": ["/help/contact"] }],
+                 "prefix": "/help", "pattern": "/help", "placement": null, "overrides": ["/help/contact"] }],
   "warnings": [{ "kind": "overlap", "message": "…", "files": ["app/[id]/page.tsx", "app/[...rest]/page.tsx"] }]
 }
 ```
@@ -256,6 +256,7 @@ The report is the only thing on stdout; the build and app output go to stderr, s
 | `nuget`, `nugetVersion` | The NuGet half's name and version. `nuget` is the name the npm half's `netjes` field gives, else the assembly's name. |
 | `prefix` | The mount's prefix in folder syntax, as `MapPagePackage` took it: `/(marketing)/help`. |
 | `pattern` | The mount's URL pattern without route groups: `/help`. |
+| `placement` | The package's [second prefix](csharp-api.md#pagepackageplacement), or `null`: its `prefix` and `pattern`, and the `paths` and `except` it was given. |
 | `overrides` | The URL patterns where the app's file replaces a package page. |
 
 A warning's `kind` names one of the [route warnings](../guides/routing.md#route-warnings):
@@ -315,13 +316,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.9 in /home/me/my-shop
+netjes 0.0.10 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.9, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.9, the version of the npm package
+✓ npm packages: netjes 0.0.10, vite 8.4.4, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.10, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages

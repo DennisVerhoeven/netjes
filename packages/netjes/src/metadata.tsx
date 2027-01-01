@@ -2,6 +2,7 @@
 // (`.WithMetadata(...)`, the counterpart of generateMetadata). React 19 hoists the tags into <head>.
 
 import { Fragment, createContext } from 'react';
+import { folderOf } from './segments.ts';
 
 /**
  * A title, a layout's `template` (`'%s · Site'`) and `default`, or an `absolute` title that skips templates. A
@@ -37,11 +38,12 @@ export function metadataWithFiles(
     ...(file.twitter ? { twitter: { images: file.twitter } } : {}),
   });
   for (const segment of segments) {
+    const folder = folderOf(segment.id);
     // A folder without a layout can still provide files before the next layout.
-    for (let file = files[i]; file && segment.id.startsWith(`${file.segment}/`); file = files[++i]) append(file);
+    for (let file = files[i]; file && folder.startsWith(`${file.segment}/`); file = files[++i]) append(file);
     fields.push(segment.metadata);
     const ownFile = files[i];
-    if (ownFile?.segment === segment.id) {
+    if (ownFile?.segment === folder) {
       append(ownFile);
       i++;
     }

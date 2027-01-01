@@ -34,9 +34,25 @@ internal sealed record PagePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? LocaleAlternates,
     // Each mounted page package's URL for this request, by npm name (a JsonObject, which no DictionaryKeyPolicy renames).
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? Mounts,
+    // The second prefix of each package that has one, by npm name: { url, paths, except }. Nothing of it without one.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? Placements,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentPayload? Document)
 {
     public string Kind => "page";
+}
+
+/// <summary>A layout sent before its page's loaders are done (<c>AnswerInParts</c>): a line of its own.</summary>
+internal sealed record LayoutPayload(
+    string Version,
+    string Page,
+    IReadOnlyList<SegmentPayload> Segments,
+    IReadOnlyDictionary<string, object?> Params,
+    JsonObject? Mounts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? Placements,
+    string? Locale)
+{
+    [JsonPropertyOrder(-1)]
+    public string Kind => "layout";
 }
 
 internal sealed record RedirectPayload(string Location, string Version)
@@ -61,6 +77,8 @@ internal sealed record DocumentPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? InstantLoading = null,
     // Folders below the app directory for mounts with groups or parameters. An empty map confirms literal mounts.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? MountFolders = null,
+    // The same for the second prefix of a package that has one.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? PlacementFolders = null,
     // NetjesLocalizationOptions.RouteParameter when different from the default, lang.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocaleParameter = null,
     // Only when the first (default) culture can be omitted from the URL.

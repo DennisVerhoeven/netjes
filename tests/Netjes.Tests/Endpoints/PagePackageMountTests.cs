@@ -394,4 +394,157 @@ public class PagePackageMountTests
 
         Assert.Equal("path", ex.ParamName);
     }
+
+    private static PagePackagePlacement Office(string prefix) => new(prefix, ["/people", "/settings"], except: ["/people/join"]);
+
+    [Theory]
+    [InlineData("/", false)]
+    [InlineData("/tickets", false)]
+    [InlineData("/people", true)]
+    [InlineData("/People/42?tab=roles#top", true)]
+    [InlineData("/p%65ople", true)]
+    [InlineData("/people%2F42", false)]
+    [InlineData("/people-archive", false)]
+    [InlineData("/tickets?next=/people", false)]
+    [InlineData("/people/join", false)]
+    [InlineData("/people/JOIN/later", false)]
+    [InlineData("/people/joined", true)]
+    [InlineData("/people/[id]", true)]
+    [InlineData("/[section]", false)]
+    public void Covers_ComparesWholeSegments_AndTheLongestPathDecides(string path, bool covered) =>
+        Assert.Equal(covered, Office("/office").Covers(path));
+
+    [Fact]
+    public void Covers_LetsALongerPathPlaceAgainWhatAnExceptionLeaves()
+    {
+        var placement = new PagePackagePlacement("/office", ["/people", "/people/join/requests"], except: ["/people/join"]);
+
+        Assert.False(placement.Covers("/people/join/now"));
+        Assert.True(placement.Covers("/people/join/requests/7"));
+    }
+
+    [Theory]
+    [InlineData(new string[0], new string[0], "names no path")]
+    [InlineData(new[] { "people" }, new string[0], "'people' is no path")]
+    [InlineData(new[] { "/" }, new string[0], "'/' is no path")]
+    [InlineData(new[] { "/people/" }, new string[0], "'/people/' is no path")]
+    [InlineData(new[] { "/people//x" }, new string[0], "'/people//x' is no path")]
+    [InlineData(new[] { "/people/.." }, new string[0], "'/people/..' is no path")]
+    [InlineData(new[] { "/people/[id]" }, new string[0], "'/people/[id]' is no path")]
+    [InlineData(new[] { "/(main)/people" }, new string[0], "'/(main)/people' is no path")]
+    [InlineData(new[] { "/_people" }, new string[0], "'/_people' is no path")]
+    [InlineData(new[] { "/people", "/People" }, new string[0], "'/people' more than once")]
+    [InlineData(new[] { "/people" }, new[] { "/people" }, "'/people' more than once")]
+    [InlineData(new[] { "/people" }, new[] { "/tickets" }, "the exception '/tickets'")]
+    [InlineData(new[] { "/people" }, new[] { "/people/join", "/people/join/now" }, "the exception '/people/join/now'")]
+    public void APlacement_RefusesPathsItCannotPlace(string[] paths, string[] except, string reason) =>
+        Assert.Contains(reason, Assert.Throws<ArgumentException>(() => new PagePackagePlacement("/office", paths, except)).Message);
+
+    [Theory]
+    [InlineData("/desk", "/office", "/office/people/42?tab=roles", "/desk/people/join", "/desk")]
+    [InlineData("/desk", "/desk/office", "/desk/office/people/42?tab=roles", "/desk/people/join", "/desk")]
+    [InlineData("/office/desk", "/(staff)/office", "/office/people/42?tab=roles", "/office/desk/people/join", "/office/desk")]
+    [InlineData("/", "/office", "/office/people/42?tab=roles", "/people/join", "/")]
+    public void Url_GoesUnderThePrefixThatHasThePath(string prefix, string second, string person, string join, string root)
+    {
+        var mount = PagePackageMount.ForTests(TestPagePackage.Descriptor, prefix, Office(second));
+
+        Assert.Equal(person, mount.Url("/people/42?tab=roles").ToString());
+        Assert.Equal(join, mount.Url("/people/join").ToString());
+        Assert.Equal(root, mount.Url("/").ToString());
+        Assert.Equal(prefix == "/" ? "/" : prefix, mount.Pattern);
+        Assert.EndsWith("/office", mount.Placement!.Pattern);
+    }
+
+    [Fact]
+    public void Url_FillsTheValuesOfThePrefixItGoesUnder()
+    {
+        var mount = PagePackageMount.ForTests(TestPagePackage.Descriptor, "/desk", Office("/[tenant]/office"));
+
+        Assert.Equal("/a%2Fb/office/people", mount.Url("/people", new RouteValueDictionary { ["tenant"] = "a/b" }).ToString());
+        Assert.Equal("/desk/tickets", mount.Url("/tickets").ToString());
+        Assert.Contains("is mounted at /[tenant]/office", Assert.Throws<ArgumentException>(() => mount.Url("/people")).Message);
+    }
+
+    [Theory]
+    [InlineData("/desk", "/desk")]
+    [InlineData("/desk", "/(staff)/Desk")]
+    [InlineData("/[tenant]/desk", "/[team]/desk")]
+    public void APlacement_IsRefusedAtTheMountsOwnUrl(string prefix, string second)
+    {
+        var error = Assert.Throws<ArgumentException>(() => PagePackageMount.ForTests(TestPagePackage.Descriptor, prefix, Office(second)));
+
+        Assert.Contains($"places pages at {second}, which is the URL of its own prefix {prefix}", error.Message);
+    }
+
+    [Theory]
+    [InlineData("/desk", "/office")]
+    [InlineData("/desk", "/desk/office")]
+    [InlineData("/office/desk", "/office")]
+    public async Task Render_RendersThePageUnderThePrefixThatHasIt(string prefix, string second)
+    {
+        await using var app = await TestApp.StartAsync(
+            [$"app{prefix}/people/page.tsx"],
+            prepareRoot: root => TestPagePackage.Install(root, ["page.tsx", "people/[id]/page.tsx", "people/join/page.tsx"]),
+            map: a =>
+            {
+                var mount = a.MapPagePackage(TestPagePackage.Descriptor, prefix, Office(second)).Mount;
+                a.MapGet("/person", () => mount.Render("/people/[id]", new { Name = "Ada" }));
+                a.MapGet("/join", () => mount.Render("/people/join"));
+            });
+
+        var person = await app.GetDataJsonAsync("/person");
+        Assert.Equal($"{second}/people/[id]", (string?)person["route"]);
+        Assert.Equal("Ada", (string?)person["props"]?["name"]);
+        Assert.Equal($"{prefix}/people/join", (string?)(await app.GetDataJsonAsync("/join"))["route"]);
+        Assert.Equal($"app{prefix}/people/page.tsx", (string?)(await app.GetDataJsonAsync($"{prefix}/people"))["page"]);
+    }
+
+    [Fact]
+    public async Task Payload_CarriesThePlacement_InDocumentsAndNavigations_WithTheSecondPrefixsUrl()
+    {
+        await using var app = await TestApp.StartAsync(
+            ["app/page.tsx", "app/[tenant]/about/page.tsx"],
+            prepareRoot: root =>
+            {
+                TestPagePackage.Install(root, ["page.tsx", "people/page.tsx", "people/join/page.tsx"]);
+                TestPagePackage.Install(root, ["status/page.tsx"], name: TestPagePackage.Other.Name);
+            },
+            map: a =>
+            {
+                a.MapPagePackage(TestPagePackage.Descriptor, "/desk", Office("/[tenant]/(staff)/office"));
+                a.MapPagePackage(TestPagePackage.Other, "/ops");
+            });
+
+        void AssertPlacement(System.Text.Json.Nodes.JsonNode payload, string? url)
+        {
+            var (name, placement) = Assert.Single(payload["placements"]!.AsObject());
+            Assert.Equal(Help, name);
+            Assert.True(placement!.AsObject().ContainsKey("url"));
+            Assert.Equal(url, (string?)placement["url"]);
+            Assert.Equal(["/people", "/settings"], placement["paths"]!.AsArray().Select(p => (string?)p));
+            Assert.Equal(["/people/join"], placement["except"]!.AsArray().Select(p => (string?)p));
+            Assert.Equal("/desk", (string?)payload["mounts"]![Help]);
+        }
+
+        AssertPlacement(await app.GetDataJsonAsync("/acme/office/people"), "/acme/office");
+        AssertPlacement(await app.GetDataJsonAsync("/acme/about"), "/acme/office");
+        AssertPlacement(await app.GetDataJsonAsync("/desk"), null);
+        await app.GetDocumentAsync("/a%20b/office/people");
+        AssertPlacement(app.Renderer.LastPayload, "/a%20b/office");
+        Assert.Equal("[tenant]/(staff)/office", (string?)Assert.Single(app.Renderer.LastPayload["document"]!["placementFolders"]!.AsObject()).Value);
+    }
+
+    [Fact]
+    public async Task Payload_HasNothingOfPlacements_WithoutOne()
+    {
+        await using var app = await StartAsync("/(site)/help");
+
+        var data = await app.GetDataJsonAsync("/help");
+        await app.GetDocumentAsync("/help");
+
+        Assert.False(data.AsObject().ContainsKey("placements"));
+        Assert.False(app.Renderer.LastPayload.AsObject().ContainsKey("placements"));
+        Assert.False(app.Renderer.LastPayload["document"]!.AsObject().ContainsKey("placementFolders"));
+    }
 }

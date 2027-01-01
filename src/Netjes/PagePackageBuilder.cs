@@ -9,20 +9,41 @@ namespace Netjes.Routing;
 /// A page package's mount, which <c>MapPagePackage</c> returns. Endpoints mapped through it map below the mount's URL,
 /// and conventions on it (<c>RequireAuthorization()</c>, <c>ExcludeFromExport()</c>) apply to the package's own
 /// endpoints: its file pages and what is mapped through the mount. They do not reach the app's own pages under the
-/// prefix; the conventions of a layout loader above them do.
+/// prefix; the conventions of a layout loader above them do. With a placement (<see cref="PagePackagePlacement"/>) they
+/// reach the package's endpoints under both prefixes.
 /// </summary>
 public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConventionBuilder
 {
     private readonly IEndpointRouteBuilder _outer;
     private readonly RouteGroupBuilder _group;
+    private readonly RouteGroupBuilder? _placed;
 
     internal PagePackageBuilder(IEndpointRouteBuilder outer, PagePackageMount mount)
     {
         _outer = outer;
-        _group = outer.MapGroup(mount.Prefix.Template);
         Mount = mount;
+        _group = GroupAt(mount.Prefix);
+        _placed = mount.Placement is { } placement ? GroupAt(placement.Prefix) : null;
         var owner = new PagePackageEndpointMetadata(mount.Package.Name);
-        ((IEndpointConventionBuilder)this).Add(endpoint => endpoint.Metadata.Add(owner));
+        mount.Conventions.Add(endpoint => endpoint.Metadata.Add(owner));
+    }
+
+    private RouteGroupBuilder GroupAt(MountPrefix prefix)
+    {
+        var group = _outer.MapGroup(prefix.Template);
+        var owner = new PagePackageEndpointMetadata(Mount.Package.Name, prefix);
+        ((IEndpointConventionBuilder)group).Add(endpoint =>
+        {
+            endpoint.Metadata.Add(owner);
+            if (Mount.Placement is not null && endpoint is RouteEndpointBuilder { RoutePattern: var pattern } && EndpointUrls.Route(pattern, prefix) is var route
+                && Mount.PrefixOf(route) is var right && right != prefix)
+            {
+                throw new InvalidOperationException(
+                    $"'{route}' is mapped under {prefix}, and the placement of '{Mount.Package.Name}' has that path under {right}, where the " +
+                    $"package's links go. Map it with .GroupFor(\"{route}\") on the mount.");
+            }
+        });
+        return group;
     }
 
     /// <summary>Where the package is mounted.</summary>
@@ -33,6 +54,39 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
     /// actions at <c>/_netjes/actions/{name}</c>, each with the mount's conventions.
     /// </summary>
     internal IEndpointRouteBuilder Outer => _outer;
+
+    /// <summary>
+    /// The route group for the package's endpoints at and below <paramref name="path"/>, a path below the mount: it maps
+    /// under the prefix that has the path, which is the placement's for a path the placement covers and the mount's own for
+    /// any other, and has the mount's conventions. <c>mount.GroupFor("/people").MapGet("/people/export", ...)</c> answers
+    /// <c>/office/people/export</c> with a placement of <c>/people</c> at <c>/office</c>, and <c>/desk/people/export</c>
+    /// without one, so a package maps its endpoints one way wherever an app puts them. Without a placement, mapping on the
+    /// mount itself does the same. Conventions on the group are for its endpoints alone.
+    /// </summary>
+    /// <param name="path">The path, starting with <c>/</c>: a route template's start is enough.</param>
+    /// <exception cref="ArgumentException"><paramref name="path"/> does not start with <c>/</c>.</exception>
+    public RouteGroupBuilder GroupFor(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!path.StartsWith('/'))
+        {
+            throw new ArgumentException($"GroupFor(\"{path}\") on the mount of '{Mount.Package.Name}': a path below the mount starts with '/'.", nameof(path));
+        }
+
+        return new PrefixEndpoints(this, Mount.PrefixOf(path) == Mount.Prefix ? _group : _placed!).MapGroup("");
+    }
+
+    /// <summary>One prefix's endpoints, for <see cref="GroupFor"/>: what the group is made from, and so the mount it is of.</summary>
+    internal sealed class PrefixEndpoints(PagePackageBuilder mount, IEndpointRouteBuilder group) : IEndpointRouteBuilder
+    {
+        public PagePackageBuilder Mount => mount;
+
+        public IServiceProvider ServiceProvider => group.ServiceProvider;
+
+        public ICollection<EndpointDataSource> DataSources => group.DataSources;
+
+        public IApplicationBuilder CreateApplicationBuilder() => group.CreateApplicationBuilder();
+    }
 
     /// <summary>
     /// Replaces the package's page at <paramref name="pattern"/> with the app's page in the same folder of the merged tree:
@@ -74,11 +128,12 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
         }
 
         var url = OverridePattern(pattern);
-        if (Mount.Prefix.Below(url) is null)
+        if (Mount.Prefixes.All(prefix => prefix.Below(url) is null))
         {
             throw new ArgumentException(
-                $".Override(\"{pattern}\"): '{url}' is not below the mount of '{name}' at {Mount.Prefix}. An override replaces one " +
-                $"of the package's pages, so its URL pattern starts with the mount's, {Mount.Pattern}.", nameof(pattern));
+                $".Override(\"{pattern}\"): '{url}' is not below the mount of '{name}' at {Mount.Where}. An override replaces one " +
+                $"of the package's pages, so its URL pattern starts with the mount's, {string.Join(" or ", Mount.Prefixes.Select(p => p.Pattern))}.",
+                nameof(pattern));
         }
 
         var routes = services.GetRequiredService<IRouteTableProvider>();
@@ -86,7 +141,7 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
         {
             throw new RouteConflictException(
                 $".Override(\"{pattern}\") on the mount of '{name}': '{page.File}' at '{page.Pattern}' is a page of " +
-                $"'{owner.Name}', mounted at {owner.Mount.Prefix}. Call .Override on that package's mount.");
+                $"'{owner.Name}', mounted at {owner.Mount.Where}. Call .Override on that package's mount.");
         }
 
         sources.AddOverride(url);
@@ -120,7 +175,9 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
     /// visitor that policy refuses the package's not-found with status 404, rather than the app's challenge. The page
     /// renders as without them, and its layout loaders are still authorized one by one before any of them runs. The
     /// mount's own conventions do not reach it, and a mount inside this one that has none of its own takes these. Each call
-    /// adds to the conventions of the ones before. Call it before <c>MapPages()</c>.
+    /// adds to the conventions of the ones before. Call it before <c>MapPages()</c>. With a placement
+    /// (<see cref="PagePackagePlacement"/>), the app's not-found answers the unknown URLs below both prefixes until this is
+    /// called, and the package's does below both after it.
     /// </summary>
     /// <param name="configure">Puts the conventions on the not-found, as on any endpoint: <c>AllowAnonymous()</c>, <c>RequireAuthorization(...)</c>.</param>
     /// <returns>The mount, for more calls.</returns>
@@ -142,38 +199,39 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
                 "Call it before app.MapPages().");
         }
 
-        if (Mount.Pattern == "/")
+        foreach (var prefix in Mount.Prefixes)
         {
-            throw new InvalidOperationException(
-                $".ConfigureNotFound(...) on the mount of '{name}' at {Mount.Prefix}: a mount at the root URL has every unknown URL " +
-                "of the app below it, which the fallback that MapPages() adds answers. Mount the package at a prefix with a " +
-                "URL of its own for a not-found with conventions of its own.");
-        }
+            if (prefix.Pattern == "/")
+            {
+                throw new InvalidOperationException(
+                    $".ConfigureNotFound(...) on the mount of '{name}' at {prefix}: a mount at the root URL has every unknown URL " +
+                    "of the app below it, which the fallback that MapPages() adds answers. Mount the package at a prefix with a " +
+                    "URL of its own for a not-found with conventions of its own.");
+            }
 
-        if (!Mount.Prefix.HasLiteral)
-        {
-            throw new InvalidOperationException(
-                $".ConfigureNotFound(...) on the mount of '{name}' at {Mount.Prefix}: its URL, {Mount.Pattern}, has no literal segment, " +
-                "and a value matches any segment, so the unknown URLs below the app's other mounts and folders would be below this " +
-                "mount too. Mount the package at a prefix with a literal segment, such as /[tenant]/help, for a not-found with " +
-                "conventions of its own.");
-        }
+            if (!prefix.HasLiteral)
+            {
+                throw new InvalidOperationException(
+                    $".ConfigureNotFound(...) on the mount of '{name}' at {prefix}: its URL, {prefix.Pattern}, has no literal segment, " +
+                    "and a value matches any segment, so the unknown URLs below the app's other mounts and folders would be below this " +
+                    "mount too. Mount the package at a prefix with a literal segment, such as /[tenant]/help, for a not-found with " +
+                    "conventions of its own.");
+            }
 
-        if (sources.Mounts.FirstOrDefault(m => m.Mount != Mount && m.Mount.NotFound is not null && SameUrl(m.Mount.Prefix, Mount.Prefix)) is { } other)
-        {
-            throw new InvalidOperationException(
-                $".ConfigureNotFound(...) on the mount of '{name}' at {Mount.Prefix}: '{other.Name}' is mounted at the same URL, " +
-                $"at {other.Mount.Prefix}, and its not-found has conventions already. One endpoint answers the unknown URLs " +
-                "below a URL: configure the not-found on one of the two mounts.");
+            if (sources.Mounts.Where(m => m.Mount != Mount && m.Mount.NotFound is not null).SelectMany(m => m.Mount.Prefixes, (m, at) => (m.Name, At: at))
+                    .FirstOrDefault(m => m.At.HasUrlOf(prefix)) is { Name: not null } other)
+            {
+                throw new InvalidOperationException(
+                    $".ConfigureNotFound(...) on the mount of '{name}' at {prefix}: '{other.Name}' is mounted at the same URL, " +
+                    $"at {other.At}, and its not-found has conventions already. One endpoint answers the unknown URLs " +
+                    "below a URL: configure the not-found on one of the two mounts.");
+            }
         }
 
         Mount.NotFound ??= new NotFoundConventions();
         configure(Mount.NotFound);
         return this;
     }
-
-    /// <summary>Whether two prefixes have one URL: literals in any case, and a value against any value.</summary>
-    private static bool SameUrl(MountPrefix a, MountPrefix b) => a.Below(b.Pattern) == "/" && b.Below(a.Pattern) == "/";
 
     /// <summary>
     /// Writes the package's own generated file at <paramref name="path"/>, for the app the package is developed in: the
@@ -314,11 +372,13 @@ public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConvent
     {
         Mount.Conventions.Add(convention);
         ((IEndpointConventionBuilder)_group).Add(convention);
+        (_placed as IEndpointConventionBuilder)?.Add(convention);
     }
 
     void IEndpointConventionBuilder.Finally(Action<EndpointBuilder> finallyConvention)
     {
         Mount.FinallyConventions.Add(finallyConvention);
         ((IEndpointConventionBuilder)_group).Finally(finallyConvention);
+        (_placed as IEndpointConventionBuilder)?.Finally(finallyConvention);
     }
 }

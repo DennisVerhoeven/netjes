@@ -300,7 +300,7 @@ it('lets the document handle errors on the original page after invalidation', as
   expect(screen.queryByText('Home')).toBeNull();
 });
 
-it.each([{locale: 42}, {mounts: {pkg:'//outside'}}])('rejects invalid layout context %j', fields => {
+it.each([{locale: 42}, {mounts: {pkg:'//outside'}}, {placements: {pkg:{url:'//outside',paths:['/x'],except:[]}}}])('rejects invalid layout context %j', fields => {
   expect(() => parseLayout({page:'app/page.tsx', params:{}, segments:[], version:'1', ...fields})).toThrow();
 });
 

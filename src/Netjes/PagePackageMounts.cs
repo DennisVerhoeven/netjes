@@ -19,7 +19,7 @@ public sealed class PagePackageMounts
 
     /// <summary>
     /// The mounts a package's own tests give its services in place of an app's: the same lookup, from the mounts made with
-    /// <see cref="PagePackageMount.ForTests"/>, in the order given. No app starts, and nothing is routed.
+    /// <see cref="PagePackageMount.ForTests(PagePackage, string)"/>, in the order given. No app starts, and nothing is routed.
     /// </summary>
     /// <exception cref="ArgumentException">One package is in the list twice: an app mounts a package once.</exception>
     public static PagePackageMounts ForTests(params PagePackageMount[] mounts)

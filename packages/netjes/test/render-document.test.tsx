@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { CSP_SCRIPT_HASHES, DEFERRED_BOOTSTRAP } from '../src/deferred.ts';
 import type { ErrorPageProps, LayoutProps } from '../src/modules.ts';
 import { mounted } from '../src/mounted.tsx';
-import { DATA_ELEMENT_ID, type PageKind, type Params, type SegmentRef } from '../src/payload.ts';
+import { DATA_ELEMENT_ID, type PageKind, type Params, type Placement, type SegmentRef } from '../src/payload.ts';
 import { usePublicConfig } from '../src/public-config.tsx';
 import { documentPayload } from '../src/render-document.tsx';
 import { useParams, useSharedProps } from '../src/router.tsx';
@@ -447,6 +447,47 @@ describe('renderDocument', () => {
       }
     });
 
+    it("renders a package's pages at its second prefix, and links each page to the prefix that has it", async () => {
+      const placements = { '@acme/help-center': { prefix: '/[tenant]/office', paths: ['/articles'] } };
+      const options = { modules: withHelp, mounts: { '@acme/help-center': '/(marketing)/help' }, placements, params: { tenant: 'acme', slug: 'x' } };
+      const html = await render('@acme/help-center/app/(center)/articles/[slug]/page.tsx', options);
+
+      expect(payloadOf(html)).toMatchObject({
+        route: '/[tenant]/office/articles/[slug]',
+        placements: { '@acme/help-center': { url: '/acme/office', paths: ['/articles'], except: [] } },
+      });
+      expect(html).toContain('<a href="/help">Help home</a>');
+      expect(html).toContain('<a href="/acme/office/articles">All articles</a>');
+    });
+
+    it('renders a file that is around pages of both prefixes at the one the url is below, and at its own prefix without one', () => {
+      const files = ['app/(staff)/layout.tsx', 'pkg/app/layout.tsx', 'pkg/app/not-found.tsx', 'pkg/app/page.tsx', 'pkg/app/people/[id]/page.tsx', 'pkg/app/people/error.tsx'];
+      const segments = (page: string, url?: string, second = '/(staff)/office') =>
+        documentPayload(page, { ...(url ? { url } : {}), mounts: { pkg: '/desk' }, placements: { pkg: { prefix: second, paths: ['/people'] } } }, files, 'app').segments.map((s) => s.id);
+
+      expect(segments('pkg/app/not-found.tsx', '/office/people/7?tab=a')).toEqual(['app/(staff)', 'app/(staff)/office']);
+      expect(segments('pkg/app/not-found.tsx', '/desk/nothing')).toEqual(['app/desk']);
+      expect(segments('pkg/app/not-found.tsx')).toEqual(['app/desk']);
+      expect(segments('pkg/app/people/error.tsx')).toEqual(['app/(staff)', 'app/(staff)/office', 'app/(staff)/office/people']);
+      expect(segments('pkg/app/not-found.tsx', '/desk/office/people/7', '/desk/office')).toEqual(['app/desk']);
+    });
+
+    it('refuses a placement MapPagePackage refuses, and one of a package it does not mount', () => {
+      const payload = (placement: { prefix: string; paths: string[]; except?: string[] }, mounts: Record<string, string> = { '@acme/help-center': '/help' }) =>
+        () => documentPayload('app/page.tsx', { mounts, placements: { '@acme/help-center': placement } }, Object.keys(withHelp), 'app');
+
+      for (const prefix of ['office', '/office/', '/[...rest]', '/_private', '/[tenant]/x/[Tenant]']) {
+        expect(payload({ prefix, paths: ['/articles'] }), prefix).toThrow(`netjes: renderDocument cannot put pages of '@acme/help-center' at '${prefix}'`);
+      }
+      for (const path of ['articles', '/', '/articles/', '/articles/[slug]', '/(center)/articles', '/_articles', '/a b', '/../articles']) {
+        expect(payload({ prefix: '/office', paths: [path] }), path).toThrow(`netjes: renderDocument cannot place '${path}' of '@acme/help-center'`);
+        expect(payload({ prefix: '/office', paths: ['/articles'], except: [path] }), path).toThrow(`netjes: renderDocument cannot place '${path}' of '@acme/help-center'`);
+      }
+      expect(payload({ prefix: '/office', paths: ['/articles'] }, {})).toThrow(
+        "netjes: renderDocument has a placement for '@acme/help-center', which it does not mount: pass its own prefix in mounts too.",
+      );
+    });
+
     it('refuses two layouts of two sources in one folder, as the server does', async () => {
       const twice = { ...withHelp, '/app/(marketing)/help/layout.tsx': page(AboutLayout) };
 
@@ -493,9 +534,11 @@ describe('the route and segments renderDocument sends, for every case in fixture
     status: number;
     segments: SegmentRef[];
     /** Page packages, with their files in their pages folder, app, mounted at their prefix. */
-    packages?: { name: string; prefix: string; files: string[] }[];
+    packages?: { name: string; prefix: string; files: string[]; placement?: NonNullable<RenderDocumentOptions['placements']>[string] }[];
     mounts?: Record<string, string | null>;
     mountFolders?: Record<string, string>;
+    placements?: Record<string, Placement>;
+    placementFolders?: Record<string, string>;
   };
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/segments/cases.json', import.meta.url), 'utf8')) as { cases: SegmentCase[] };
 
@@ -507,15 +550,17 @@ describe('the route and segments renderDocument sends, for every case in fixture
         params: expected.params,
         url: expected.url,
         ...(packages.length > 0 ? { mounts: Object.fromEntries(packages.map((p) => [p.name, p.prefix])) } : {}),
+        placements: Object.fromEntries(packages.flatMap((p) => (p.placement ? [[p.name, p.placement]] : []))),
       },
       [...expected.files, ...packages.flatMap((p) => p.files.map((file) => `${p.name}/app/${file}`))].map((file) => `/${file}`),
       expected.appDir ?? 'app',
       packages.map((p) => ({ name: p.name, pages: 'app' })),
     );
 
-    const { page, route, pageKind, status, params, segments, mounts } = payload;
+    const { page, route, pageKind, status, params, segments, mounts, placements } = payload;
     expect(payload.document.mountFolders).toEqual(expected.mountFolders);
-    expect({ page, route, pageKind, status, params, segments, mounts }).toEqual({
+    expect(payload.document.placementFolders).toEqual(expected.placementFolders);
+    expect({ page, route, pageKind, status, params, segments, mounts, placements }).toEqual({
       page: expected.page,
       route: expected.route,
       pageKind: expected.pageKind,
@@ -523,6 +568,7 @@ describe('the route and segments renderDocument sends, for every case in fixture
       params: expected.params,
       segments: expected.segments,
       mounts: expected.mounts,
+      placements: expected.placements,
     });
   });
 });

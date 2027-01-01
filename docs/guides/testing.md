@@ -76,6 +76,7 @@ The router is a fake. `<Link>`, `router.push` and `router.replace` change the UR
 | `draftMode` | What `useDraftMode()` reports. |
 | `historyState` | The `useHistoryState` values of the history entry on screen, by name: what a navigation carried into it, or an earlier visit left there ([History state](#history-state)). Default none. |
 | `mounts` | The URL of each mounted [page package](page-packages.md) for the page, by npm name and without the base path, as the server sends it: `{ '@acme/help-center': '/help' }`. `null` stands for a prefix the page has no value for. The `Link`, `Form` and hooks of a package's generated file put the URL in front of their hrefs and throw for a package `mounts` leaves out. |
+| `placements` | The pages a package in `mounts` has at a [second prefix](page-packages.md#some-of-the-pages-at-a-second-prefix), as the server sends them: `{ '@acme/help-center': { url: '/office', paths: ['/people'], except: [] } }`. Default none. |
 
 `createTestApp()` returns `{ Wrapper, navigations, queryClient }`. The [React API reference](../reference/react-api.md#createtestapp) has the types.
 
@@ -308,6 +309,7 @@ The server adds the following to a page's document, and a test cannot pass them.
 | `lang` | `<html lang>`. Default `en`. |
 | `publicConfig` | What `usePublicConfig()` reads, as the `Netjes:PublicConfig` section. |
 | `mounts` | The page packages the app mounts, by npm name, each at its prefix (above). |
+| `placements` | The second prefix of a package in `mounts`, with its pages there: `{ '@acme/help-center': { prefix: '/(staff)/office', paths: ['/people'] } }`. |
 | `modules` | The pages map, keyed `/app/...`. Default the app's, from the plugin. |
 | `head` | The links to the app's metadata files (`favicon.ico`, `icon*`, `apple-icon*`, the manifest) that the server would send. The document writes them in its head. Default none. |
 | `siteUrl` | The server's `NetjesOptions.SiteUrl`, the base that relative metadata URLs resolve against. Default none. |

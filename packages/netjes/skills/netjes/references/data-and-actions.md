@@ -163,6 +163,7 @@ A mounted page package maps its own loaders, layout loaders, actions and endpoin
 - The app's `generated/netjes.ts` routes the package's pages (`route('/help/contact')`) and holds only what the app maps itself. Run `npx netjes generate` after updating a package.
 - The app's `MapPageLoader`, `MapPageAction` and `MapLayoutLoader` refuse a package's page or layout, naming the mount.
 - A page the app replaces with `.Override` renders with the package's loader, so it reads its props from the package's file: `definePage(pages['/contact'], ...)` with `pages` from `'@acme/help-center/generated'`. The app's own pages under the prefix keep the app's loaders.
+- Writing a package: map a minimal API endpoint with `mount.GroupFor("/people").MapGet("/people/export", ...)`, so it follows its pages when an app puts them at a second prefix.
 - Schemas that both sides read by key, such as an export a package adds with `AddTypeScriptExport`, are in both files. With `appOnly: true` an export is in the app's file alone.
 
 ## JSON endpoints and TanStack Query

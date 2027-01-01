@@ -424,6 +424,8 @@ A page package is a NuGet package and an npm package of one version. Together th
 
 ```csharp
 public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix)
+public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix,
+    PagePackagePlacement placement)
 ```
 
 Mounts the package's pages folder at `prefix`, in folder syntax: `/help`, `/(marketing)/help`, `/support/(desk)/help`, `/[tenant]/help` or `/`.
@@ -454,9 +456,14 @@ The checks run in that order, before the package's files are scanned. An app run
 - A file the conventions refuse, such as a `global-error` or a `route.ts`.
 - A conflict with another package, or between two packages' layouts in one folder. See [Route errors](#route-errors).
 
+With a [`PagePackagePlacement`](#pagepackageplacement), some of the package's pages go under a second prefix. Each page is at one of the two. A layout or boundary is under each prefix that has a page in or below its folder, and at the outer one alone when one prefix is inside the other and the folder is around all the pages there.
+
+- Two prefixes with one URL throw `ArgumentException`.
+- A page of the outer prefix can be inside the inner one, in the package's files of its own folders. Two of the package's pages at one address throw `RouteConflictException`, which names both prefixes.
+
 An app page of the same shape as one of the package's pages is held until `MapPages()`, which throws it. `MapPageLoader` and `MapLayoutLoader` throw for that page's URL too. Call `MapPagePackage` on the app, before `MapPages()` and once per package. Inside a `MapGroup`, after `MapPages()`, or for a package mounted already, it throws `InvalidOperationException`.
 
-An unknown URL below the mount renders the not-found of the mount's folder, inside the layouts there, with status 404. That is the package's own `not-found.tsx` inside its layout and the app's layouts above the mount, or else the nearest not-found above.
+An unknown URL below the mount renders the not-found of the mount's folder, inside the layouts there, with status 404. That is the package's own `not-found.tsx` inside its layout and the app's layouts above the mount, or else the nearest not-found above. A mount with a placement does this once it has [`ConfigureNotFound`](#pagepackagebuilder), below both prefixes. Until then the app's `not-found.tsx` renders.
 
 - `Page.NotFound()` from an app page whose folders do not reach the mount, such as `app/[[...slug]]/page.tsx`, renders the same. The exception is a page whose own nearest not-found is at the mount's URL or below, such as `app/(x)/help/not-found.tsx` under a mount at `/help`.
 - A page inside the mount's folder renders its own nearest not-found, as every page does.
@@ -482,6 +489,7 @@ namespace Netjes.Routing;
 public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConventionBuilder
 {
     public PagePackageMount Mount { get; }
+    public RouteGroupBuilder GroupFor(string path);
     public PagePackageBuilder Override(string pattern);
     public PagePackageBuilder WriteTypes(string path);
     public PagePackageBuilder AddTypeScriptExport(string group, string key, IReadOnlyDictionary<string, Type> slots);
@@ -500,6 +508,14 @@ public static PagePackageBuilder MapHelpCenter(this IEndpointRouteBuilder app, s
     return help;
 }
 ```
+
+`GroupFor(path)` returns the route group for the package's endpoints at and below `path`, a path below the mount. It maps under the prefix that has the path, with the mount's conventions, so a package maps its endpoints one way with and without a [placement](#pagepackageplacement). Conventions on the group are for its endpoints alone.
+
+```csharp
+help.GroupFor("/people").MapGet("/people/export", (PeopleStore store) => TypedResults.File(store.Export(), "text/csv"));
+```
+
+An endpoint mapped under the prefix that does not have its path throws `InvalidOperationException` as the app starts, and the message names the `GroupFor` call.
 
 Netjes's own extensions are scoped to the mount:
 
@@ -602,6 +618,8 @@ That exempts the unknown URLs from the app's fallback policy. A visitor the poli
 - on a mount whose URL has no literal segment, such as `/[tenant]` or `/(site)/[tenant]`, below which the unknown URLs under the app's other mounts and folders are too;
 - when another mount at the same URL already has conventions for its not-found.
 
+On a mount with a placement it covers both prefixes, and both have to meet these rules.
+
 See [ADR 0060](../decisions/0060-the-not-found-below-a-mount-takes-conventions-of-its-own.md).
 
 ### PagePackage
@@ -645,13 +663,15 @@ public sealed class PagePackageMount
     public PagePackage Package { get; }
     public string Folder { get; }
     public string Pattern { get; }
+    public PagePackagePlacement? Placement { get; }
     public Href Url(string path, RouteValueDictionary? values = null);
     public PageResult Render(string path, object? props = null);
     public static PagePackageMount ForTests(PagePackage package, string prefix);
+    public static PagePackageMount ForTests(PagePackage package, string prefix, PagePackagePlacement placement);
 }
 ```
 
-A `PagePackageMount` records where an app mounted a package. `Folder` is the prefix's folders, relative to the app directory: `support/(desk)/help`. `Pattern` is its URL pattern without groups: `/support/help` or `/[tenant]/help`.
+A `PagePackageMount` records where an app mounted a package. `Folder` is the prefix's folders, relative to the app directory: `support/(desk)/help`. `Pattern` is its URL pattern without groups: `/support/help` or `/[tenant]/help`. `Placement` is the [second prefix](#pagepackageplacement) with the pages there, or `null`. `Folder` and `Pattern` are the first prefix's. `Url` and `Render` go to the prefix that has the path.
 
 `Url(path, values)` returns the app's URL of `path`, a URL below the mount. A package's services use it to write links in C#, such as in an email or a cookie's path.
 
@@ -679,7 +699,39 @@ The package writes only the pattern below its mount. The mount adds the app's pr
 
 `ForTests(package, prefix)` makes a mount without an app, for a package's own tests. Services that build URLs from the mount or render a package page run against it, with no routing and no host. `prefix` is any prefix `MapPagePackage` takes: `/help`, `/support/(desk)/help` or `/[tenant]/help`. A prefix that call would refuse throws `ArgumentException`. An app's mounts come from `MapPagePackage`.
 
-Each page payload carries `mounts`: every mounted package's URL for the request, by npm name, such as `/help` or `/acme/help`. The value is `null` when the request has no value for one of the prefix's parameters, or the value is empty, `.` or `..`. The package's links in the browser go below it, see [`mounted`](react-api.md#mounted). An app that mounts nothing sends no `mounts`.
+Each page payload carries `mounts`: every mounted package's URL for the request, by npm name, such as `/help` or `/acme/help`. The value is `null` when the request has no value for one of the prefix's parameters, or the value is empty, `.` or `..`. The package's links in the browser go below it, see [`mounted`](react-api.md#mounted). An app that mounts nothing sends no `mounts`. A package with a placement is in `placements` too, with the second prefix's `url` and the placement's `paths` and `except`.
+
+### PagePackagePlacement
+
+```csharp
+public sealed class PagePackagePlacement
+{
+    public PagePackagePlacement(string prefix, IReadOnlyList<string> paths, IReadOnlyList<string>? except = null);
+
+    public string Pattern { get; }
+    public IReadOnlyList<string> Paths { get; }
+    public IReadOnlyList<string> Except { get; }
+    public bool Covers(string path);
+}
+```
+
+The part of a package that an app puts under a second prefix. [MapPagePackage](#mappagepackage) takes it:
+
+```csharp
+var placement = new PagePackagePlacement("/(staff)/office", ["/people", "/settings"], except: ["/people/join"]);
+app.MapPagePackage(Package, "/desk", placement);
+
+placement.Covers("/people/42?tab=roles");   // true: /office/people/42
+placement.Covers("/people/join");           // false: /desk/people/join
+placement.Covers("/peoples");               // false: whole segments count
+```
+
+- `prefix` is any prefix `MapPagePackage` takes. `Pattern` is its URL pattern without groups.
+- `paths` are the package's paths, as it links to them. Each holds the page there and every page below it. `except` are paths below those that stay under the package's own prefix.
+- Segments are compared whole and in any case. The longest path that holds a page decides, so a path below an exception can be placed again.
+- `Covers(path)` says whether a URL or a pattern of the package is under the second prefix. It leaves out a query and a fragment and decodes each segment.
+
+These throw `ArgumentException`: no path at all, a path that is not `/` and whole literal segments, a path that is there twice, and an exception that is under the package's own prefix without it. See [the guide](../guides/page-packages.md#some-of-the-pages-at-a-second-prefix).
 
 ### PagePackageMounts
 

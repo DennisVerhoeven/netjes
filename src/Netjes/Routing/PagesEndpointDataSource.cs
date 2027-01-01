@@ -96,16 +96,16 @@ internal sealed class PagesEndpointDataSource(
         // URLs, with those alone. In the same last order, the mount's literal or value segments rank its route ahead of
         // the fallback's catch-all, and a mount inside another ahead of the outer one's. Its parameter's name cannot be a
         // prefix's value's, which is an identifier.
-        foreach (var mounted in sources.Mounts)
+        foreach (var (mount, prefix) in sources.Mounts.SelectMany(m => m.Mount.Prefixes, (m, prefix) => (m.Mount, prefix)))
         {
-            if (mounted.Mount.NotFound is not { } conventions)
+            if (mount.NotFound is not { } conventions)
             {
                 continue;
             }
 
             var notFound = new RouteEndpointBuilder(
                 NotFoundHandlers.RenderFallbackAsync,
-                RoutePatternFactory.Parse(mounted.Mount.Prefix.Template + "/{**not-found:nonfile}"),
+                RoutePatternFactory.Parse(prefix.Template + "/{**not-found:nonfile}"),
                 order: int.MaxValue)
             {
                 DisplayName = "Page not found",

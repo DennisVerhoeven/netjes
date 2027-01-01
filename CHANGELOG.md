@@ -4,6 +4,18 @@ All notable changes to Netjes are recorded here: the `netjes` npm package and th
 
 ## [Unreleased]
 
+## [0.0.10] - 2027-01-01
+
+### Added
+
+- An app can put [some of a page package's pages at a second prefix](docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix): `app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]))`. Each page has one address, its layouts and loaders come with it, and the package's links, forms, router, `Url` and `Render` go to the prefix that has the page. One prefix can be inside the other, with pages of both below it. The package's shell stays on screen while a page at the other prefix loads. An app with one prefix changes nothing.
+- `PagePackageBuilder.GroupFor(path)` gives the route group of the prefix that has a path. A package that lets apps place its pages maps its minimal API endpoints with it.
+- `createTestApp` and `renderDocument` take `placements`, and `netjes routes --json` gives each package's `placement`.
+
+### Changed
+
+- A layout starts anew when you go to a page in another folder, also where both folders' `layout.tsx` export one component. Without a `loading.tsx`, or with instant loading off, React kept that component with its state. To keep state between the two, put one layout in a folder above both.
+
 ### Security
 
 - `netjes new` asks for Vite 8.3.7 or later. Up to 8.3.6, anyone who could reach a running Vite dev server over the network could run code on that machine ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)). In an app you already have, run `npm update vite`. An app in production doesn't run the dev server.
@@ -324,7 +336,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.10...HEAD
+[0.0.10]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7

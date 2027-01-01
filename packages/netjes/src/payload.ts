@@ -146,12 +146,20 @@ export type PagePayload = {
    * when the app mounts no package.
    */
   mounts?: Record<string, string | null>;
+  /** The second prefix of each package that has one, by npm name. Left out when no package has. */
+  placements?: Record<string, Placement>;
   /**
    * Client only, never sent: how far the browser clock is ahead of the server's, measured when the payload arrived.
    * Server timestamps plus this offset are browser timestamps.
    */
   clockOffset?: number;
 };
+
+/**
+ * A page package's second prefix: its URL for this request, as `mounts` gives a package's own, and the package's paths
+ * below it, with every page below them. Those in `except` stay below the mount.
+ */
+export type Placement = { url: string | null; paths: string[]; except: string[] };
 
 /** The `<Image>` optimizer: its path and the widths it serves (Netjes:Images). */
 export type ImageConfigInfo = {
@@ -188,6 +196,8 @@ export type DocumentInfo = {
   unprefixedLocales?: string[];
   /** Mount folders relative to appDir for groups and parameters. An empty map confirms all mounts are literal. */
   mountFolders?: Record<string, string>;
+  /** The same for the second prefixes in `placements`. */
+  placementFolders?: Record<string, string>;
   /**
    * No sidecar was ready to render this document, so the server sent it without the page: the client entry renders
    * it instead of hydrating.
@@ -435,6 +445,7 @@ function pagePayload(json: Json): PagePayload {
     );
   }
   if (json.mounts !== undefined && json.mounts !== null) payload.mounts = mounts(json.mounts);
+  if (json.placements !== undefined && json.placements !== null) payload.placements = placements(json.placements);
   if (json.draftMode !== undefined && json.draftMode !== null) {
     if (typeof json.draftMode !== 'boolean') fail('draftMode must be a boolean');
     payload.draftMode = json.draftMode;
@@ -464,6 +475,25 @@ function mounts(value: unknown): Record<string, string | null> {
   const result: Record<string, string | null> = {};
   for (const [name, url] of Object.entries(object(value, 'mounts'))) result[name] = url === null ? null : appPath(url, `mounts.${name}`);
   return result;
+}
+
+function placements(value: unknown): Record<string, Placement> {
+  const paths = (value: unknown, what: string) => strings(value, what).map((path) => appPath(path, what));
+  return Object.fromEntries(
+    Object.entries(object(value, 'placements')).map(([name, item]) => {
+      const what = `placements.${name}`;
+      const { url, ...lists } = object(item, what);
+      return [name, {
+        url: url === null ? null : appPath(url, `${what}.url`),
+        paths: paths(lists.paths, `${what}.paths`),
+        except: paths(lists.except, `${what}.except`),
+      }];
+    }),
+  );
+}
+
+function folders(value: unknown, what: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(object(value, what)).map(([name, folder]) => [name, string(folder, `${what}.${name}`)]));
 }
 
 export function parseNavigationPayload(value: unknown): NavigationPayload {
@@ -550,12 +580,8 @@ export function parseInitialPayload(value: unknown): InitialPayload {
   if (document.siteUrl !== undefined && document.siteUrl !== null) info.siteUrl = string(document.siteUrl, 'document.siteUrl');
   if (document.unprefixedLocales != null) info.unprefixedLocales = strings(document.unprefixedLocales, 'document.unprefixedLocales');
   if (document.localeParameter != null) info.localeParameter = string(document.localeParameter, 'document.localeParameter');
-  if (document.mountFolders != null) {
-    info.mountFolders = Object.fromEntries(
-      Object.entries(object(document.mountFolders, 'document.mountFolders')).map(([name, folder]) =>
-        [name, string(folder, `document.mountFolders.${name}`)]),
-    );
-  }
+  if (document.mountFolders != null) info.mountFolders = folders(document.mountFolders, 'document.mountFolders');
+  if (document.placementFolders != null) info.placementFolders = folders(document.placementFolders, 'document.placementFolders');
   if (document.instantLoading === false) info.instantLoading = false;
   if (document.clientRender !== undefined && document.clientRender !== null) {
     if (typeof document.clientRender !== 'boolean') fail('document.clientRender must be a boolean');
@@ -574,6 +600,7 @@ export function parseLayout(value: unknown) {
     context: {
       ...(json.locale == null ? {} : { locale: languageTag(json.locale, 'locale') }),
       ...(json.mounts == null ? {} : { mounts: mounts(json.mounts) }),
+      ...(json.placements == null ? {} : { placements: placements(json.placements) }),
     },
   };
 }

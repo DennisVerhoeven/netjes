@@ -14,7 +14,8 @@ internal sealed record PageEndpointMetadata(string? Pattern);
 /// files tell the package's endpoints from the app's by it.
 /// </summary>
 /// <param name="Package">The package's npm name.</param>
-internal sealed record PagePackageEndpointMetadata(string Package);
+/// <param name="Prefix">The prefix an endpoint of the mount's route groups is under; null for a page's and a server action's.</param>
+internal sealed record PagePackageEndpointMetadata(string Package, MountPrefix? Prefix = null);
 
 /// <summary>Leaves the antiforgery token out of the payload, so the response can be cached and shared.</summary>
 internal sealed class OmitAntiforgeryTokenMetadata;

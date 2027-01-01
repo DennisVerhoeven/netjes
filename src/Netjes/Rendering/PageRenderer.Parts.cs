@@ -31,7 +31,7 @@ internal sealed partial class PageRenderer
         }
 
         var keys = ReusableKeys(http);
-        if (!route.Segments.Any(s => layoutLoaders.Find(s.Id) != null && !keys.Contains(layoutLoaders.KeyFor(s, http, assets.Version))))
+        if (!route.Segments.Any(s => layoutLoaders.Find(s) != null && !keys.Contains(layoutLoaders.KeyFor(s, http, assets.Version))))
         {
             return await next(call);
         }
@@ -57,9 +57,10 @@ internal sealed partial class PageRenderer
         string line;
         try
         {
-            line = JsonSerializer.Serialize(new { kind = "layout", version = assets.Version, page = route.File,
-                segments, @params = ParamsFor(http, route), mounts = MountsFor(http),
-                locale = http.RequestServices.GetService<LocalizationMarker>() is null ? null : System.Globalization.CultureInfo.CurrentUICulture.Name }, jsonOptions.Value.SerializerOptions);
+            line = JsonSerializer.Serialize(new LayoutPayload(
+                assets.Version, route.File, segments, ParamsFor(http, route), MountsFor(http), PlacementsFor(http),
+                http.RequestServices.GetService<LocalizationMarker>() is null ? null : System.Globalization.CultureInfo.CurrentUICulture.Name),
+                jsonOptions.Value.SerializerOptions);
         }
         finally
         {

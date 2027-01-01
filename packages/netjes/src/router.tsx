@@ -40,7 +40,7 @@ import {
   parseLayout,
 } from './payload.ts';
 import { RouteAnnouncer } from './route-announcer.tsx';
-import { type Preview, PreviewContext, DestinationContext, ViewContext, ErrorBoundary, HydratingContext, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
+import { type Preview, keptLayouts, PreviewContext, DestinationContext, ViewContext, ErrorBoundary, HydratingContext, LayoutDepthContext, RouteTree, asError } from './route-tree.tsx';
 import { type StandardSchemaV1, parseLenient, parseOr, parseWith } from './schema.ts';
 
 export type { NavigationAttempt, NavigationAttemptType, NavigationGuardOptions } from './navigation-guard.ts';
@@ -1016,12 +1016,10 @@ class Navigator {
     const { loader } = this.deps;
     const target = loader.guess?.(url, this.current.payload);
     if (!target) return;
-    const old = this.current.payload.segments;
-    let depth = 0;
-    while (depth < old.length && old[depth]?.id === target.segments[depth]?.id) depth++;
-    const file = target.segments.slice(depth).find(s => s.loading)?.loading ?? target.segments[depth - 1]?.loading;
-    if (!file) return;
-    return loader.load(file).then(Loading => ({ depth, mounts: target.mounts, Loading: Loading as Preview['Loading'] }), () => undefined);
+    const kept = keptLayouts(this.current.payload.segments, target.segments);
+    if (!kept) return;
+    const { loading, ...layouts } = kept;
+    return loader.load(loading).then(Loading => ({ ...layouts, mounts: target.mounts, placements: target.placements, Loading: Loading as Preview['Loading'] }), () => undefined);
   }
 
   trackFormActions(client: ActionClient): ActionClient {
@@ -1063,10 +1061,10 @@ class Navigator {
       const base = { ...preview, ...this.navigation.cover() };
       this.deps.preview(base);
       // A shared template gets a new page key at commit. Anything mounted beneath it would lose its state.
-      if (this.current.payload.segments.slice(0, preview.depth).some(segment => segment.template)) return;
+      if (this.current.payload.segments.slice(0, preview.shared).some(segment => segment.template)) return;
       progress.show = line => {
-        if (line.version !== this.deps.version || line.segments.length <= base.depth) return;
-        const segments = line.segments.slice(base.depth);
+        if (line.version !== this.deps.version || line.segments.length < base.complete) return;
+        const segments = line.segments.slice(base.shared);
         void this.deps.loader.loadRoute({ page: null, segments }).then(modules => {
           if (!this.navigation.owns(signal) || progress.latest !== line || !this.canPreview(options.source)) return;
           const Loading = modules.segments.at(-1)?.Loading ?? base.Loading;

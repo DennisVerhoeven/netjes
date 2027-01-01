@@ -1251,6 +1251,28 @@ describe('social image metadata', () => {
     expect(overridden).not.toContain('<meta property="og:image:type"');
     expect(overridden).not.toContain('<meta property="og:image:alt"');
   });
+
+  it.each([
+    ['where a package has its own files for each prefix there', 'app/desk/./work', 'app/desk/work'],
+    ['a route group called a star', 'app/desk/(*)', 'app/desk/(*)'],
+  ])("keeps an image's place above the layouts below its folder, %s", async (_, id, segment) => {
+    const { createServerRenderer } = await import('../src/server-render.tsx');
+    const renderer = createServerRenderer({
+      '/pkg/app/work/(main)/layout.tsx': async () => ({
+        default: ({ children }: { children: unknown }) => children,
+        metadata: { openGraph: { images: '/main.png' } },
+      }),
+      '/pkg/app/work/(main)/history/page.tsx': async () => ({ default: () => 'History' }),
+    });
+    const html = await renderer.render(JSON.stringify({
+      kind: 'page', route: '/desk/work/history', page: 'pkg/app/work/(main)/history/page.tsx', url: '/desk/work/history',
+      props: {}, params: {}, status: 200, version: 'v1',
+      segments: [{ id: `${id}/(main)`, layout: 'pkg/app/work/(main)/layout.tsx' }],
+      document: { lang: 'en', siteUrl: 'https://example.test', assets: { stylesheets: [], scripts: [], modulePreloads: [] } },
+      fileMetadata: [{ segment, openGraph: { url: '/desk/work/opengraph-image.png', type: 'image/png' } }],
+    }));
+    expect(html).toContain('<meta property="og:image" content="https://example.test/main.png"/>');
+  });
 });
 
 describe('vite build with metadata files', () => {

@@ -83,12 +83,14 @@ function payload(url: string, title: string): PagePayload {
   };
 }
 
-/** A page of the package mounted at /help, under the base path. */
-function helpPayload(path: string, title: string): PagePayload {
+/** A page of the package mounted at /help, under the base path, with its contact page at a prefix of its own if given. */
+function helpPayload(path: string, title: string, contactAt?: string): PagePayload {
+  const prefix = contactAt && path === '/contact' ? contactAt : '/help';
   return {
-    ...payload(`/help${path === '/' ? '' : path}`, title),
+    ...payload(`${prefix}${path === '/' ? '' : path}`, title),
     page: '@acme/help-center/app/page.tsx',
     mounts: { '@acme/help-center': '/help' },
+    ...(contactAt ? { placements: { '@acme/help-center': { url: contactAt, paths: ['/contact'], except: [] } } } : {}),
   };
 }
 
@@ -217,25 +219,26 @@ describe('a base path', () => {
     expect(posted).toHaveBeenCalledTimes(1);
   });
 
-  it("is added in front of a page package's mount, to its links, router, hrefs and forms", async () => {
+  it.each([[undefined], ['/office'], ['/help/office']])(
+    "is added in front of a page package's mount, to its links, router, hrefs and forms (its contact page at %s)", async (contactAt) => {
     const fetched = vi.fn();
     const posted = vi.fn();
     server.use(
-      http.get(`${origin}/base/help/articles`, () => HttpResponse.json(helpPayload('/articles', 'Articles'))),
-      http.get(`${origin}/base/help/contact`, () => {
+      http.get(`${origin}/base/help/articles`, () => HttpResponse.json(helpPayload('/articles', 'Articles', contactAt))),
+      http.get(`${origin}/base${contactAt ?? '/help'}/contact`, () => {
         fetched();
-        return HttpResponse.json(helpPayload('/contact', 'Contact'));
+        return HttpResponse.json(helpPayload('/contact', 'Contact', contactAt));
       }),
       http.post(`${origin}/base/help/feedback`, () => {
         posted('send');
-        return HttpResponse.json(helpPayload('/feedback', 'Sent'));
+        return HttpResponse.json(helpPayload('/feedback', 'Sent', contactAt));
       }),
       http.post(`${origin}/base/help/feedback/delete`, () => {
         posted('delete');
-        return HttpResponse.json(helpPayload('/feedback', 'Deleted'));
+        return HttpResponse.json(helpPayload('/feedback', 'Deleted', contactAt));
       }),
     );
-    const user = await renderApp(helpPayload('/', 'Help'));
+    const user = await renderApp(helpPayload('/', 'Help', contactAt));
 
     expect(screen.getByRole('heading', { name: 'Help at /' })).toBeDefined();
     expect(screen.getByRole('link', { name: 'Articles' }).getAttribute('href')).toBe('/base/help/articles');
@@ -250,7 +253,7 @@ describe('a base path', () => {
     await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: 'contact' }));
     expect(await screen.findByRole('heading', { name: 'Contact at /contact' })).toBeDefined();
-    expect(window.location.pathname).toBe('/base/help/contact');
+    expect(window.location.pathname).toBe(`/base${contactAt ?? '/help'}/contact`);
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('heading', { name: 'Sent at /feedback' })).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Delete' }));

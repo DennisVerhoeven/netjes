@@ -83,6 +83,7 @@ export type ModuleLoaderOptions = {
   /** Accepted language prefixes when the first (default) language can omit its prefix. */
   unprefixedLocales?: string[];
   mountFolders?: Record<string, string>;
+  placementFolders?: Record<string, string>;
   packages?: readonly { name: string; pages: string }[];
   /**
    * Reject a failed import with a {@link ModuleLoadError} that names the app's file. The client entry turns it on. The

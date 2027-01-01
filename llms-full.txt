@@ -126,7 +126,7 @@ Edit a page and Vite updates the browser. Edit the C# and `dotnet watch` applies
 - **Routing** with the App Router file conventions: layouts, templates, route groups, dynamic, catch-all and optional catch-all segments, parallel and intercepting routes, and `loading`, `error`, `not-found`, `forbidden` and `unauthorized` boundaries. Each page has one URL. Missing addresses get redirects and 410 responses (`MapNotFoundHandler`). The client router prefetches, restores back and forward from memory, and announces and focuses after navigating to another page. Base paths and locale routing redirect to the visitor's locale, can leave the default locale without a prefix, and add `hreflang` alternates. [Routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md)
 - **Data loading** in C#: page loaders, shared props for every page and public configuration read at runtime. Layout loaders are skipped on navigations within their section. TanStack Query is seeded from the loader, so queries render on the server. [Data loading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/data-loading.md)
 - **Server actions and forms.** Actions are C# endpoints with typed references and DataAnnotations validation. `<Form>` falls back to a plain post without JavaScript. Antiforgery, same-origin checks, revalidation, uploads and downloads are included. [Actions and forms](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md)
-- **Page packages.** An npm and NuGet package pair supplies pages, layouts, loaders and actions. One C# call mounts it at a prefix and merges its pages into the app's folders. The app's Vite and Tailwind build builds them. Links follow the mount, the package has its own generated file, and the app can replace one of its pages. [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md)
+- **Page packages.** An npm and NuGet package pair supplies pages, layouts, loaders and actions. One C# call mounts it at a prefix and merges its pages into the app's folders. The app's Vite and Tailwind build builds them. Links follow the mount, the package has its own generated file, and the app can replace one of its pages or put some of them at a second prefix. [Page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md)
 - **Rendering and streaming.** Documents stream. `Page.Defer` handles slow values. `loading.tsx` and Suspense show fallbacks. Crawlers get complete documents. `dynamic()` loads a component on demand, and `clientOnly()` renders it only in the browser. In production the browser renders a page itself while no Node process is ready. [Rendering and streaming](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/rendering-and-streaming.md)
 - **Caching.** Pages are output-cached, with static and render-time cache tags (`WithCacheTags`, `IPageCacheTags`). Revalidate by tag or path from actions or from anywhere. Draft mode bypasses the cache. `.CacheQueryKeys` keeps query strings a page does not read out of it. [Caching](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/caching.md)
 - **Metadata** from page files or from C#: titles with templates, descriptions, and Open Graph, Twitter and robots tags. Static and generated social images sit beside routes (`opengraph-image`, `twitter-image`). Icons and a web app manifest are files in `app/`. Also `viewport`, absolute URLs from one `SiteUrl`, a sitemap and `robots.txt` from the route table, and `<Script>`. [Metadata](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md)
@@ -172,7 +172,7 @@ The three are released together under one version. An app uses the same version 
 
 ## Status
 
-Netjes is at 0.0.9. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
+Netjes is at 0.0.10. Until 1.0, a new version can change the API. The [changelog](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/CHANGELOG.md) says what changed and what to do about it.
 
 Not supported:
 
@@ -220,7 +220,7 @@ npx netjes new my-app --package-manager npm
 `netjes new` copies the app template into `my-app`, runs `npm install` in it and prints where things are:
 
 ```text
-Created MyApp in my-app (using the Netjes 0.0.9 packages)
+Created MyApp in my-app (using the Netjes 0.0.10 packages)
 
   app/                 the pages: page.tsx is /, about/page.tsx is /about, layout.tsx wraps them
   components/          React components, each with a Vitest test
@@ -748,7 +748,7 @@ The image restores `Netjes` from NuGet and fetches `netjes` from the npm registr
 
 Add Netjes to an existing ASP.NET Core project in these steps:
 
-1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.9`. The package adds build targets that:
+1. Reference the NuGet package: `dotnet add package Netjes --version 0.0.10`. The package adds build targets that:
 
    - add `using Netjes` when `ImplicitUsings` is on;
    - keep `node_modules`, `dist` and Playwright's output folders out of the build;
@@ -772,10 +772,10 @@ Add Netjes to an existing ASP.NET Core project in these steps:
    }
    ```
 
-   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.9 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.9/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
+   Install `netjes` at the same version as the NuGet package. The versions below match the [0.0.10 template](https://github.com/DennisVerhoeven/netjes/blob/v0.0.10/packages/netjes/template/package.json); keep a lockfile to make installs reproducible. The Playwright suite's package is installed with the suite, as [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) says.
 
    ```bash
-   npm install netjes@0.0.9 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
+   npm install netjes@0.0.10 'react@^19.3.1' 'react-dom@^19.3.1' 'zod@^4.6.7' '@tanstack/react-query@^5.105.0'
    npm install -D 'vite@^8.3.7' 'typescript@^7.0.2' '@types/node@^22.20.5' '@types/react@^19.3.0' '@types/react-dom@^19.3.0' 'tailwindcss@^4.3.3' '@tailwindcss/vite@^4.3.3' \
      'vitest@^5.0.5' 'jsdom@^30.1.3' '@testing-library/react@^16.3.3' '@testing-library/dom@^10.4.2' '@testing-library/user-event@^14.6.8'
    ```
@@ -883,7 +883,7 @@ Add Netjes to an existing ASP.NET Core project in these steps:
 7. Run `npx netjes generate`. It writes `generated/netjes.ts` from the C# types. In development the app also rewrites the file at startup when the C# types changed. Commit it.
 8. Start the dev server with `npm run dev` (the `netjes dev` script from step 2) or `npx netjes dev`. It runs the app with `dotnet watch` and Vite hot reloading on `http://localhost:5080`, unless `ASPNETCORE_URLS` says otherwise.
 
-Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.9 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
+Open `http://localhost:5080` to see “Hello from Netjes”. `npx netjes info` should report the SDK and Node versions, Netjes 0.0.10 for both packages, the Vite config and the app directory. It checks: Node.js and the SDK, the installed packages and their versions, the Vite config and the `app/` folder. [Vite plugin](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/vite-plugin.md) lists the plugin's options, including how to turn off Tailwind CSS, the query client or the Vitest defaults. [The test project](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-test-project) explains how to add the C# test project a new app has, and [the suite of a new app](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/testing.md#the-suite-of-a-new-app) explains its Playwright suite.
 
 See [Existing apps](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/existing-apps.md) to keep existing routes, sign-in and tests.
 See [Upgrading](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/upgrading.md) to move both packages to another version.
@@ -1527,6 +1527,8 @@ The prefix uses folder syntax: literal segments, `[name]` values and `(group)` g
 - The app's layouts above the mount wrap the package's pages.
 
 Each file keeps an id that names its package, such as `@acme/help-center/app/contact/page.tsx`. Errors, `netjes routes` and telemetry use it. The app's `route()` and `Href` cover the package's pages at their URLs, prefix values first: `route('/[tenant]/help/contact', { tenant })`.
+
+An app can also put [some of a package's pages at a second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix).
 
 An app page of the same shape as a package's page stops `MapPages()`, and the error names both files. `.Override(pattern)` on the mount names the app page that replaces the package's page:
 
@@ -3700,6 +3702,7 @@ Why page packages work this way:
 - [ADR 0050](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0050-a-page-package-ships-sources-that-the-app-builds.md): the build.
 - [ADR 0051](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0051-a-page-package-has-a-generated-file-of-its-own.md): the generated files and links.
 - [ADR 0052](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0052-a-page-package-whose-versions-do-not-fit-stops-the-app.md): versions.
+- [ADR 0089](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0089-a-page-package-can-have-some-of-its-pages-at-a-second-prefix.md): some of the pages at a second prefix.
 
 ## Mounting a package
 
@@ -3814,6 +3817,52 @@ Files that clash stop the app, and the message names both:
 - A package's `global-error.tsx`, `route.ts` and an intercepting folder that climbs above the mount are refused.
 
 The `overlap` route warning also covers a literal page next to a parameter page, when one is the app's and the other the package's. The app's `app/help/[section]/page.tsx` next to the package's `settings/page.tsx` at `/help/settings` is warned, whichever side is which. Without the warning, a package update that adds a page would take a URL from the app silently. See [Route warnings](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#two-pages-that-match-the-same-urls).
+
+## Some of the pages at a second prefix
+
+An app can put part of a package somewhere else. Here the daily work of a back office is at `/desk`, and its people and settings are at `/office`:
+
+```csharp
+app.MapBackOffice("/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]));
+```
+
+| The package's page | Its address |
+|---|---|
+| `/` and `/orders/[id]` | `/desk` and `/desk/orders/7` |
+| `/people` and `/people/[id]` | `/office/people` and `/office/people/42` |
+| `/settings/theme` | `/office/settings/theme` |
+| `/people/join`, the exception | `/desk/people/join` |
+
+The package's extension passes the placement on to `MapPagePackage`. See [Letting an app place your pages](#letting-an-app-place-your-pages).
+
+- Write the paths as the package links to them: whole literal segments, without its route groups. Each one is the page there and every page below it. Where a placed path and an exception both hold a page, the longest decides.
+- The second prefix takes everything the first does: groups, values, a place beside the first (`/office`), inside it (`/desk/office`) or around it (`/office` for a package mounted at `/office/desk`).
+- Each page has one address. `/desk/people` is free, and the app can have a page of its own there.
+- The package's links, forms, router and redirects go to the prefix that has the page. The package writes the same paths as before, and its generated file does not change. Run `npx netjes generate` for the app's own file, which routes each page at its new address.
+
+The package's folders follow their pages. Its `layout.tsx` is at `/desk` and at `/office`, because both have pages below it. It is one file with one layout loader, which runs under its own conventions at either address. The client router keeps a layout on screen while you stay under one prefix, and renders it anew when you go to the other. Until that page arrives, the layout you leave stays around its [`loading.tsx`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads), with the data it has. The new one starts with its own props and no state of the old one.
+
+One prefix can be inside the other, and a page of the outer one can be inside the inner one. With the prefixes `/desk` and `/desk/work`, the package's own `/work/history` is at `/desk/work/history`, beside `/desk/work/people`:
+
+| The package's file | The pages it is around |
+|---|---|
+| `layout.tsx` | all of them, once, at `/desk` |
+| `work/layout.tsx` | `/desk/work/history`, and not `/desk/work/people` |
+| `people/layout.tsx` | `/desk/work/people` |
+
+A package's file is around the package's pages in and below its own folder, wherever their addresses are. The app's files in `app/desk/work/` are around the pages of both prefixes there. A page of the app in that folder renders inside the package's files whose folder is nearest, those of the inner prefix when both are as near.
+
+An app's layouts wrap the pages in the folders they are in. Put `app/(staff)/layout.tsx` around the second prefix alone with `/(staff)/office`. Protect both addresses: conventions on the mount reach both, and a layout loader of the app above `/desk` does not cover `/office`.
+
+`.Override` takes the address the app links to, `/office/people`, and the app's page goes in that folder. An unknown URL below either prefix renders the app's `not-found.tsx`, until the mount has [`ConfigureNotFound`](#404-and-error-pages-under-a-mount), which then covers both.
+
+These stop the app:
+
+- two prefixes with one URL, such as `/desk` and `/(staff)/desk`;
+- a path with a value, a group or a slash at the end, one that is there twice, and an exception that is not below a placed path;
+- two pages of the package at one address: with a second prefix `/desk/office`, its `office/people/page.tsx` at the first one and its `people/page.tsx` at the second are both `/desk/office/people`.
+
+One case to avoid: with one prefix inside the other, a parallel slot's page with a parameter (`@side/[...rest]/page.tsx`) in a folder around both can also match the pages of the inner prefix.
 
 ## Replacing a page
 
@@ -4094,6 +4143,27 @@ Build every URL the C# side writes, such as a redirect, an email or a cookie's p
 An endpoint of the package renders one of its own pages with `mount.Render`, for example a form shown again after a rate limiter refused it. Write the pattern below the mount: `mount.Render("/sign-in", props)` renders `/help/sign-in` where the package is mounted at `/help`, wherever the app put it.
 
 Set `DrawsItsOwnShell` on the descriptor when the package's layout draws a whole page. Set `RequiresNonce` when its pages stream (`Page.Defer`, or a Suspense boundary still waiting when the shell goes out).
+
+### Letting an app place your pages
+
+Take a [`PagePackagePlacement`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#pagepackageplacement) in your extension and pass it on. Map each minimal API endpoint with `GroupFor`, which gives the route group of the prefix that has the path:
+
+```csharp
+public static PagePackageBuilder MapBackOffice(this IEndpointRouteBuilder app, string prefix, PagePackagePlacement? placement = null)
+{
+    var office = placement is null
+        ? app.MapPagePackage(BackOfficePackage.Package, prefix)
+        : app.MapPagePackage(BackOfficePackage.Package, prefix, placement);
+
+    office.MapPageLoader("/people", (PeopleStore store) => Page.Props(new PeopleProps(store.All())));   // at either prefix
+    office.GroupFor("/people").MapGet("/people/export", (PeopleStore store) => TypedResults.File(store.Export(), "text/csv"));
+    return office;
+}
+```
+
+`MapPageLoader`, `MapPageAction`, `MapLayoutLoader` and `MapAction` stay on the builder and find the prefix themselves. An endpoint mapped on the builder itself is below the first prefix. When the placement has its path, the app stops with a message that names the `GroupFor` call, because the package's links go to the other prefix.
+
+Build URLs with `mount.Url(path)` and render with `mount.Render(path)`, as always. Both pick the prefix. `mount.Pattern` is the first prefix alone, so do not put a path behind it yourself.
 
 ### Its generated file
 
@@ -7045,6 +7115,7 @@ The router is a fake. `<Link>`, `router.push` and `router.replace` change the UR
 | `draftMode` | What `useDraftMode()` reports. |
 | `historyState` | The `useHistoryState` values of the history entry on screen, by name: what a navigation carried into it, or an earlier visit left there ([History state](#history-state)). Default none. |
 | `mounts` | The URL of each mounted [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md) for the page, by npm name and without the base path, as the server sends it: `{ '@acme/help-center': '/help' }`. `null` stands for a prefix the page has no value for. The `Link`, `Form` and hooks of a package's generated file put the URL in front of their hrefs and throw for a package `mounts` leaves out. |
+| `placements` | The pages a package in `mounts` has at a [second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix), as the server sends them: `{ '@acme/help-center': { url: '/office', paths: ['/people'], except: [] } }`. Default none. |
 
 `createTestApp()` returns `{ Wrapper, navigations, queryClient }`. The [React API reference](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#createtestapp) has the types.
 
@@ -7277,6 +7348,7 @@ The server adds the following to a page's document, and a test cannot pass them.
 | `lang` | `<html lang>`. Default `en`. |
 | `publicConfig` | What `usePublicConfig()` reads, as the `Netjes:PublicConfig` section. |
 | `mounts` | The page packages the app mounts, by npm name, each at its prefix (above). |
+| `placements` | The second prefix of a package in `mounts`, with its pages there: `{ '@acme/help-center': { prefix: '/(staff)/office', paths: ['/people'] } }`. |
 | `modules` | The pages map, keyed `/app/...`. Default the app's, from the plugin. |
 | `head` | The links to the app's metadata files (`favicon.ico`, `icon*`, `apple-icon*`, the manifest) that the server would send. The document writes them in its head. Default none. |
 | `siteUrl` | The server's `NetjesOptions.SiteUrl`, the base that relative metadata URLs resolve against. Default none. |
@@ -9118,11 +9190,12 @@ Each component and hook reads the package's URL for the page on screen from the 
 |---|---|
 | `/articles` | `/help/articles` at a mount `/help`; `/acme/help/articles` for the tenant `acme` under `/[tenant]/help` |
 | `/` | The mount itself |
+| `/people/7` | `/office/people/7` where the app put `/people` at a [second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix), `/office` |
 | `?page=2`, `#top` | Unchanged: a link within the page on screen |
 
 Each render reads the mount of its own page, so two renders at once, for two tenants, each link below their own tenant's mount.
 
-- `usePathname` returns the path below the mount: `/articles` for `/help/articles`, and `/` for the mount itself. A page outside the mount gets its whole path.
+- `usePathname` returns the path below the mount: `/articles` for `/help/articles`, and `/` for the mount itself. A page outside the mount gets its whole path. At a second prefix it is the path below that one: `/people/7` for `/office/people/7`. The address a placed page would have had below the mount is not the package's, so a page of the app there gets its whole path.
 - `useHref` returns an href below the mount, under the base path. Use it for a plain `<a>`, another attribute, or a `fetch` of a mount-relative `endpointUrl()`.
 - `aria-current` works as on the core `<Link>`.
 
@@ -9138,7 +9211,7 @@ Link to another site, or to the app's own pages, with the core `Link`, as for th
 
 Two more errors:
 
-- A page has no value for one of the prefix's parameters, such as a page outside a `/[tenant]/help` mount. Every component and hook except `usePathname` then throws `netjes: '<name>' is mounted at a prefix with a value, and this page has none for it`.
+- A page has no value for one of the prefix's parameters, such as a page outside a `/[tenant]/help` mount. Every component and hook except `usePathname` then throws `netjes: '<name>' is mounted at a prefix with a value, and this page has none for it`. With a second prefix, only a link to the prefix without a value throws.
 - The app did not mount the package. Every one of them then throws `netjes: the page package '<name>' is not mounted`.
 
 ### Payload types
@@ -9256,6 +9329,7 @@ type TestAppOptions = {
   navigation?: NavigationState;     // what useNavigation() returns, default idle
   antiforgery?: AntiforgeryToken | false; // the token <Form method="post"> adds; false for none
   mounts?: Record<string, string | null>;  // each mounted page package's URL, as the payload's mounts: { '@acme/help-center': '/help' }
+  placements?: Record<string, { url: string | null; paths: string[]; except: string[] }>; // the pages a package in mounts has at a second prefix
   historyState?: Record<string, unknown>;  // the useHistoryState values of the entry on screen, default none
   actions?: Record<string, (input: unknown) => TestActionAnswer | Promise<TestActionAnswer>>;
 };
@@ -9329,6 +9403,7 @@ type RenderDocumentOptions = {
   lang?: string;                                     // <html lang>, default 'en'
   publicConfig?: Record<string, unknown>;            // what usePublicConfig() reads
   mounts?: Record<string, string>;                   // page packages by npm name, at their prefix as MapPagePackage takes it
+  placements?: Record<string, { prefix: string; paths: string[]; except?: string[] }>; // the second prefix of a package in mounts
   modules?: Record<string, () => Promise<unknown>>;  // the pages map, keyed '/app/...' and '/<package>/app/...'; default netjes()'s
   signal?: AbortSignal;                              // stops the render, which rejects with its reason
   head?: DocumentHead;                               // the links to the app's icon and manifest files, { icons, manifest }
@@ -9363,6 +9438,8 @@ A boundary file renders inside the layouts down to its own folder, with a `null`
 
 The payload's `mounts` holds each prefix's URL for `params`, `null` where they lack a value. `url` stays `'/'` unless given. A package's pages folder is the one `netjes({ packages })` lists, or `app`.
 
+`placements` puts some of a package's pages at a second prefix, as a C# `PagePackagePlacement` does: `{ '@acme/help-center': { prefix: '/(staff)/office', paths: ['/people'], except: ['/people/join'] } }`. A not-found or error file in a folder with pages at both prefixes renders at the one `url` is below.
+
 It rejects:
 
 - A file that is not in the pages map, naming the files it can render.
@@ -9370,7 +9447,7 @@ It rejects:
 - A page in or below a folder with a parallel route slot.
 - Props for a layout the page does not have.
 - A file of a package that `mounts` leaves out.
-- A prefix `MapPagePackage` refuses.
+- A prefix or a placement `MapPagePackage` refuses, and a placement of a package that `mounts` leaves out.
 - Segment files of two sources in one folder, as the server does.
 - A DOM environment.
 
@@ -10068,6 +10145,8 @@ A page package is a NuGet package and an npm package of one version. Together th
 
 ```csharp
 public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix)
+public static PagePackageBuilder MapPagePackage(this IEndpointRouteBuilder endpoints, PagePackage package, string prefix,
+    PagePackagePlacement placement)
 ```
 
 Mounts the package's pages folder at `prefix`, in folder syntax: `/help`, `/(marketing)/help`, `/support/(desk)/help`, `/[tenant]/help` or `/`.
@@ -10098,9 +10177,14 @@ The checks run in that order, before the package's files are scanned. An app run
 - A file the conventions refuse, such as a `global-error` or a `route.ts`.
 - A conflict with another package, or between two packages' layouts in one folder. See [Route errors](#route-errors).
 
+With a [`PagePackagePlacement`](#pagepackageplacement), some of the package's pages go under a second prefix. Each page is at one of the two. A layout or boundary is under each prefix that has a page in or below its folder, and at the outer one alone when one prefix is inside the other and the folder is around all the pages there.
+
+- Two prefixes with one URL throw `ArgumentException`.
+- A page of the outer prefix can be inside the inner one, in the package's files of its own folders. Two of the package's pages at one address throw `RouteConflictException`, which names both prefixes.
+
 An app page of the same shape as one of the package's pages is held until `MapPages()`, which throws it. `MapPageLoader` and `MapLayoutLoader` throw for that page's URL too. Call `MapPagePackage` on the app, before `MapPages()` and once per package. Inside a `MapGroup`, after `MapPages()`, or for a package mounted already, it throws `InvalidOperationException`.
 
-An unknown URL below the mount renders the not-found of the mount's folder, inside the layouts there, with status 404. That is the package's own `not-found.tsx` inside its layout and the app's layouts above the mount, or else the nearest not-found above.
+An unknown URL below the mount renders the not-found of the mount's folder, inside the layouts there, with status 404. That is the package's own `not-found.tsx` inside its layout and the app's layouts above the mount, or else the nearest not-found above. A mount with a placement does this once it has [`ConfigureNotFound`](#pagepackagebuilder), below both prefixes. Until then the app's `not-found.tsx` renders.
 
 - `Page.NotFound()` from an app page whose folders do not reach the mount, such as `app/[[...slug]]/page.tsx`, renders the same. The exception is a page whose own nearest not-found is at the mount's URL or below, such as `app/(x)/help/not-found.tsx` under a mount at `/help`.
 - A page inside the mount's folder renders its own nearest not-found, as every page does.
@@ -10126,6 +10210,7 @@ namespace Netjes.Routing;
 public sealed class PagePackageBuilder : IEndpointRouteBuilder, IEndpointConventionBuilder
 {
     public PagePackageMount Mount { get; }
+    public RouteGroupBuilder GroupFor(string path);
     public PagePackageBuilder Override(string pattern);
     public PagePackageBuilder WriteTypes(string path);
     public PagePackageBuilder AddTypeScriptExport(string group, string key, IReadOnlyDictionary<string, Type> slots);
@@ -10144,6 +10229,14 @@ public static PagePackageBuilder MapHelpCenter(this IEndpointRouteBuilder app, s
     return help;
 }
 ```
+
+`GroupFor(path)` returns the route group for the package's endpoints at and below `path`, a path below the mount. It maps under the prefix that has the path, with the mount's conventions, so a package maps its endpoints one way with and without a [placement](#pagepackageplacement). Conventions on the group are for its endpoints alone.
+
+```csharp
+help.GroupFor("/people").MapGet("/people/export", (PeopleStore store) => TypedResults.File(store.Export(), "text/csv"));
+```
+
+An endpoint mapped under the prefix that does not have its path throws `InvalidOperationException` as the app starts, and the message names the `GroupFor` call.
 
 Netjes's own extensions are scoped to the mount:
 
@@ -10246,6 +10339,8 @@ That exempts the unknown URLs from the app's fallback policy. A visitor the poli
 - on a mount whose URL has no literal segment, such as `/[tenant]` or `/(site)/[tenant]`, below which the unknown URLs under the app's other mounts and folders are too;
 - when another mount at the same URL already has conventions for its not-found.
 
+On a mount with a placement it covers both prefixes, and both have to meet these rules.
+
 See [ADR 0060](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0060-the-not-found-below-a-mount-takes-conventions-of-its-own.md).
 
 ### PagePackage
@@ -10289,13 +10384,15 @@ public sealed class PagePackageMount
     public PagePackage Package { get; }
     public string Folder { get; }
     public string Pattern { get; }
+    public PagePackagePlacement? Placement { get; }
     public Href Url(string path, RouteValueDictionary? values = null);
     public PageResult Render(string path, object? props = null);
     public static PagePackageMount ForTests(PagePackage package, string prefix);
+    public static PagePackageMount ForTests(PagePackage package, string prefix, PagePackagePlacement placement);
 }
 ```
 
-A `PagePackageMount` records where an app mounted a package. `Folder` is the prefix's folders, relative to the app directory: `support/(desk)/help`. `Pattern` is its URL pattern without groups: `/support/help` or `/[tenant]/help`.
+A `PagePackageMount` records where an app mounted a package. `Folder` is the prefix's folders, relative to the app directory: `support/(desk)/help`. `Pattern` is its URL pattern without groups: `/support/help` or `/[tenant]/help`. `Placement` is the [second prefix](#pagepackageplacement) with the pages there, or `null`. `Folder` and `Pattern` are the first prefix's. `Url` and `Render` go to the prefix that has the path.
 
 `Url(path, values)` returns the app's URL of `path`, a URL below the mount. A package's services use it to write links in C#, such as in an email or a cookie's path.
 
@@ -10323,7 +10420,39 @@ The package writes only the pattern below its mount. The mount adds the app's pr
 
 `ForTests(package, prefix)` makes a mount without an app, for a package's own tests. Services that build URLs from the mount or render a package page run against it, with no routing and no host. `prefix` is any prefix `MapPagePackage` takes: `/help`, `/support/(desk)/help` or `/[tenant]/help`. A prefix that call would refuse throws `ArgumentException`. An app's mounts come from `MapPagePackage`.
 
-Each page payload carries `mounts`: every mounted package's URL for the request, by npm name, such as `/help` or `/acme/help`. The value is `null` when the request has no value for one of the prefix's parameters, or the value is empty, `.` or `..`. The package's links in the browser go below it, see [`mounted`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#mounted). An app that mounts nothing sends no `mounts`.
+Each page payload carries `mounts`: every mounted package's URL for the request, by npm name, such as `/help` or `/acme/help`. The value is `null` when the request has no value for one of the prefix's parameters, or the value is empty, `.` or `..`. The package's links in the browser go below it, see [`mounted`](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/react-api.md#mounted). An app that mounts nothing sends no `mounts`. A package with a placement is in `placements` too, with the second prefix's `url` and the placement's `paths` and `except`.
+
+### PagePackagePlacement
+
+```csharp
+public sealed class PagePackagePlacement
+{
+    public PagePackagePlacement(string prefix, IReadOnlyList<string> paths, IReadOnlyList<string>? except = null);
+
+    public string Pattern { get; }
+    public IReadOnlyList<string> Paths { get; }
+    public IReadOnlyList<string> Except { get; }
+    public bool Covers(string path);
+}
+```
+
+The part of a package that an app puts under a second prefix. [MapPagePackage](#mappagepackage) takes it:
+
+```csharp
+var placement = new PagePackagePlacement("/(staff)/office", ["/people", "/settings"], except: ["/people/join"]);
+app.MapPagePackage(Package, "/desk", placement);
+
+placement.Covers("/people/42?tab=roles");   // true: /office/people/42
+placement.Covers("/people/join");           // false: /desk/people/join
+placement.Covers("/peoples");               // false: whole segments count
+```
+
+- `prefix` is any prefix `MapPagePackage` takes. `Pattern` is its URL pattern without groups.
+- `paths` are the package's paths, as it links to them. Each holds the page there and every page below it. `except` are paths below those that stay under the package's own prefix.
+- Segments are compared whole and in any case. The longest path that holds a page decides, so a path below an exception can be placed again.
+- `Covers(path)` says whether a URL or a pattern of the package is under the second prefix. It leaves out a query and a fragment and decodes each segment.
+
+These throw `ArgumentException`: no path at all, a path that is not `/` and whole literal segments, a path that is there twice, and an exception that is under the package's own prefix without it. See [the guide](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix).
 
 ### PagePackageMounts
 
@@ -11657,7 +11786,7 @@ It prints:
 - the other endpoints: built-in ones such as `/_netjes/image`, your own minimal API endpoints and the [server actions](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/actions-and-forms.md) at `/_netjes/actions/<name>`;
 - the [route warnings](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#route-warnings), which do not change the exit code.
 
-When the app mounts a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), the table adds a Package column after File. It names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`. A Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix and its overrides. Without a mount, none of this appears.
+When the app mounts a [page package](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), the table adds a Package column after File. It names the package of each page and of each endpoint mapped through its mount, and marks a page the app's file replaces with `(override)`. A Packages list follows the endpoints, with each package's npm and NuGet versions, its prefix, the pages it has at a second one and its overrides. Without a mount, none of this appears.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -11676,7 +11805,7 @@ The report is the only thing on stdout; the build and app output go to stderr, s
   "endpoints": [{ "method": "*", "route": "/healthz", "name": "Health checks", "package": null },
                 { "method": "POST", "route": "/_netjes/actions/help.vote", "name": "Server action help.vote", "package": "@netjes-examples/help-center" }],
   "packages": [{ "name": "@netjes-examples/help-center", "version": "0.0.4", "nuget": "Netjes.Examples.HelpCenter", "nugetVersion": "0.0.4",
-                 "prefix": "/help", "pattern": "/help", "overrides": ["/help/contact"] }],
+                 "prefix": "/help", "pattern": "/help", "placement": null, "overrides": ["/help/contact"] }],
   "warnings": [{ "kind": "overlap", "message": "…", "files": ["app/[id]/page.tsx", "app/[...rest]/page.tsx"] }]
 }
 ```
@@ -11692,6 +11821,7 @@ The report is the only thing on stdout; the build and app output go to stderr, s
 | `nuget`, `nugetVersion` | The NuGet half's name and version. `nuget` is the name the npm half's `netjes` field gives, else the assembly's name. |
 | `prefix` | The mount's prefix in folder syntax, as `MapPagePackage` took it: `/(marketing)/help`. |
 | `pattern` | The mount's URL pattern without route groups: `/help`. |
+| `placement` | The package's [second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#pagepackageplacement), or `null`: its `prefix` and `pattern`, and the `paths` and `except` it was given. |
 | `overrides` | The URL patterns where the app's file replaces a package page. |
 
 A warning's `kind` names one of the [route warnings](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#route-warnings):
@@ -11751,13 +11881,13 @@ Checks the tools and the project, one line each. `✓` marks what is in order, `
 When the app depends on [page packages](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/reference/csharp-api.md#page-packages), npm packages whose `package.json` has a `netjes` field, a line after the Vite config lists them: `✓ page packages: @acme/help-center 1.2.0`. Each problem with one gets a line of its own.
 
 ```text
-netjes 0.0.9 in /home/me/my-shop
+netjes 0.0.10 in /home/me/my-shop
 
 ✓ Node.js 24.15.0
 ✓ .NET SDK 10.0.405 (MyShop.csproj targets net10.0)
 
-✓ npm packages: netjes 0.0.9, vite 8.3.5, react 19.3.1, react-dom 19.3.1
-✓ MyShop.csproj references Netjes 0.0.9, the version of the npm package
+✓ npm packages: netjes 0.0.10, vite 8.4.4, react 19.3.1, react-dom 19.3.1
+✓ MyShop.csproj references Netjes 0.0.10, the version of the npm package
 ✓ vite.config.ts uses netjes()
 ✓ package.json has a build script (dotnet publish runs it)
 ✓ app/ has 2 pages
@@ -12151,7 +12281,7 @@ npm run dev          # http://localhost:5080
 ## Add it to a project
 
 ```bash
-npm install netjes@0.0.9 react react-dom zod @tanstack/react-query
+npm install netjes@0.0.10 react react-dom zod @tanstack/react-query
 npm install -D vite tailwindcss @tailwindcss/vite
 ```
 
@@ -12228,11 +12358,11 @@ The ASP.NET Core half of [Netjes](https://netjes.io), a React framework for apps
 npx netjes new my-app
 ```
 
-This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.9 here; the two are released together):
+This writes an app with both halves set up. To add Netjes to an existing project, install both halves at the same version (0.0.10 here; the two are released together):
 
 ```bash
-dotnet add package Netjes --version 0.0.9
-npm install netjes@0.0.9 react react-dom zod @tanstack/react-query
+dotnet add package Netjes --version 0.0.10
+npm install netjes@0.0.10 react react-dom zod @tanstack/react-query
 ```
 
 ```csharp
@@ -12303,7 +12433,7 @@ Image processing for the [Netjes](https://www.nuget.org/packages/Netjes) `<Image
 ## Install
 
 ```bash
-dotnet add package Netjes.Images.SkiaSharp --version 0.0.9
+dotnet add package Netjes.Images.SkiaSharp --version 0.0.10
 ```
 
 ```csharp
@@ -12339,7 +12469,7 @@ Restrict `Netjes:Images:RemoteHosts` to hosts you trust and leave `AllowSvg` off
 
 ## Versions
 
-Use the same version as `Netjes` (0.0.9 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
+Use the same version as `Netjes` (0.0.10 above). The two are released together. The [images guide](https://github.com/DennisVerhoeven/netjes/blob/main/docs/guides/images.md) covers `<Image>`, the endpoint's limits and `IImageProcessor`. MIT licensed.
 
 <!-- Source: https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/packages/netjes/skills/netjes/SKILL.md -->
 
@@ -12707,6 +12837,7 @@ app.MapHelpCenter("/help");
 - The prefix uses folder syntax: `/help`, `/(marketing)/help`, the same URL inside the `(marketing)` group's layout, or `/[tenant]/help`, where `tenant` is a route value.
 - The package's folder of pages merges into `app/` under the prefix, folder by folder. Its `layout.tsx` at the mount wraps the app's own pages in `app/help/`, and its `(center)` group wraps an app page in `app/help/(center)/`. Link to its pages with `route('/help/articles/[slug]', { slug })`.
 - An app page of the same shape as a package's page stops the app. To replace the package's page, put the app's in the same folder and add `.Override("/help/contact")` to the mount. It renders with the package's loader, so it reads `pages['/contact']` from the package's generated file (`import { pages } from '@acme/help-center/generated'`). The app maps no loader for it. Layouts and boundaries cannot be replaced.
+- An app can put some of a package's pages at a second prefix, when the package's extension takes a `PagePackagePlacement`: `new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"])`. Paths are the package's own, without groups or values, and hold every page below them. Each page then has one address. Link to it there (`/office/people`), put overrides in that folder, and run `npx netjes generate`. The package's own links follow by themselves. One prefix can be inside the other, but two pages at one address stop the app. An app layout loader above one prefix does not cover the other.
 - Conventions on the mount, such as `.RequireAuthorization()`, `.ExcludeFromExport()` and `.ExcludeFromSitemap()`, cover the package's pages and endpoints, not the app's pages under the prefix. Protect those with a layout loader above them. An app layout loader above the mount protects the package's pages too.
 - An unknown URL below the mount renders the package's `not-found.tsx`, once the layout loaders on the way and `MapPages()`'s authorization have authorized the visitor. Those loaders run for the user a page there would have, a package's own sign-in scheme included.
 - Under a fallback policy, an unknown URL is challenged before that. To answer the URLs below the mount with the package's 404, give the mount its own not-found conventions: `.ConfigureNotFound(notFound => notFound.AllowAnonymous())`.
@@ -12906,6 +13037,7 @@ A mounted page package maps its own loaders, layout loaders, actions and endpoin
 - The app's `generated/netjes.ts` routes the package's pages (`route('/help/contact')`) and holds only what the app maps itself. Run `npx netjes generate` after updating a package.
 - The app's `MapPageLoader`, `MapPageAction` and `MapLayoutLoader` refuse a package's page or layout, naming the mount.
 - A page the app replaces with `.Override` renders with the package's loader, so it reads its props from the package's file: `definePage(pages['/contact'], ...)` with `pages` from `'@acme/help-center/generated'`. The app's own pages under the prefix keep the app's loaders.
+- Writing a package: map a minimal API endpoint with `mount.GroupFor("/people").MapGet("/people/export", ...)`, so it follows its pages when an app puts them at a second prefix.
 - Schemas that both sides read by key, such as an export a package adds with `AddTypeScriptExport`, are in both files. With `appOnly: true` an export is in the app's file alone.
 
 ## JSON endpoints and TanStack Query
@@ -13584,6 +13716,7 @@ These records explain why Netjes is built the way it is, for contributors and fo
 - [0086 – An app from before Netjes is checked from packages outside the solution](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0086-an-app-from-before-netjes-is-checked-from-packages-outside-the-solution.md): check the tutorial against a copy of Depot.
 - [0087 – The browser guesses a loading state, the server still owns routing](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0087-the-browser-guesses-a-loading-state.md)
 - [0088 – A navigation's answer can come in parts](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0088-a-navigations-answer-can-come-in-parts.md)
+- [0089 – A page package can have some of its pages at a second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/decisions/0089-a-page-package-can-have-some-of-its-pages-at-a-second-prefix.md): `MapPagePackage` takes a `PagePackagePlacement`, which puts chosen paths of a package under a prefix of their own. Each page has one address, its layouts follow it, and the package keeps one identity, one generated file and its own links.
 
 A decision that a newcomer would not guess, or that was chosen over a real alternative, gets a new record with the next number. An accepted record is not rewritten when the decision changes: a new record supersedes, amends or extends it, and its status line names the record it changes.
 
@@ -13594,6 +13727,18 @@ A decision that a newcomer would not guess, or that was chosen over a real alter
 All notable changes to Netjes are recorded here: the `netjes` npm package and the `Netjes` and `Netjes.Images.SkiaSharp` NuGet packages, which are released together under one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a new version can change the API; its entry says what to do.
 
 ## [Unreleased]
+
+## [0.0.10] - 2027-01-01
+
+### Added
+
+- An app can put [some of a page package's pages at a second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix): `app.MapPagePackage(package, "/desk", new PagePackagePlacement("/office", ["/people", "/settings"], except: ["/people/join"]))`. Each page has one address, its layouts and loaders come with it, and the package's links, forms, router, `Url` and `Render` go to the prefix that has the page. One prefix can be inside the other, with pages of both below it. The package's shell stays on screen while a page at the other prefix loads. An app with one prefix changes nothing.
+- `PagePackageBuilder.GroupFor(path)` gives the route group of the prefix that has a path. A package that lets apps place its pages maps its minimal API endpoints with it.
+- `createTestApp` and `renderDocument` take `placements`, and `netjes routes --json` gives each package's `placement`.
+
+### Changed
+
+- A layout starts anew when you go to a page in another folder, also where both folders' `layout.tsx` export one component. Without a `loading.tsx`, or with instant loading off, React kept that component with its state. To keep state between the two, put one layout in a folder above both.
 
 ### Security
 
@@ -13915,7 +14060,8 @@ Initial release.
 - **Testing.** Vitest defaults in the Vite plugin and `createTestApp()` from `netjes/testing`, with a fake router, seeded queries and fake server actions.
 - **Tooling.** The `netjes` command: `new`, `dev`, `build`, `start`, `generate`, `routes`, `export`, `info` and `agents`. An app template with a C# loader, a validated server action, component tests, Tailwind CSS and Docker files for development and production. `AGENTS.md`, `CLAUDE.md` and a Netjes skill for coding agents in new apps, and `llms.txt` and `llms-full.txt` for the docs. The npm package ships compiled ES modules with type declarations.
 
-[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.10...HEAD
+[0.0.10]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/DennisVerhoeven/netjes/compare/v0.0.6...v0.0.7
@@ -13956,6 +14102,7 @@ Work in progress, what comes next, what is planned without a date, and what Netj
   - [Static](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#social-image-files) and [generated](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/metadata.md#generated-social-images) social images beside routes (`opengraph-image`, `twitter-image`), with optional C# loaders and cache tags.
   - The .NET 10.0.16 runtime and SDK 10.0.405 update.
 
+- **Page packages at two prefixes.** An app can put [some of a package's pages at a second prefix](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/page-packages.md#some-of-the-pages-at-a-second-prefix), and keep one package with one set of links.
 - **Instant loading.** [Loading components](https://raw.githubusercontent.com/DennisVerhoeven/netjes/main/docs/guides/routing.md#while-a-page-loads) appear during client navigation. Pages can opt in to sending layout data before the page.
 
 ## Next

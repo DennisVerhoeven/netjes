@@ -1,5 +1,5 @@
 {
-  "about": "The route and segments the server sends with the document of each case's page: tests/Netjes.Tests/Routing/SegmentFixtureTests.cs requests each url from an app with these files, and test/render-document.test.tsx builds the same payload in TypeScript, as renderDocument in netjes/testing does. A change to either rule fails one of the two until this file says what both send. A new kind of segment file needs a case here. A case's packages are page packages, installed with their files in their pages folder (app) and mounted at their prefix, and its mounts are their URLs. Document mountFolders gives folders relative to the app directory only for groups and parameters; a case without packages has no mounts.",
+  "about": "The route and segments the server sends with the document of each case's page: tests/Netjes.Tests/Routing/SegmentFixtureTests.cs requests each url from an app with these files, and test/render-document.test.tsx builds the same payload in TypeScript, as renderDocument in netjes/testing does. A change to either rule fails one of the two until this file says what both send. A new kind of segment file needs a case here. A case's packages are page packages, installed with their files in their pages folder (app) and mounted at their prefix, and its mounts are their URLs. A package with a placement has part of its pages at a second prefix, which placements gives with its URL. Document mountFolders and placementFolders give folders relative to the app directory only for groups and parameters; a case without packages has no mounts.",
   "guesses": [
     {
       "url": "/en/store", "locale": "en", "localeParameter": "culture", "prefixDefaultLocale": true,
@@ -285,6 +285,157 @@
         { "id": "app/admin/(console)", "layout": "app/admin/(console)/layout.tsx", "depth": 1 },
         { "id": "app/admin/(console)/shop", "layout": "shop/app/layout.tsx", "depth": 2 },
         { "id": "app/admin/(console)/shop/orders", "layout": "orders/app/layout.tsx", "loading": "orders/app/loading.tsx", "depth": 3 }
+      ]
+    },
+    {
+      "name": "a page a page package has at its second prefix",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/(staff)/layout.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/desk",
+          "placement": { "prefix": "/(staff)/office", "paths": ["/people", "/settings"], "except": ["/people/join"] },
+          "files": ["(center)/layout.tsx", "(center)/loading.tsx", "(center)/page.tsx", "(center)/people/layout.tsx", "(center)/people/[id]/page.tsx", "(center)/people/join/page.tsx"]
+        }
+      ],
+      "url": "/office/people/7",
+      "page": "@acme/help-center/app/(center)/people/[id]/page.tsx",
+      "params": { "id": "7" },
+      "route": "/office/people/[id]",
+      "status": 200,
+      "mountFolders": {},
+      "placementFolders": { "@acme/help-center": "(staff)/office" },
+      "mounts": { "@acme/help-center": "/desk" },
+      "placements": { "@acme/help-center": { "url": "/office", "paths": ["/people", "/settings"], "except": ["/people/join"] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/(staff)", "layout": "app/(staff)/layout.tsx", "depth": 0 },
+        { "id": "app/(staff)/office/(center)", "layout": "@acme/help-center/app/(center)/layout.tsx", "loading": "@acme/help-center/app/(center)/loading.tsx", "depth": 1 },
+        { "id": "app/(staff)/office/(center)/people", "layout": "@acme/help-center/app/(center)/people/layout.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "an exception that stays under the package's own prefix",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/(staff)/layout.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/desk",
+          "placement": { "prefix": "/(staff)/office", "paths": ["/people", "/settings"], "except": ["/people/join"] },
+          "files": ["(center)/layout.tsx", "(center)/loading.tsx", "(center)/page.tsx", "(center)/people/layout.tsx", "(center)/people/[id]/page.tsx", "(center)/people/join/page.tsx"]
+        }
+      ],
+      "url": "/desk/people/join",
+      "page": "@acme/help-center/app/(center)/people/join/page.tsx",
+      "params": {},
+      "route": "/desk/people/join",
+      "status": 200,
+      "mountFolders": {},
+      "placementFolders": { "@acme/help-center": "(staff)/office" },
+      "mounts": { "@acme/help-center": "/desk" },
+      "placements": { "@acme/help-center": { "url": "/office", "paths": ["/people", "/settings"], "except": ["/people/join"] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/desk/(center)", "layout": "@acme/help-center/app/(center)/layout.tsx", "loading": "@acme/help-center/app/(center)/loading.tsx", "depth": 1 },
+        { "id": "app/desk/(center)/people", "layout": "@acme/help-center/app/(center)/people/layout.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a second prefix inside a page package's own",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/(staff)/layout.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/desk",
+          "placement": { "prefix": "/desk/office", "paths": ["/people", "/settings"], "except": ["/people/join"] },
+          "files": ["layout.tsx", "loading.tsx", "page.tsx", "not-found.tsx", "people/layout.tsx", "people/[id]/page.tsx", "people/join/page.tsx"]
+        }
+      ],
+      "url": "/desk/office/people/7",
+      "page": "@acme/help-center/app/people/[id]/page.tsx",
+      "params": { "id": "7" },
+      "route": "/desk/office/people/[id]",
+      "status": 200,
+      "mountFolders": {},
+      "placementFolders": {},
+      "mounts": { "@acme/help-center": "/desk" },
+      "placements": { "@acme/help-center": { "url": "/desk/office", "paths": ["/people", "/settings"], "except": ["/people/join"] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/desk", "layout": "@acme/help-center/app/layout.tsx", "loading": "@acme/help-center/app/loading.tsx", "depth": 1 },
+        { "id": "app/desk/office/people", "layout": "@acme/help-center/app/people/layout.tsx", "depth": 3 }
+      ]
+    },
+    {
+      "name": "a page package mounted inside its second prefix",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/(staff)/layout.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/[tenant]/office/desk",
+          "placement": { "prefix": "/[tenant]/office", "paths": ["/people", "/settings"], "except": ["/people/join"] },
+          "files": ["layout.tsx", "loading.tsx", "page.tsx", "not-found.tsx", "people/layout.tsx", "people/[id]/page.tsx", "people/join/page.tsx"]
+        }
+      ],
+      "url": "/acme/office/desk",
+      "page": "@acme/help-center/app/page.tsx",
+      "params": { "tenant": "acme" },
+      "route": "/[tenant]/office/desk",
+      "status": 200,
+      "mountFolders": { "@acme/help-center": "[tenant]/office/desk" },
+      "placementFolders": { "@acme/help-center": "[tenant]/office" },
+      "mounts": { "@acme/help-center": "/acme/office/desk" },
+      "placements": { "@acme/help-center": { "url": "/acme/office", "paths": ["/people", "/settings"], "except": ["/people/join"] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/[tenant]/office", "layout": "@acme/help-center/app/layout.tsx", "loading": "@acme/help-center/app/loading.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a page package's own page inside its second prefix",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/desk/work/template.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/desk",
+          "placement": { "prefix": "/desk/work", "paths": ["/people"], "except": [] },
+          "files": ["layout.tsx", "loading.tsx", "page.tsx", "people/layout.tsx", "people/page.tsx", "work/layout.tsx", "work/loading.tsx", "work/history/page.tsx"]
+        }
+      ],
+      "url": "/desk/work/history",
+      "page": "@acme/help-center/app/work/history/page.tsx",
+      "params": {},
+      "route": "/desk/work/history",
+      "status": 200,
+      "mountFolders": {},
+      "placementFolders": {},
+      "mounts": { "@acme/help-center": "/desk" },
+      "placements": { "@acme/help-center": { "url": "/desk/work", "paths": ["/people"], "except": [] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/desk", "layout": "@acme/help-center/app/layout.tsx", "loading": "@acme/help-center/app/loading.tsx", "depth": 1 },
+        { "id": "app/desk/./work", "layout": "@acme/help-center/app/work/layout.tsx", "template": "app/desk/work/template.tsx", "loading": "@acme/help-center/app/work/loading.tsx", "depth": 2 }
+      ]
+    },
+    {
+      "name": "a page at a second prefix that other pages of the package are inside",
+      "files": ["app/layout.tsx", "app/page.tsx", "app/desk/work/template.tsx"],
+      "packages": [
+        {
+          "name": "@acme/help-center", "prefix": "/desk",
+          "placement": { "prefix": "/desk/work", "paths": ["/people"], "except": [] },
+          "files": ["layout.tsx", "loading.tsx", "page.tsx", "people/layout.tsx", "people/page.tsx", "work/layout.tsx", "work/loading.tsx", "work/history/page.tsx"]
+        }
+      ],
+      "url": "/desk/work/people",
+      "page": "@acme/help-center/app/people/page.tsx",
+      "params": {},
+      "route": "/desk/work/people",
+      "status": 200,
+      "mountFolders": {},
+      "placementFolders": {},
+      "mounts": { "@acme/help-center": "/desk" },
+      "placements": { "@acme/help-center": { "url": "/desk/work", "paths": ["/people"], "except": [] } },
+      "segments": [
+        { "id": "app", "layout": "app/layout.tsx", "depth": 0 },
+        { "id": "app/desk", "layout": "@acme/help-center/app/layout.tsx", "loading": "@acme/help-center/app/loading.tsx", "depth": 1 },
+        { "id": "app/desk/work", "template": "app/desk/work/template.tsx" },
+        { "id": "app/desk/work/people", "layout": "@acme/help-center/app/people/layout.tsx", "depth": 3 }
       ]
     }
   ]

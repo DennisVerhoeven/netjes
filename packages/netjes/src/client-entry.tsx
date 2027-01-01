@@ -96,6 +96,7 @@ const loader = createModuleLoader(app.pages, {
   ...(payload.document.unprefixedLocales ? { unprefixedLocales: payload.document.unprefixedLocales } : {}),
   ...(payload.document.localeParameter ? { localeParameter: payload.document.localeParameter } : {}),
   ...(payload.document.mountFolders ? { mountFolders: payload.document.mountFolders } : {}),
+  ...(payload.document.placementFolders ? { placementFolders: payload.document.placementFolders } : {}),
   nameFailedImports: true,
 });
 

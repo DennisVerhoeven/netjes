@@ -920,11 +920,12 @@ Each component and hook reads the package's URL for the page on screen from the 
 |---|---|
 | `/articles` | `/help/articles` at a mount `/help`; `/acme/help/articles` for the tenant `acme` under `/[tenant]/help` |
 | `/` | The mount itself |
+| `/people/7` | `/office/people/7` where the app put `/people` at a [second prefix](../guides/page-packages.md#some-of-the-pages-at-a-second-prefix), `/office` |
 | `?page=2`, `#top` | Unchanged: a link within the page on screen |
 
 Each render reads the mount of its own page, so two renders at once, for two tenants, each link below their own tenant's mount.
 
-- `usePathname` returns the path below the mount: `/articles` for `/help/articles`, and `/` for the mount itself. A page outside the mount gets its whole path.
+- `usePathname` returns the path below the mount: `/articles` for `/help/articles`, and `/` for the mount itself. A page outside the mount gets its whole path. At a second prefix it is the path below that one: `/people/7` for `/office/people/7`. The address a placed page would have had below the mount is not the package's, so a page of the app there gets its whole path.
 - `useHref` returns an href below the mount, under the base path. Use it for a plain `<a>`, another attribute, or a `fetch` of a mount-relative `endpointUrl()`.
 - `aria-current` works as on the core `<Link>`.
 
@@ -940,7 +941,7 @@ Link to another site, or to the app's own pages, with the core `Link`, as for th
 
 Two more errors:
 
-- A page has no value for one of the prefix's parameters, such as a page outside a `/[tenant]/help` mount. Every component and hook except `usePathname` then throws `netjes: '<name>' is mounted at a prefix with a value, and this page has none for it`.
+- A page has no value for one of the prefix's parameters, such as a page outside a `/[tenant]/help` mount. Every component and hook except `usePathname` then throws `netjes: '<name>' is mounted at a prefix with a value, and this page has none for it`. With a second prefix, only a link to the prefix without a value throws.
 - The app did not mount the package. Every one of them then throws `netjes: the page package '<name>' is not mounted`.
 
 ### Payload types
@@ -1058,6 +1059,7 @@ type TestAppOptions = {
   navigation?: NavigationState;     // what useNavigation() returns, default idle
   antiforgery?: AntiforgeryToken | false; // the token <Form method="post"> adds; false for none
   mounts?: Record<string, string | null>;  // each mounted page package's URL, as the payload's mounts: { '@acme/help-center': '/help' }
+  placements?: Record<string, { url: string | null; paths: string[]; except: string[] }>; // the pages a package in mounts has at a second prefix
   historyState?: Record<string, unknown>;  // the useHistoryState values of the entry on screen, default none
   actions?: Record<string, (input: unknown) => TestActionAnswer | Promise<TestActionAnswer>>;
 };
@@ -1131,6 +1133,7 @@ type RenderDocumentOptions = {
   lang?: string;                                     // <html lang>, default 'en'
   publicConfig?: Record<string, unknown>;            // what usePublicConfig() reads
   mounts?: Record<string, string>;                   // page packages by npm name, at their prefix as MapPagePackage takes it
+  placements?: Record<string, { prefix: string; paths: string[]; except?: string[] }>; // the second prefix of a package in mounts
   modules?: Record<string, () => Promise<unknown>>;  // the pages map, keyed '/app/...' and '/<package>/app/...'; default netjes()'s
   signal?: AbortSignal;                              // stops the render, which rejects with its reason
   head?: DocumentHead;                               // the links to the app's icon and manifest files, { icons, manifest }
@@ -1165,6 +1168,8 @@ A boundary file renders inside the layouts down to its own folder, with a `null`
 
 The payload's `mounts` holds each prefix's URL for `params`, `null` where they lack a value. `url` stays `'/'` unless given. A package's pages folder is the one `netjes({ packages })` lists, or `app`.
 
+`placements` puts some of a package's pages at a second prefix, as a C# `PagePackagePlacement` does: `{ '@acme/help-center': { prefix: '/(staff)/office', paths: ['/people'], except: ['/people/join'] } }`. A not-found or error file in a folder with pages at both prefixes renders at the one `url` is below.
+
 It rejects:
 
 - A file that is not in the pages map, naming the files it can render.
@@ -1172,7 +1177,7 @@ It rejects:
 - A page in or below a folder with a parallel route slot.
 - Props for a layout the page does not have.
 - A file of a package that `mounts` leaves out.
-- A prefix `MapPagePackage` refuses.
+- A prefix or a placement `MapPagePackage` refuses, and a placement of a package that `mounts` leaves out.
 - Segment files of two sources in one folder, as the server does.
 - A DOM environment.
 

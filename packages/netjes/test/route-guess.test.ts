@@ -4,9 +4,14 @@ import { guessSegments } from '../src/route-guess.ts';
 
 for (const c of cases) it(c.name, () => {
   const files = [...c.files, ...(c.packages ?? []).flatMap(p => p.files.map(f => p.name + '/app/' + f))];
-  const result = guessSegments(new URL(c.url, location.href), files, { ...c, mounts: c.mounts as Record<string, string> | undefined, mountFolders: c.mountFolders as Record<string, string> | undefined });
+  const result = guessSegments(new URL(c.url, location.href), files, {
+    ...c,
+    mounts: c.mounts as Record<string, string> | undefined, mountFolders: c.mountFolders as Record<string, string> | undefined,
+    placements: c.placements, placementFolders: c.placementFolders as Record<string, string> | undefined,
+  });
   expect(result?.page).toBe(c.status === 200 ? c.page : undefined);
-  if (c.packages) expect(result?.segments.map(s => s.id)).toEqual(c.segments.map(s => s.id));
+  if (c.packages && c.status === 200) expect(result?.segments.map(s => s.id)).toEqual(c.segments.map(s => s.id));
+  if (c.packages && c.status === 200) expect([result?.mounts, result?.placements]).toEqual([c.mounts, c.placements]);
   if (result) expect(result.segments.map(s => s.loading).filter(Boolean)).toEqual(c.segments.flatMap(s => 'loading' in s ? [s.loading] : []));
 });
 
@@ -60,6 +65,18 @@ it("finds the app's page that replaces a package's, inside the package's folders
   expect(guess('/same')).toBeUndefined();
 });
 
+// RouteTableSourcesTests has the server's segments of the same files.
+it('takes a route group called a star for a group like any other, in a folder of both prefixes too', () => {
+  const files = ['app/(*)/layout.tsx', 'app/(*)/about/page.tsx', 'app/desk/work/(*)/layout.tsx', 'app/desk/work/(*)/own/page.tsx',
+    'pkg/app/people/page.tsx', 'pkg/app/work/layout.tsx', 'pkg/app/work/(*)/history/page.tsx'];
+  const layouts = (path: string) => guessSegments(new URL(path, location.href), files, {
+    mounts:{pkg:'/desk'}, mountFolders:{}, placements:{pkg:{url:'/desk/work', paths:['/people'], except:[]}}, placementFolders:{},
+  })?.segments.map(s => s.layout);
+  expect(layouts('/about')).toEqual(['app/(*)/layout.tsx']);
+  for (const path of ['/desk/work/history', '/desk/work/own']) expect(layouts(path)).toEqual(['pkg/app/work/layout.tsx', 'app/desk/work/(*)/layout.tsx']);
+  expect(layouts('/desk/work/people')).toEqual([]);
+});
+
 it('declines an address with an empty segment or an escaped slash, which the server routes as it stands', () => {
   const files = ['app/a/b/page.tsx', 'app/a/[...rest]/page.tsx'];
   const page = (path: string) => guessSegments(new URL(path, location.href), files, {basePath:'/site'})?.page;
@@ -105,6 +122,24 @@ it('keeps the group for a mounted page under a base path and an unprefixed defau
   expect(guessSegments(new URL('/base/help/photo',location.href),files,context)).toBeUndefined();
   expect(guessSegments(new URL('/base/help/@side',location.href),files,context)).toBeUndefined();
   expect(guessSegments(url,files,{...context,mountFolders:{pkg:'(other)/help'}})?.segments[0]?.id).not.toBe('app/[lang]/(site)');
+});
+
+it('finds the pages of a package at its second prefix, under its folders and with its URL for the destination', () => {
+  const files = ['app/[lang]/(staff)/layout.tsx','pkg/app/loading.tsx','pkg/app/page.tsx','pkg/app/people/page.tsx','pkg/app/people/join/page.tsx'];
+  const placement = {url:'/nl/office',paths:['/people'],except:['/people/join']};
+  const context = {unprefixedLocales:['en','nl'],basePath:'/base',mounts:{pkg:'/nl/help'},mountFolders:{pkg:'[lang]/help'},
+    placements:{pkg:placement},placementFolders:{pkg:'[lang]/(staff)/office'}};
+  const guess = (path: string, more: object = {}) => guessSegments(new URL('/base' + path, location.href), files, {...context,...more});
+  const people = guess('/office/people');
+  expect(people?.page).toBe(files[3]);
+  expect(people?.segments.map(s => s.id)).toEqual(['app/[lang]/(staff)','app/[lang]/(staff)/office']);
+  expect(people?.mounts).toEqual({pkg:'/help'});
+  expect(people?.placements).toEqual({pkg:{...placement,url:'/office'}});
+  expect(guess('/nl/help/people/join')?.segments.map(s => s.id)).toEqual(['app/[lang]/help']);
+  for (const path of ['/help/people','/office','/office/people/join']) expect(guess(path),path).toBeUndefined();
+  // Another placement is another app, and folders nobody sent could hide a shared layout.
+  expect(guess('/help/people',{placements:{pkg:{...placement,paths:['/people/join'],except:[]}}})?.page).toBe(files[3]);
+  expect(guess('/office/people',{placementFolders:undefined})).toBeUndefined();
 });
 
 it('resolves a new tenant even when the previous page had no mount URL', () => {

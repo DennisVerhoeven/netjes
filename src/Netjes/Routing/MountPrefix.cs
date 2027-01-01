@@ -122,6 +122,9 @@ internal sealed partial class MountPrefix
         return values;
     }
 
+    /// <summary>Whether two prefixes have one URL: literals in any case, and a value against any value.</summary>
+    public bool HasUrlOf(MountPrefix other) => Below(other.Pattern) == "/" && other.Below(Pattern) == "/";
+
     /// <summary>The app-absolute URL pattern of <paramref name="below"/>, a pattern below the prefix (<c>/</c> is its own URL).</summary>
     public string Above(string below) => Pattern == "/" ? below : below == "/" ? Pattern : Pattern + below;
 
@@ -238,6 +241,10 @@ internal sealed partial class MountPrefix
 
     private static ArgumentException Refused(string prefix, string reason) =>
         new($"'{prefix}' is not a mount prefix: {reason}.", nameof(prefix));
+
+    /// <summary>Whether a segment is a folder of its own name that serves URLs: no value, route group, slot or private folder.</summary>
+    internal static bool IsLiteral(string segment) =>
+        segment is not ("" or "." or "..") && segment[0] != '_' && LiteralRegex().IsMatch(segment);
 
     private static bool IsGroup(string segment) => segment.Length > 2 && segment[0] == '(' && segment[^1] == ')';
 
